@@ -414,6 +414,7 @@ function KeyForm({ entry, provider, found, container, onDone }: { entry: Catalog
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (provider?.hasKey && !file && !apiKey.trim() && !confirm(`Delete the saved API key or sign-in for ${provider.name}?`)) return;
     setBusy(true);
     setError("");
     try {

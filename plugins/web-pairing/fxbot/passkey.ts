@@ -18,7 +18,9 @@ type ClientData = { type: string; challenge: string; origin: string; crossOrigin
 function clientData(bytes: Bytes, type: string, origin: string): ClientData {
   const c = JSON.parse(new TextDecoder().decode(bytes)) as ClientData;
   if (c.type !== type) throw new Error("Not a passkey answer of the right kind.");
-  if (c.origin !== origin || c.crossOrigin) throw new Error(`The passkey was used on ${c.origin}, not ${origin}.`);
+  const url = new URL(c.origin);
+  if (!["https:", "http:"].includes(url.protocol) || url.origin !== c.origin || c.crossOrigin) throw new Error("The passkey's origin isn't a valid web origin.");
+  if (url.origin !== new URL(origin).origin) throw new Error(`The passkey was used on ${c.origin}, not ${origin}.`);
   return c;
 }
 

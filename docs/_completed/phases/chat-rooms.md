@@ -443,6 +443,7 @@ Checks use v1's harness: a disposable Postgres, the mock model making scripted r
 - **The limit lets the bots already asked answer.** A reply just under the limit can tag up to three bots, and all of them answer, so a round can end up to two replies past it. The owner chose that, so everyone gets to wrap up. Past the limit, no reply tags anyone in.
 - **A bot can't tag everyone.** Only the owner's **Everyone** chip makes `<@all>`; a bot's `@everyone` stays text.
 - **ProseMirror is pinned to releases at least two weeks old,** so `prosemirror-view` is 1.42.6.
+- **Turn and wake races fixed in 0.13.0.** Stop or an update can cancel a room turn while its session is still opening, plugin wakes wait for a start-over or idle compaction, and subagent reports keep their message ids so the room follows the right turn.
 
 ## 5. Open questions
 

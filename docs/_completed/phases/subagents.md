@@ -579,6 +579,7 @@ What changed, the same day:
 - **The panel's width.** The list's grid may shrink below its longest title, which now ends in an ellipsis, and **Stop** stays in view.
 - **A skill, `subagents` (later the same day, [issue #14](https://github.com/iammrduncan/fxbot/issues/14)):** when to hand work off and when not, how to split it, how to write a task, with an example, and what to do while they work and when they report. `subagents_start` names it.
 - **A lesson for building:** fxbot reloads a plugin from a local folder whenever a file in it changes. Edits to `plugins/subagents` in the main tree reloaded it in the owner's dev app, and cut off three subagents it was running. Later edits went into a copy of the branch first.
+- **Room reports keep their identity (0.13.0).** A report or tell sent back to a room now keeps its whole message, including `messageId`, so chat rooms reads the matching turn and a repeated delivery creates no duplicate turn.
 
 **M9. After the build**
 - [x] Three started in one step get three names and colors of their own, the tool says each one's name, its session's label is its name, and a later one doesn't take a recent name.
