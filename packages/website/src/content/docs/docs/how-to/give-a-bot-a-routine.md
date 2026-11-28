@@ -52,7 +52,7 @@ A bot can't change these.
 ## If it doesn't work
 
 - **It ran at the wrong time.** Check **Time zone** in **Settings** › **General**.
-- **A time was skipped.** When the clocks go forward, a time they skip doesn't happen that day, so a routine at 02:30 can miss one day a year. A time that comes twice runs once.
+- **A time was skipped.** When the clocks go forward, a time they skip doesn't happen that day, so a routine at 02:30 can miss one day a year, and a one-time routine can't be set for it. A time that comes twice runs once.
 - **It says Missed.** fxbot wasn't running at that time, and the run would have been too late to be worth making: more than half the time between its runs, from 2 minutes to 2 hours. A one-time routine still runs up to a day late. One a restart cut off doesn't run again, since its tools may have done their work.
 - **It says Skipped.** The run before it was still going.
 - **It stopped by itself.** After 10 failures in a row it pauses, and the bot says so. You hear about the first failure too. The switch turns it on again.

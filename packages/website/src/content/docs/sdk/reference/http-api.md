@@ -105,7 +105,7 @@ A plugin's id is 12 hex characters, and anything else after `/api/plugins/` is a
 | `GET` | `/api/providers/catalog` | | `Catalog`: `{ providers, more, container }`, the entries this fxbot can run and models.dev's other hosts |
 | `GET` | `/api/providers/local` | | `LocalServer[]`: `{ kind, baseUrl }` for each local server that answered at its usual address |
 
-A key goes up in `apiKey`, and Vertex AI's service account in `serviceAccount`. No answer carries either: a `Provider` has `hasKey` and `signedIn`.
+A key goes up in `apiKey`, and Vertex AI's service account in `serviceAccount`. On `PATCH`, an empty `apiKey` removes the key of a provider at an address, such as a custom one, and is refused for one that needs a key. No answer carries either: a `Provider` has `hasKey` and `signedIn`.
 
 ## Sign-ins
 

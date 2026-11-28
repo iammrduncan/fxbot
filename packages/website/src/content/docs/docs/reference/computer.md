@@ -149,7 +149,7 @@ What it sets up:
 | The user | `fxbot-computer`, home `/var/lib/fxbot-computer`, 65,536 subordinate ids, lingering on |
 | Limits | `/etc/systemd/system/user@<uid>.service.d/fxbot-computer.conf` delegates cpu, memory, and pids to it |
 | The engine | Its socket at `/var/lib/fxbot-computer/run/engine.sock`. Podman starts when called and stops 5 seconds after; Docker's rootless daemon runs all the time, and holds about 180 MB. |
-| The firewall | `/etc/fxbot/fxbot-computer.nft`, loaded at boot by `fxbot-computer-firewall.service` |
+| The firewall | `/etc/fxbot/fxbot-computer.nft`, written and loaded by `/etc/fxbot/fxbot-computer-firewall.sh` from the machine's DNS servers and the networks it's on, at boot by `fxbot-computer-firewall.service`. `fxbot-computer-firewall-watch.service` reloads it each time the machine's addresses, routes, or links change. |
 | SELinux | Where it runs, podman's storage in the user's home takes `/var/lib/containers`' labels (`semanage fcontext -e`), and fxbot's container runs with its labels off, to reach the socket |
 
 It stops before it changes anything when the machine runs cgroups v1, without which the limits would do nothing, or keeps its users from making user namespaces. Where podman is older than 4.9 and Docker can't run rootless, as with Ubuntu 22.04's `docker.io`, it stops with the fix: [Fix an install that stopped](/docs/how-to/fix-an-install/#the-computer).
@@ -163,6 +163,7 @@ The firewall matches the connections of the user `fxbot-computer`, which are eve
 | The internet | This machine, at any of its addresses |
 | DNS, through the machine's resolvers | Its tailnet, `100.64.0.0/10` and `fc00::/7` |
 | | Private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, and `fe80::/10` |
+| | The networks this machine is on, whatever their addresses |
 | | Loopback, multicast, and fxbot's containers |
 
 A refused connection fails at once. To let a computer reach one address on your network, add a rule before the others in the `computers` chain of `/etc/fxbot/fxbot-computer.nft`, such as `ip daddr 192.168.1.20 tcp dport 8080 accept`, then run `sudo systemctl restart fxbot-computer-firewall`.

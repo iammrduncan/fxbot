@@ -70,7 +70,7 @@ Computers run in a container engine started rootless for a user of its own: podm
 - installs what the engine needs to run rootless, through apt, dnf, zypper, or pacman, each listed in `/etc/fxbot/packages`: `nftables`, with `podman` and `passt` (and `slirp4netns` for podman 4), or the Docker's rootless package (`docker-ce-rootless-extras`, `rootlesskit`, `moby-engine-rootless-extras`, or `docker-rootless-extras`) and `slirp4netns`; on apt, `uidmap` and `dbus-user-session` too; where SELinux runs, `policycoreutils-python-utils`
 - makes the user `fxbot-computer`, with lingering, and delegates cpu, memory, and pids to it, so limits hold
 - puts the engine's socket in `/var/lib/fxbot-computer/run/`
-- loads a firewall, `/etc/fxbot/fxbot-computer.nft`, that lets the user's connections reach the internet and DNS, and not this machine, its tailnet, or its networks
+- loads a firewall, `/etc/fxbot/fxbot-computer.nft`, that lets the user's connections reach the internet and DNS, and not this machine, its tailnet, or its networks, and reloads it as the machine's networks change
 - where SELinux runs, labels podman's storage in the user's home as `/var/lib/containers` is labelled
 - in a release install, writes `/opt/fxbot/compose.computer.yaml`, which gives fxbot's container the socket's folder and the user's group, and, where SELinux runs, turns the container's labels off, so it can reach the socket. Before 0.3.2 it wrote `compose.override.yaml`: it takes its own lines out of that, and leaves yours.
 

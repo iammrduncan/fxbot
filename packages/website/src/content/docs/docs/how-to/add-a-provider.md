@@ -61,6 +61,8 @@ For any server that speaks OpenAI's Chat Completions.
 2. Add a key if the server wants one.
 3. If the server lists no models, type their ids, with commas between.
 
+A server on your machine or a custom one may have no key. To remove the one it has, choose its **Replace key** and save with the box empty. fxbot asks first.
+
 ## Then
 
 - Pick the provider's model. The list shows what each model can do, where fxbot knows: its context window, tools, and images. fxbot fills in a good first model when the provider serves it.
