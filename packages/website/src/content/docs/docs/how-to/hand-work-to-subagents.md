@@ -21,8 +21,8 @@ The bot answers, or changes a subagent's task, by messaging it by name: the mess
 
 ## Watch them work
 
-<img class="shot dark:sl-hidden" src="/shots/subagents-desktop-light.png" width="1280" height="800" alt="Atlas's chat: three subagents started, Curie, Hopper, and Turing, each at work, and the bot's panel listing them under Subagents, 3 working" />
-<img class="shot light:sl-hidden" src="/shots/subagents-desktop-dark.png" width="1280" height="800" alt="Atlas's chat: three subagents started, Curie, Hopper, and Turing, each at work, and the bot's panel listing them under Subagents, 3 working" />
+<img class="shot dark:sl-hidden" src="/shots/subagents-desktop-light.png" width="1280" height="800" alt="Atlas's chat: three subagents started, Curie, Hopper, and Turing, each at work, the bot's panel listing them under Subagents, 3 working, and the same rows above the message box" />
+<img class="shot light:sl-hidden" src="/shots/subagents-desktop-dark.png" width="1280" height="800" alt="Atlas's chat: three subagents started, Curie, Hopper, and Turing, each at work, the bot's panel listing them under Subagents, 3 working, and the same rows above the message box" />
 
 The bot's panel, on the right of its chat, lists its subagents under **Subagents**, each with its name in a color of its own and what it's working on: the ones working, with the tool each is in and how many calls it has made, and those that ended in the last day. Past the three newest that ended, the rest fold under **N earlier**. On a phone, the panel opens from the button at the top right of the chat.
 
