@@ -1,7 +1,7 @@
 let react = require("react");
 let _fxbot_app = require("@fxbot/app");
 let react_jsx_runtime = require("react/jsx-runtime");
-// ../../../../../tmp/claude-0/-root-github-fxbot/3274ee40-10eb-4a21-bf36-a21129e8a8fc/scratchpad/fix13/subagents/page.jsx
+// fxbot/page.jsx
 async function call(path, method = "GET") {
 	const res = await (0, _fxbot_app.api)(path, { method });
 	const answer = await res.json().catch(() => ({}));
