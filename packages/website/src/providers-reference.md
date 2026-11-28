@@ -30,7 +30,7 @@ Every provider on **Add provider**, in **Settings** › **Providers**, and in fi
 - **Vertex AI** takes a service account's JSON key. fxbot makes its own hour-long tokens from it, and a new one 5 minutes before each ends.
 - Keys and tokens are stored sealed. See the [security model](/docs/explanation/security/).
 
-A new key works from the next request, even for a turn already running. **Remove** ends whatever is still running on a provider first, in any chat, and its key stops working at once.
+A new key works from the next request, even for a turn already running. A server on your machine or a custom provider can lose its key: **Replace key** saved empty removes it, after asking. **Remove** ends whatever is still running on a provider first, in any chat, and its key stops working at once.
 
 When a provider keeps refusing, such as with a rate limit, libfx tries again by itself. After 5 minutes of nothing but refusals, fxbot stops the turn, and the chat says why. A model that's only slow is left alone.
 
