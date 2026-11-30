@@ -166,7 +166,9 @@ On 2026-11-30, in a throwaway container on this machine (Debian 13, x64, KVM). L
 | From a computer container in the VM: DNS, and `https://example.com` | Both work |
 | From a computer container: the host's loopback at 192.168.5.2, the VM's DNS host on port 80, and a LAN address | All refused by the computer's firewall. The VM's own user did reach the host's loopback, so the firewall is what keeps computers off it. |
 | A second start | **Hung.** The computer's firewall unit, ordered before `network-pre.target` with systemd's default dependencies, makes an ordering cycle with cloud-init's network stage. systemd drops that stage, cloud-init waits forever, and Lima never says the VM is ready. Any machine with cloud-init and the computer set up has the cycle. On a VPS it *likely* goes unnoticed, since the network comes up anyway. |
-| A second start, with the unit at `DefaultDependencies=no`, as Debian's own `nftables.service` is | 12.8 s to ready, and the engine answered at 12.9 s. No cycle, the firewall in place, cloud-init done. |
+| A second start, with the unit at `DefaultDependencies=no`, as Debian's own `nftables.service` is | 12.8 s to ready, and the engine answered at 12.9 s. No cycle, cloud-init done. But M0's check found the firewall **failed** this way: it writes its rules before the root filesystem is writable. |
+| M0's fixed setup, in fresh Debian 13 and Ubuntu 24.04 VMs: the unit also `After=local-fs.target` | Each set up, installed `catatonit`, and started a computer. Run again, it installed nothing. After a graceful stop and a start: ready in 23–24 s, no cycle, cloud-init done, and the firewall active, loaded before `systemd-networkd`. |
+| DNS from a computer under Lima, with the firewall | Debian 13 resolves: pasta asks the VM's own resolver. Ubuntu 24.04's podman 4.9 hands the computer the upstream server, `192.168.5.3`, and Lima rewrites that to its host agent's port on `192.168.5.2`, which the firewall refuses. A real Ubuntu machine has no such rewrite. The Mac's VM is Debian. |
 | Starting a computer on a fresh Debian 13 | **Fails:** "lookup init binary: catatonit: executable file not found". The setup installs podman with `--no-install-recommends`, which leaves out its init, and the plugin starts every computer with `Init: true`. This machine only works because it had `catatonit` already. Installing it fixed it. |
 | What Lima forwards from the VM | Every port the VM listened on, to the host's `127.0.0.1`: systemd-resolved's 5353 and 5355, until a rule ignores them |
 | Lima's `provision:` scripts | Run at every boot, not once, so the computer's setup ran again on each start |
@@ -470,7 +472,7 @@ With no terminal and no `--yes`, it stops, as on Linux today.
   - `sockets` starts with `process.env.FXBOT_COMPUTER_SOCKET` when it's set.
   - When an engine that answered stops answering, and the machine set it up, the plugin asks the machine again, at most once a minute. That's what starts a VM stopped while idle.
 - **`host/setup.sh`, the fixes ([M0](#4-checklist)):**
-  - The firewall unit gets `DefaultDependencies=no`, `Before=shutdown.target`, and `Conflicts=shutdown.target`, as Debian's `nftables.service` has. That ends the cycle with cloud-init.
+  - The firewall unit gets `DefaultDependencies=no`, `Before=shutdown.target`, and `Conflicts=shutdown.target`, as Debian's `nftables.service` has. That ends the cycle with cloud-init. It also gets `After=local-fs.target`, since it writes its rules first.
   - With podman, it installs `catatonit` wherever the package manager leaves it out, as apt does with `--no-install-recommends`.
   - The refuse list adds `fec0::/10`, the old site-local range, which QEMU's network uses.
   - `--user`'s access to the socket holds at once (above).
@@ -553,11 +555,11 @@ Each milestone ships on its own. Check on this machine where it can be, in throw
 - **Out of scope:** what's under [Not in this phase](#not-in-this-phase).
 
 **M0. The computer's setup, fixed** (a bug fix, which can ship first in a patch)
-- [ ] The firewall unit with `DefaultDependencies=no`, `Before=` and `Conflicts=shutdown.target`. In a Lima VM here, the computer set up, a second start is ready, with no "ordering cycle" in the journal and the table in place.
-- [ ] `catatonit` with podman, wherever it isn't already installed. On a fresh Debian 13 and Ubuntu 24.04, a computer starts.
-- [ ] `fec0::/10` refused.
-- [ ] `bash -n`, and the setup run twice on one machine changing nothing.
-- [ ] The computer plugin's version, and `CHANGELOG.md`.
+- [x] The firewall unit with `DefaultDependencies=no`, `After=local-fs.target`, and `Before=` and `Conflicts=shutdown.target`. In a Lima VM here, the computer set up, a second start is ready, with no "ordering cycle" in the journal and the table in place.
+- [x] `catatonit` with podman, wherever it isn't already installed. On a fresh Debian 13 and Ubuntu 24.04, a computer starts.
+- [x] `fec0::/10` refused: in the table, merged by nft with `fe80::/10` and `ff00::/8` into `fe80::` to the end. Computers have no IPv6 route under Lima, so it isn't reached from one.
+- [x] `bash -n`, and the setup run twice on one machine changing nothing.
+- [x] The computer plugin's version, 0.6.2, and `CHANGELOG.md`.
 
 **M1. The archive runs** (Linux, here)
 - [ ] `deploy/app/fxbot.ts`: the first start, `fxbot run`, `stop`, `status`, and `logs`, from a `linux-x64` archive built by the workflow's steps, with `FXBOT_HOME` in a scratch folder and `FXBOT_PORT` off 8787:
