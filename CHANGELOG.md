@@ -2,6 +2,12 @@
 
 Each release of fxbot, newest first. A release that adds migrations, bumps libfx, or needs a step by hand opens with **Before upgrading**. Lines for the next release collect under Unreleased. GitHub Releases and Settings show a short version of each section.
 
+## Unreleased
+
+**Before upgrading.** With the computer, update Computer to 0.6.2 from **Plugins**, then run `sudo fxbot computer on` once.
+
+- **The computer's setup, three fixes** (Computer 0.6.2). On a machine set up by cloud-init, as most cloud servers and VMs are, the computers' firewall made a loop at boot with cloud-init's network stage, and systemd dropped that stage every time: cloud-init never finished, and a VM that waits for it never came up. The firewall starts before the network now, as Debian's own firewall service does. On Debian and Ubuntu, podman came without its init, `catatonit`, so a computer on a fresh machine couldn't start: "lookup init binary: catatonit". Setup installs it when it's missing. And the firewall refuses `fec0::/10` too, an old private range for IPv6.
+
 ## 0.13.0 (2026-11-28)
 
 **Before upgrading.** Migration `0021_plugin_senders` notes which plugin sent each message, so a plugin can stop only the turns it started: a turn from before the upgrade has no sender, and no plugin can stop it. Migration `0022_library_upload_tags` puts files you sent before the library began back in the library of every chat they were sent in, where they were in only one. Every chat carries on as it is. Herdr's migration `0004_watch_admission` keeps one working watch for each agent: where an agent has more than one, the oldest goes on and the rest end as failed. Then update from **Plugins**: Chat rooms to 0.6.1, Computer to 0.6.1, Dreams to 0.2.1, Herdr to 0.3.2, Messages to 0.3.1, Pages to 0.4.1, Permissions to 0.1.4, Phone to 0.2.1, Routines to 0.2.1, Subagents to 0.3.1, and Web pairing to 0.1.3. With the computer, run `sudo fxbot computer on` once after updating, so its firewall follows the machine's networks as they change.

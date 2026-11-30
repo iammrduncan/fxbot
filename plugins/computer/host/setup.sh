@@ -187,6 +187,9 @@ install_packages "${need[@]}"
 if [ "$engine" = podman ]; then
   version=$(podman --version | grep -oE '[0-9]+\.[0-9]+' | head -1)
   at_least 4.9 "$version" || die "podman $version is older than the 4.9 the computer needs. Docker's own docker-ce runs rootless here: $fix/#an-old-podman"
+  # Each computer starts under podman's init, catatonit, which apt counts only as recommended, and so leaves out.
+  command -v catatonit >/dev/null || [ -e /usr/libexec/podman/catatonit ] || [ -e /usr/lib/podman/catatonit ] ||
+    install_packages catatonit
   binary=$(command -v podman)
 else
   rootless=$(command -v dockerd-rootless.sh || echo /usr/share/docker.io/contrib/dockerd-rootless.sh)
@@ -317,7 +320,7 @@ table inet $table {
     $refuse4
     $refuse6
     ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } jump refuse
-    ip6 daddr { ::1, fc00::/7, fe80::/10, ff00::/8 } jump refuse
+    ip6 daddr { ::1, fc00::/7, fe80::/10, fec0::/10, ff00::/8 } jump refuse
   }
   chain refuse {
     meta l4proto tcp reject with tcp reset
@@ -337,11 +340,17 @@ ip monitor address route link | while read -r _; do
   systemctl reload --no-block "$unit"
 done
 EOF
+# Early, before the network, as Debian's nftables.service: with systemd's default dependencies it would wait for
+# sysinit.target, which cloud-init's network stage comes before, and the cycle drops that stage at boot. It writes its
+# rules first, so it waits for the local filesystems, writable.
 cat >"/etc/systemd/system/$unit" <<EOF
 [Unit]
 Description=The firewall for $name's computers
-Before=network-pre.target
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target shutdown.target
 Wants=network-pre.target
+Conflicts=shutdown.target
 
 [Service]
 Type=oneshot
