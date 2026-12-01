@@ -1,12 +1,14 @@
 name: release
 
 # A release is a version in package.json that has no tag yet, on main. It is tagged and published only after it
-# typechecks and builds, and its image is on ghcr.io, with docs/releases/<version>.md as the notes; a version such as
-# 0.3.0-rc.1 is published as a prerelease. Every other push to main does nothing, and release branches, where work
-# happens, never run it.
+# typechecks and builds, its image is on ghcr.io, and the app's archives are built, with docs/releases/<version>.md as
+# the notes; a version such as 0.3.0-rc.1 is published as a prerelease. Every other push to main does nothing, and
+# release branches, where work happens, never run it. Run by hand on any branch, it only builds the app's archives, as
+# artifacts, for checks before a release.
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions: {}
 
@@ -37,7 +39,9 @@ jobs:
           tag="v$version"
           case "$version" in *-*) prerelease=true ;; *) prerelease=false ;; esac
           release=true
-          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            release=false
+          elif git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
             echo "$tag is released already."
             release=false
           fi
@@ -116,14 +120,54 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
-  # Settings offers a release only once its image is there.
+  # The app's archive for each OS and CPU, each built on a runner of its own and started once there
+  # (deploy/app/build.sh). GitHub's Mac runners can't run Apple's framework inside, so the computer's VM isn't started.
+  archives:
+    needs: check
+    if: needs.check.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    strategy:
+      matrix:
+        include:
+          - { target: linux-x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: darwin-arm64, runner: macos-15 }
+          - { target: darwin-x64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      # Lima, for a Mac's computer, is built from its tag.
+      - if: startsWith(matrix.target, 'darwin')
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Build the archive
+        run: bash deploy/app/build.sh ${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-${{ matrix.target }}
+          path: out/app/fxbot-*.tar.gz
+          if-no-files-found: error
+
+  # Settings offers a release only once its image is there, and the one line only once its archives are.
   publish:
-    needs: [check, image]
+    needs: [check, image, archives]
     if: needs.check.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archive-*
+          merge-multiple: true
+          path: archives
       - name: Tag and publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -133,4 +177,5 @@ jobs:
         run: |
           flags=()
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "$NOTES" "${flags[@]}"
+          (cd archives && sha256sum fxbot-*.tar.gz >SHA256SUMS)
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "$NOTES" "${flags[@]}" archives/*

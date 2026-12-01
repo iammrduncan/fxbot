@@ -23,7 +23,8 @@ const here = new URL("./", import.meta.url);
 
 // What the site carries from the rest of the repository, written before each build into files that aren't committed:
 // the changelog page, from CHANGELOG.md; fxbot's own lists of plugins, which installs read (FXBOT_LISTS_URL); the
-// install script, at fxbot.sh/setup.sh (the site deploys from main, so it's main's); the icon; and robots.txt.
+// install scripts, at fxbot.sh/install.sh and fxbot.sh/setup.sh (the site deploys from main, so they're main's); the icon;
+// and robots.txt.
 function repositoryFiles() {
   /** @param {string} path @param {string} text */
   const write = (path, text) => writeFileSync(new URL(path, here), text);
@@ -38,6 +39,7 @@ function repositoryFiles() {
     mkdirSync(new URL("public", here), { recursive: true });
     for (const list of ["mcp-registry.json", "skills-registry.json", "plugins-registry.json", "plugin-breaks.json", "providers-registry.json"]) copyFileSync(new URL(`packages/sdk/src/${list}`, root), new URL(`public/${list}`, here));
     copyFileSync(new URL("setup.sh", root), new URL("public/setup.sh", here));
+    copyFileSync(new URL("deploy/app/install.sh", root), new URL("public/install.sh", here));
     copyFileSync(new URL("packages/ui/public/icon-192.png", root), new URL("public/icon-192.png", here));
     write("public/robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${site}${base}sitemap-index.xml\n`);
   };

@@ -20,7 +20,7 @@
 # bash 3.2 reads only this, and stops.
 case $(uname -s) in
   Linux) ;;
-  Darwin) printf '\nfxbot setup stopped: fxbot runs on Linux, and this is macOS. Run this on a Linux machine, or in a Linux VM on this Mac.\n' >&2 && exit 1 ;;
+  Darwin) printf '\nfxbot setup stopped: this installs fxbot with containers, for a Linux server. On a Mac, install the app instead:\n  curl -fsSL https://fxbot.sh/install.sh | sh\n' >&2 && exit 1 ;;
   MINGW* | MSYS* | CYGWIN*) printf "\nfxbot setup stopped: fxbot runs on Linux. On Windows, run this in WSL 2's Ubuntu, with systemd on.\n" >&2 && exit 1 ;;
   *) printf '\nfxbot setup stopped: fxbot runs on Linux, and this is %s.\n' "$(uname -s)" >&2 && exit 1 ;;
 esac
