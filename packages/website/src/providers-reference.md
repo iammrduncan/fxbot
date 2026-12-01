@@ -60,7 +60,7 @@ A model's thinking levels, which **Thinking** on a bot's edit screen offers, com
 
 - **Model's default** sends no level, on every provider.
 - **A level the model doesn't offer** runs as the nearest lower one it offers, never as Off, and the server's log says so once. With no lower level, the model's own default runs.
-- **"With a coming update"** is libfx's: version 0.0.16 sends a level only for AI Gateway, ChatGPT, and Grok. Its next release lets a custom provider's models offer levels. Until then, fxbot sends none for them, so no turn fails for one.
+- **"With a coming update"** is fxbot's: it sends a level only for AI Gateway, ChatGPT, and Grok. libfx, since 0.0.17, lets a custom provider's models offer levels, and fxbot doesn't use that yet. Until it does, fxbot sends none for them, so no turn fails for one.
 
 ## Embeddings
 
