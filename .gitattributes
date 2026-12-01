@@ -1,2 +1,6 @@
 *.sh text eol=lf
 /deploy/fxbot text eol=lf
+/plugins/computer/fxbot/agent-browser text eol=lf
+/plugins/computer/fxbot/fxbot-run text eol=lf
+/plugins/computer/fxbot/fxbot-screen text eol=lf
+/plugins/computer/fxbot/session text eol=lf
