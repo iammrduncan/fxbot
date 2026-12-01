@@ -14,8 +14,8 @@ die() {
   exit 1
 }
 # A question on the terminal, even though this script comes in on standard input. With no terminal, as when an agent
-# runs it, the answer is no.
-terminal() { (: </dev/tty) 2>/dev/null; }
+# runs it, the answer is no. WSL can attach a controlling terminal even when it redirects all three streams.
+terminal() { [ -t 1 ] && (: </dev/tty) 2>/dev/null; }
 yes() {
   terminal || return 1
   printf '%s [Y/n] ' "$1" >/dev/tty
@@ -189,9 +189,9 @@ if [ -n "$wsl" ] && [ -n "${WSL_DISTRO_NAME:-}" ] && command -v cmd.exe >/dev/nu
   service=$(sed -n 's/^FXBOT_SERVICE=//p' "$home/fxbot.env" | head -n 1)
   service=${FXBOT_SERVICE:-${service:-fxbot}}
   say ""
-  say "Windows stops WSL soon after its last window closes, and fxbot with it. Keep WSL running,"
-  say "and start it when you sign in to Windows? It adds two lines to your .wslconfig, which hold"
-  if [ -d "$profile" ] && yes "for every WSL distro."; then
+  say "Windows stops WSL soon after its last window closes, and fxbot with it."
+  say "Keeping it running adds two settings to .wslconfig that apply to every WSL distro."
+  if [ -d "$profile" ] && yes "Keep WSL running and start it when you sign in to Windows?"; then
     mark="# Added by fxbot's install ($WSL_DISTRO_NAME/$service): WSL keeps running with no window open."
     printf '%s\n' "$mark" >"$home/wsl-autostart"
     key "$profile/.wslconfig" general instanceIdleTimeout "$mark"
