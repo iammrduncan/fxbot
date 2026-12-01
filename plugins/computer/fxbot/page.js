@@ -440,6 +440,25 @@ function Engine({ status, act }) {
 			"."
 		]
 	});
+	if (status.vm) return setup?.state === "failed" ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+		className: "grid justify-items-start gap-2 text-sm",
+		children: [
+			/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				className: "text-destructive",
+				children: "The computer's VM didn't start:"
+			}),
+			setup.error && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Code, { children: setup.error }),
+			/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
+				size: "sm",
+				variant: "outline",
+				onClick: () => act("setup"),
+				children: "Try again"
+			})
+		]
+	}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+		className: "text-sm",
+		children: settingUp(status) ? "Starting the computer's Linux VM. The first time, it downloads Debian's image, about 340 MB, and sets up podman inside it, in about two minutes. After that, it starts in about 10 seconds." : "The computer's Linux VM stops when no computer has run for a while, and starts again with the next one."
+	});
 	if (engine.state !== "rootful" && settingUp(status)) return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 		className: "grid gap-2 text-sm",
 		children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", { children: [

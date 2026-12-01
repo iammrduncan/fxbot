@@ -1156,7 +1156,7 @@ export default async function setup(fx: PluginApi) {
     if (engine.state !== "ready" && vmSocket) await wake(false);
     const inContainer = existsSync("/run/.containerenv") || existsSync("/.dockerenv");
     const command = `sudo bash ${script}${inContainer ? "" : ` --user ${userInfo().username}`}`;
-    const answer: Record<string, unknown> = { engine, command, setup: setupState(), building: build?.lines.slice(-40) ?? null, buildError };
+    const answer: Record<string, unknown> = { engine, command, setup: setupState(), vm: Boolean(vmSocket), building: build?.lines.slice(-40) ?? null, buildError };
     if (engine.state !== "ready") return answer;
     const tag = tagOf(steps());
     const made = await call("GET", `/images/${tag}/json`);

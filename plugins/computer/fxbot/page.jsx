@@ -320,6 +320,23 @@ function Engine({ status, act }) {
         {engine.name} {engine.version}, rootless, at <span className="font-mono text-xs break-all">{engine.socket}</span>.
       </p>
     );
+  // On a Mac, the engine is in a Linux VM that fxbot makes, starts, and stops itself: there's no command to run.
+  if (status.vm)
+    return setup?.state === "failed" ? (
+      <div className="grid justify-items-start gap-2 text-sm">
+        <p className="text-destructive">The computer's VM didn't start:</p>
+        {setup.error && <Code>{setup.error}</Code>}
+        <Button size="sm" variant="outline" onClick={() => act("setup")}>
+          Try again
+        </Button>
+      </div>
+    ) : (
+      <p className="text-sm">
+        {settingUp(status)
+          ? "Starting the computer's Linux VM. The first time, it downloads Debian's image, about 340 MB, and sets up podman inside it, in about two minutes. After that, it starts in about 10 seconds."
+          : "The computer's Linux VM stops when no computer has run for a while, and starts again with the next one."}
+      </p>
+    );
   if (engine.state !== "rootful" && settingUp(status))
     return (
       <div className="grid gap-2 text-sm">
