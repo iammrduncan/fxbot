@@ -38,9 +38,34 @@ export function checkBaseUrl(value: unknown) {
   return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
 }
 
+// Why a connection broke, as Node says it: the error, and the cause under it, such as a socket's code.
+function why(error: unknown) {
+  const { message, cause } = (error ?? {}) as { message?: string; cause?: { code?: string; message?: string } };
+  return [message, cause?.code, cause?.message].filter(Boolean).join(": ") || String(error);
+}
+
+// A reply's body as it comes, with a broken one's reason said once before libfx reads the break.
+function watched(body: ReadableStream<Uint8Array>, broke: (error: unknown) => void) {
+  const reader = body.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { value, done } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      } catch (error) {
+        broke(error);
+        controller.error(error);
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+}
+
 // OpenCode's requests: the session id moves from the key libfx sent into `x-opencode-session`, and fxbot names itself,
 // as OpenCode asks of clients. libfx would mask only the combined key, so the plain key is masked in error bodies here.
-function opencodeFetch(fetch: Fetch): Fetch {
+// libfx names only an error's kind when a request breaks, which OpenCode's often do, so the log says why.
+function opencodeFetch(fetch: Fetch, name: string): Fetch {
   return async (input, init = {}) => {
     const headers = new Headers(init.headers);
     const [, key, session] = /^Bearer (\S+) session=(\S+)$/.exec(headers.get("authorization") ?? "") ?? [];
@@ -49,7 +74,16 @@ function opencodeFetch(fetch: Fetch): Fetch {
       headers.set("x-opencode-session", session);
     }
     headers.set("user-agent", "fxbot");
-    return withoutSecrets(await fetch(input, { ...init, headers }), [key]);
+    const broke = (where: string) => (error: unknown) => void (init.signal?.aborted || console.warn(`${name}: the ${where} broke: ${why(error)}`));
+    let response: Response;
+    try {
+      response = await fetch(input, { ...init, headers });
+    } catch (error) {
+      broke("request")(error);
+      throw error;
+    }
+    if (!response.ok || !response.body) return withoutSecrets(response, [key]);
+    return new Response(watched(response.body, broke("reply")), { status: response.status, statusText: response.statusText, headers: response.headers });
   };
 }
 
@@ -227,7 +261,7 @@ export async function createProviders({ store, secretKey, durability, vercelClie
     return {
       provider,
       credentials: async ({ sessionId }: { sessionId?: string }) => ({ apiKey: sessionId ? `${await key()} session=${sessionId}` : await key() }),
-      fetch: opencodeFetch(fetch),
+      fetch: opencodeFetch(fetch, record.name),
     };
   }
 
@@ -246,6 +280,10 @@ export async function createProviders({ store, secretKey, durability, vercelClie
         durability,
         tools,
         onEvent: (event: FxAgentEvent) => {
+          // A request that broke, and whether libfx tries it again; a turn whose request it can't recover shows its
+          // own error.
+          if (event.type === "transport.error" || event.type === "transport.retry")
+            console.warn(`${record.name}: request ${event.attempt} broke after ${event.elapsedMs} ms (${event.error})${event.type === "transport.retry" ? `, trying ${event.nextAttempt}` : ""}`);
           if (event.type !== "transport.response") return;
           if (event.status >= 400) refused.set(record.id, { status: event.status, at: Date.now() });
           else refused.delete(record.id);
