@@ -943,9 +943,9 @@ function Chat({ id, profiles, onChange, onShown }: { id: string; profiles: Profi
               <MessageScroller className="flex-1">
                 <MessageScrollerViewport ref={viewport} onScroll={showEarlier}>
                   <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-4">
-                    {first === 0 && <Thread turns={earlier.slice(earlierFirst)} color={profile?.color} skills={skillNames} />}
+                    {first === 0 && <Thread turns={earlier.slice(earlierFirst)} name={profile?.name} color={profile?.color} skills={skillNames} />}
                     {first === 0 && profile?.handoff && <Handoff text={profile.handoff} />}
-                    <Thread turns={turns.slice(first)} color={profile?.color} skills={skillNames} retry={(turn) => send(turn.text, turn.messageId, turn.files ?? [])} anchored={(messageId) => ready && !replayed.current?.has(messageId)} />
+                    <Thread turns={turns.slice(first)} name={profile?.name} color={profile?.color} skills={skillNames} retry={(turn) => send(turn.text, turn.messageId, turn.files ?? [])} anchored={(messageId) => ready && !replayed.current?.has(messageId)} />
                   </MessageScrollerContent>
                 </MessageScrollerViewport>
                 <MessageScrollerButton />
@@ -1109,11 +1109,11 @@ function JoinedMessages({ messages, color, skills }: { messages: Joined[]; color
 }
 
 // A turn's reply with its actions.
-function TurnReply({ turn, color, skills, retry }: { turn: Turn; color?: Color; skills: Set<string>; retry?: () => void }) {
+function TurnReply({ turn, name, color, skills, retry }: { turn: Turn; name?: string; color?: Color; skills: Set<string>; retry?: () => void }) {
   return (
     <Message>
       <MessageContent>
-        <Reply turn={turn} said={(messages) => <JoinedMessages messages={messages} color={color} skills={skills} />} />
+        <Reply turn={turn} name={name} said={(messages) => <JoinedMessages messages={messages} color={color} skills={skills} />} />
         {turn.handled && <p className="text-sm text-muted-foreground">A plugin took this message.</p>}
         {turn.note && (
           <p className="text-sm text-destructive">
@@ -1141,7 +1141,7 @@ function TurnReply({ turn, color, skills, retry }: { turn: Turn; color?: Color; 
 // `anchored` says which of the owner's messages the scroller brings to the top as they arrive: only what came after the
 // chat caught up. A message from before, whose turn a plugin's fold swaps for a pill once the plugins load, would
 // otherwise pull a chat that opened at its end back up to it.
-function Thread({ turns, color, skills, retry, anchored }: { turns: Turn[]; color?: Color; skills: Set<string>; retry?: (turn: Turn) => void; anchored?: (messageId: string) => boolean }) {
+function Thread({ turns, name, color, skills, retry, anchored }: { turns: Turn[]; name?: string; color?: Color; skills: Set<string>; retry?: (turn: Turn) => void; anchored?: (messageId: string) => boolean }) {
   const fold = useFold();
   const runs: { folded: Turn[]; shown?: Turn }[] = [];
   for (const turn of turns) {
@@ -1185,7 +1185,7 @@ function Thread({ turns, color, skills, retry, anchored }: { turns: Turn[]; colo
               {folded.map((turn) => (
                 <Fragment key={turn.messageId}>
                   <Said text={turn.text} files={turn.files} from={turn.from} skills={skills} folded />
-                  {turn !== shown && <TurnReply turn={turn} color={color} skills={skills} />}
+                  {turn !== shown && <TurnReply turn={turn} name={name} color={color} skills={skills} />}
                 </Fragment>
               ))}
             </Fold>
@@ -1198,7 +1198,7 @@ function Thread({ turns, color, skills, retry, anchored }: { turns: Turn[]; colo
         ) : null}
         {shown && (
           <MessageScrollerItem messageId={`${shown.messageId}-reply`}>
-            <TurnReply turn={shown} color={color} skills={skills} retry={retry && (() => retry(shown))} />
+            <TurnReply turn={shown} name={name} color={color} skills={skills} retry={retry && (() => retry(shown))} />
           </MessageScrollerItem>
         )}
       </Fragment>

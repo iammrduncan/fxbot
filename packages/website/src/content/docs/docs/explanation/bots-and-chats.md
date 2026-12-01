@@ -27,6 +27,10 @@ Everything in a chat is also kept in Postgres: what you and other bots said, the
 - **A long message:** once it's a few lines long, the box offers to grow tall, about half the screen on a phone, for reading and editing it, and scrolls the rest. Sending it, or emptying the box, makes the box small again.
 - **Its buttons,** such as attach and the ones plugins add, sit beside the text on a wide screen. On a phone they fold behind **+**, which opens them in a row above the text, so the text has the width.
 
+## What a reply shows
+
+A reply shows what the bot says. How it got there, its thinking and its tool calls, folds under one line: "Bob is working…" while it runs, then what it did, such as **Thought and used 3 tools**. Click the line to see each step, and a step's thinking to read it. A plugin's card, such as a routine a bot just made, stays in view.
+
 ## A message to a working bot
 
 You don't wait for a bot to finish. A message you write while it works joins what it's doing: a reply it's writing is cut short, and it goes on with your words in mind. While a tool runs, your message waits for the tool, then joins, so the chat shows it where the bot took it in, among its steps. If nothing is running, it's an ordinary turn.

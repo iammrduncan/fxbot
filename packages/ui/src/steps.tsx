@@ -15,12 +15,14 @@ const shownChars = 4000;
 type Joined = Extract<Part, { type: "user" }>;
 
 // A reply as it happened, after shadcn's Trace patterns: each run of steps, thinking and tool calls, is one list, and
-// the reply's text sits between runs. Two or more steps in a run fold under one summary, open while the bot works. Messages
-// that joined the turn sit where they did, each run of them drawn by `said`.
-export function Reply({ turn, said }: { turn: Turn; said?: (messages: Joined[]) => ReactNode }) {
+// the reply's text sits between runs. Each run folds under one line, closed, so the chat shows only what the bot says:
+// "Bob is working…" while it runs, then a summary, and a click shows the steps. Messages that joined the turn sit where
+// they did, each run of them drawn by `said`. `name` is the bot's, for the line.
+export function Reply({ turn, said, name }: { turn: Turn; said?: (messages: Joined[]) => ReactNode; name?: string }) {
   const parts = turn.parts ?? [];
+  const working = name ? `${name} is working…` : "Working…";
   // A turn from an earlier chat has only its text.
-  if (!parts.length) return turn.reply ? <Markdown>{turn.reply}</Markdown> : turn.done ? null : <p className="animate-pulse text-muted-foreground">Thinking…</p>;
+  if (!parts.length) return turn.reply ? <Markdown>{turn.reply}</Markdown> : turn.done ? null : <p className="animate-pulse text-muted-foreground">{working}</p>;
   const blocks: (string | Step[] | { joined: Joined[] })[] = [];
   for (const part of parts) {
     const last = blocks.at(-1);
@@ -39,15 +41,15 @@ export function Reply({ turn, said }: { turn: Turn; said?: (messages: Joined[]) 
         {block}
       </Markdown>
     ) : Array.isArray(block) ? (
-      <Steps key={i} steps={block} working={!turn.done && i === blocks.length - 1} />
+      <Steps key={i} steps={block} working={!turn.done && i === blocks.length - 1} label={working} />
     ) : (
       <Fragment key={i}>{said?.(block.joined) ?? block.joined.map((message, j) => <p key={j} className="text-muted-foreground">{message.text}</p>)}</Fragment>
     ),
   );
 }
 
-function Steps({ steps: all, working }: { steps: Step[]; working: boolean }) {
-  const [open, setOpen] = useState<boolean>();
+function Steps({ steps: all, working, label }: { steps: Step[]; working: boolean; label: string }) {
+  const [open, setOpen] = useState(false);
   const fold = useFold();
   // A call a plugin folds is in a pill, not among the steps.
   const sends = all.filter((s): s is Tool => s.type === "tool" && Boolean(fold.tool(s)));
@@ -65,26 +67,18 @@ function Steps({ steps: all, working }: { steps: Step[]; working: boolean }) {
   const tools = steps.filter((s): s is Tool => s.type === "tool");
   const cards = tools.map((call) => <ToolCard key={call.id} call={call} />);
   if (!steps.length) return pill;
-  if (steps.length === 1)
-    return (
-      <>
-        <Trace>{rows}</Trace>
-        {cards}
-        {pill}
-      </>
-    );
   const failed = tools.filter(failedCall).length;
   const thought = steps.some((s) => s.type === "reasoning");
-  const title = working ? "Working" : !tools.length ? "Thought" : `${thought ? "Thought and used" : "Used"} ${tools.length} tool${tools.length === 1 ? "" : "s"}`;
+  const title = working ? label : !tools.length ? "Thought" : `${thought ? "Thought and used" : "Used"} ${tools.length} tool${tools.length === 1 ? "" : "s"}`;
   return (
     <>
       <Trace>
-        <TraceCollapsible open={open ?? working} onOpenChange={setOpen}>
+        <TraceCollapsible open={open} onOpenChange={setOpen}>
           <TraceCollapsibleTrigger>
             <TraceLine status={working ? "running" : failed ? "error" : undefined}>
               <TraceIcon>{working ? <LoaderCircleIcon className="animate-spin" /> : failed ? <CircleAlertIcon /> : <CircleCheckIcon />}</TraceIcon>
               <TraceTitle>{title}</TraceTitle>
-              <TraceDescription>{failed ? `${failed} failed` : `${steps.length} steps`}</TraceDescription>
+              <TraceDescription>{failed ? `${failed} failed` : `${steps.length} step${steps.length === 1 ? "" : "s"}`}</TraceDescription>
             </TraceLine>
           </TraceCollapsibleTrigger>
           <TraceCollapsibleContent>
@@ -109,11 +103,11 @@ function ToolCard({ call }: { call: Tool }) {
   );
 }
 
-// Open while the model thinks, folded once it moves on. A click either way wins.
+// Folded, while the model thinks too: a click opens it.
 function Thinking({ text, running }: { text: string; running: boolean }) {
-  const [open, setOpen] = useState<boolean>();
+  const [open, setOpen] = useState(false);
   return (
-    <TraceCollapsible open={open ?? running} onOpenChange={setOpen}>
+    <TraceCollapsible open={open} onOpenChange={setOpen}>
       <TraceCollapsibleTrigger>
         <TraceLine status={running ? "running" : undefined}>
           <TraceIcon>{running ? <LoaderCircleIcon className="animate-spin" /> : <CircleCheckIcon />}</TraceIcon>
