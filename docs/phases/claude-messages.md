@@ -277,3 +277,9 @@ Check libfx's releases after 0.0.16 (`npm view libfx versions`, its [changelog](
 | None of these, and Claude by key still matters | builds this plan as written, or asks the owner whether AI Gateway is enough. |
 
 Whatever libfx does, two parts of the plan stand on their own and could come first: each provider's cache key or session id, and the docs' caching table. Neither waits on libfx.
+
+**Checked on 2026-12-01,** against libfx 0.0.17 (2026-11-14) and 0.0.18 (2026-11-25), their published types and code, and fx's changelog:
+- **No Messages API for a custom provider yet.** #1803 merged with `anthropic-messages` and `openai-responses` for fx's own custom connections, and fx's engine knows both, but libfx's JavaScript (`custom-provider.js`) still sends every custom provider as `protocol: "openai-chat-completions"`, and refuses any field it doesn't list. #1176 and #1043 were closed unmerged on 2026-11-23. So the first row isn't met. What's missing upstream is small: a `protocol` field on `FxCustomProviderDefinition`, passed to the engine that already speaks it.
+- **Efforts for a custom model are in 0.0.17:** a model's `reasoningEfforts`, each level with the request fields that choose it, and `request` fields for every call.
+- **libfx's requests use AI Gateway's prompt cache since 0.0.17,** which helps the stopgap, Claude through AI Gateway with the owner's key.
+- **0.0.17 breaks one thing for hosts:** a host tool's number, boolean, array, or object argument arrives as that type, not as JSON text. fxbot's tools would need a look before moving to it. 0.0.17 is past fxbot's two weeks; 0.0.18 is from 2026-12-09.
