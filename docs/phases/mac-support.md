@@ -15,7 +15,7 @@ fxbot as an app on a Mac, and on Linux and Windows the same way, with nothing to
 - **The site shows the install for each OS:** a switch for a Mac, Linux, and Windows on the home page, and a how-to with a section for each.
 - **Checked on a real Mac and on Windows,** by a Claude Code session on each, from handoffs ([the Mac's](#the-mac-handoff), [Windows'](#the-windows-handoff)).
 
-Status: planned on 2026-11-09 as [Distribution](distribution.md)'s Mac part, with fxbot on the Mac itself and only the computer in a Lima VM. Replanned on 2026-11-30 at the owner's word: Linux too, from the same kind of archive; one line and one command; and no desktop app. Set on 2026-12-01, at the owner's word: Lima stays the Mac's, the install detects where it is, Windows runs the Linux line in WSL 2, and the site shows the install for a Mac, Linux, and Windows. So this phase takes all of Distribution's install, which it replaces. Not built.
+Status: planned on 2026-11-09 as [Distribution](distribution.md)'s Mac part, with fxbot on the Mac itself and only the computer in a Lima VM. Replanned on 2026-11-30 at the owner's word: Linux too, from the same kind of archive; one line and one command; and no desktop app. Set on 2026-12-01, at the owner's word: Lima stays the Mac's, the install detects where it is, Windows runs the Linux line in WSL 2, and the site shows the install for a Mac, Linux, and Windows. So this phase takes all of Distribution's install, which it replaces. Built through M4 on 2026-12-01, and checked here ([What the build changed](#what-the-build-changed)); the Mac's and Windows' handoffs come next.
 
 Researched on 2026-11-30 against:
 - the research directive's references
@@ -657,66 +657,87 @@ Each milestone ships on its own. Check on this machine where it can be, in throw
 - [x] The computer plugin's version, 0.6.2, and `CHANGELOG.md`.
 
 **M1. The archive runs** (Linux, here)
-- [ ] `deploy/app/fxbot.ts`: the first start, `fxbot run`, `stop`, `status`, and `logs`, from a `linux-x64` archive built by the workflow's steps, with `FXBOT_HOME` in a scratch folder and `FXBOT_PORT` off 8787:
+- [x] `deploy/app/fxbot.ts`: the first start, `fxbot run`, `stop`, `status`, and `logs`, from a `linux-x64` archive built by the workflow's steps, with `FXBOT_HOME` in a scratch folder and `FXBOT_PORT` off 8787:
   - the key, the password, and `db/` made
   - fxbot answers, and a bot replies with the mock model
   - a memory found by meaning once `llama-server` has its model
   - `fxbot stop` leaves no process behind
-- [ ] A server killed starts again. Everything killed, and the next start gets past `postmaster.pid`.
-- [ ] The Linux `llama-server`, built in `debian:12`: `ldd` shows only glibc's libraries and the archive's own.
-- [ ] The archive's size, recorded.
+  - Passed on this machine, as a user that isn't root, with no systemd user manager (so fxbot ran detached): the key, the password, and `db/` made; a bot on the stub model replied; both memories got vectors from the embedder, under the container release's model name, and two queries that share no word with them each found the right one; after `fxbot stop`, no process of the install's was left.
+- [x] A server killed starts again. Everything killed, and the next start gets past `postmaster.pid`.
+  - Passed: the server killed with `-9` came back 2 seconds later; everything killed by its saved PID left `postmaster.pid`, and the next `fxbot` got past it.
+- [x] The Linux `llama-server`, built in `debian:12`: `ldd` shows only glibc's libraries and the archive's own.
+  - Passed after two fixes (below): `llama-server` and its CPU variants link only `libc` and `libm`, and the archive's own libraries, and need nothing newer than `GLIBC_2.36`. pgvector's `vector.so` needs `GLIBC_2.14`, and Postgres `GLIBC_2.34`.
+- [x] The archive's size, recorded.
+  - `linux-x64`: 109 MB compressed, 362 MB unpacked. A fresh database is 49 MB, and the embedder's model 296 MB on disk.
 - [ ] The workflow builds the four archives, each started once on its runner, with `/api/health` and `create extension vector`.
-- [ ] Checks pass: `npm run typecheck`, `sh -n deploy/app/install.sh` under `dash`, and `git diff --check`, plus a look over the new files.
+  - Not run: the workflow runs only on GitHub, after a push. It can be started by hand (`workflow_dispatch`) on the pushed branch, which builds the four archives as artifacts and publishes nothing. Here, `deploy/app/build.sh linux-x64`, the step each runner runs, built the archive the checks used; its start-once step skips root, since Postgres refuses it, and a runner isn't root.
+- [x] Checks pass: `npm run typecheck`, `sh -n deploy/app/install.sh` under `dash`, and `git diff --check`, plus a look over the new files.
+  - Passed: `npm run typecheck`, which now also checks `deploy/app` ("fxbot's plugins fit 0.14.0"); `sh -n` under `dash` and `shellcheck` on `install.sh`; `shellcheck` on `build.sh`; `git diff --check`.
 
 **M2. One line, one command, updates** (Linux, here)
-- [ ] In fresh Lima VMs here, as a user who isn't root, with the archive from a local file server through `FXBOT_RELEASES_URL`, the one line works on:
+- [x] In fresh Lima VMs here, as a user who isn't root, with the archive from a local file server through `FXBOT_RELEASES_URL`, the one line works on:
   - Debian 12
   - Debian 13
   - Ubuntu 24.04
   - Fedora
+  - Passed on Debian 12 (glibc 2.36), Debian 13 (2.41), Ubuntu 24.04 (2.39), and Fedora 43 (2.42): a changed byte stopped the line with nothing unpacked; the line took 8 to 15 s with no terminal; `fxbot` was on `PATH` in a new shell (through `~/.local/bin` on Fedora, and one line in `.bashrc` on the others), the user service active, and `/api/health` answering.
 
   Each shows the right archive, a changed byte refused before anything's unpacked, `fxbot` on `PATH`, the service running, and `/api/health`.
-- [ ] Linger turned on with no password, and fxbot running after the user logs out and after a reboot.
-- [ ] The stops:
+- [x] Linger turned on with no password, and fxbot running after the user logs out and after a reboot.
+  - Passed: Lima's VMs turn linger on for their user at boot, so on Debian 13 it was turned off first; the line, over an SSH login, turned it on with no password. After a reboot, the service started before any login, and answered.
+- [x] The stops:
   - root
   - Ubuntu 22.04 and Alma 9, for glibc
   - Alpine, for musl
   - a CPU it doesn't build for, from a `uname -m` stub
+  - Passed, each in a throwaway container, with its words and nothing in the home folder after: root, Ubuntu 22.04 (glibc 2.35), Alma 9 (2.34), Alpine (musl), `riscv64` from a `uname -m` stub.
 
   Each stops with its words, and changes nothing.
-- [ ] Where it's installed:
+- [x] Where it's installed:
   - In a podman container here, the one line installs and runs fxbot (detached, with no systemd user manager), asks no computer question, and says why. `fxbot computer on` there says what it found and asks first.
   - In the Lima VMs above, themselves VMs on a KVM VM, it asks the question as on any machine.
   - With a `uname -r` stub, WSL 1 stops with its words. WSL 2 with no `/run/systemd/system` stops with how to turn systemd on.
-- [ ] Run again changes nothing on a working install, and finishes a broken one.
-- [ ] Settings' **Update** to a newer test release. A test release that fails to start comes back, with its database restored when it migrated.
-- [ ] `fxbot backup`, and `restore` into a second install. A backup from the container release, made here, restores into the app.
-- [ ] `fxbot uninstall`: **N** changes nothing. **y** keeps the backup and nothing else. `--purge` leaves nothing.
-- [ ] Settings' and the page's words, read in the app.
+  - Passed: in a podman container, the line installed and ran fxbot detached, asked nothing about the computer, and said why; `fxbot computer on` named the container and asked first. In the Lima VMs, the question came as on any machine. WSL 1 and WSL 2 without systemd, from a `uname -r` stub, stopped with their words.
+- [x] Run again changes nothing on a working install, and finishes a broken one.
+  - Passed in each VM: the files' hashes and the service's process unchanged. With `bin/fxbot`, `current`, and part of the version's folder deleted, the line put them back.
+- [x] Settings' **Update** to a newer test release. A test release that fails to start comes back, with its database restored when it migrated.
+  - Passed in each VM, with check releases 0.90.1 to 0.90.3 (stable numbers, since Settings offers only stable releases): Settings offered 0.90.2, and **Update** ran it ("Getting", "Starting", "Running"). 0.90.3, which ran a migration and then exited, went back: the backup from before its migration restored, its table gone, the bot kept, and `back` with the release's last lines. Two bugs found on the way are fixed (below).
+- [x] `fxbot backup`, and `restore` into a second install. A backup from the container release, made here, restores into the app.
+  - Passed: a backup restored into a second install, on another port and service, with its bot and its key. A backup from a throwaway 0.13.0 container release, made as its `fxbot backup` makes one (`pg_dump -Fc` and a tarball of its data), restored into the app with `--key`, with its bot.
+- [x] `fxbot uninstall`: **N** changes nothing. **y** keeps the backup and nothing else. `--purge` leaves nothing.
+  - Passed: **N** left all 13 entries and the service; `--yes` kept `~/fxbot-backups/<date>-uninstall` and nothing else; `--purge` left no folder, unit, `PATH` line, or process. Fedora's cloud image has no `script`, so **N** ran on the other three.
+- [x] Settings' and the page's words, read in the app.
+  - Passed: in the app, **About** shows the version with no "setup.sh", and choosing **Local, on a GPU** on Linux shows the machine's answer under **Memory search**: "This install runs the embedder on the CPU."
 
 **M3. The computer**
-- [ ] Linux, in the VMs above:
+- [x] Linux, in the VMs above:
   - the one line's question, with `sudo` (and **n**, and no terminal)
   - the owner's own service reaching the socket with no new login
   - a bot's computer running a command and opening Chromium
   - `curl` from it to the host's address and to a LAN address refused
-- [ ] The Mac's VM file and its steps, run here with QEMU in place of `vz`:
+  - Passed on Debian 13: the line's question answered **y** set the computer up with `sudo`; **n** (Ubuntu 24.04) and no terminal (each VM) left it for `fxbot computer on`. The running service, whose process had only the login's old groups, reached the socket through the ACL. The computer's image built (1.18 GB). A bot's computer, from a stub model's `shell` call, ran a command as root and loaded `example.com` in Chromium; `curl` to the VM's fxbot through the gateway, the VM's own address, and two private addresses was refused, and the internet answered. Debian 12's podman, 4.3.1, is too old for the computer, as the setup says.
+- [x] The Mac's VM file and its steps, run here with QEMU in place of `vz`:
   - no mounts
   - nothing forwarded but the socket: no "Forwarding" in Lima's log
   - the setup through `limactl shell`, not `provision:`
   - the plugin's calls through `FXBOT_COMPUTER_SOCKET`
   - the VM stopped after an idle time set short, and started again by the plugin's next call
-- [ ] `FXBOT_COMPUTER_SOCKET` read by the plugin, and an older fxbot still finding its socket.
-- [ ] WSL's part, here, with stubs of `uname -r`, `systemd-detect-virt`, `cmd.exe`, `powershell.exe`, and `wslpath` on `PATH`, and a scratch folder as the Windows profile:
+  - Passed, with fxbot from the archive in a container standing in for the Mac (no systemd there, so it ran detached), `FXBOT_COMPUTER_VM=lima`, and the branch's plugin. The plugin's first look asked the machine, and fxbot made the VM: Debian 13's image, the start, and the setup through `limactl shell`, in 188 s. The VM's file has no mounts, no provision scripts, and only the socket forwarded: Lima's log has no TCP forward. The plugin reached the engine at `FXBOT_COMPUTER_SOCKET`. The image built, and a bot's computer ran a command as root and loaded `example.com` in Chromium; the Mac's loopback through `host.lima.internal` (fxbot's port and another), the VM's own address, and two private addresses were refused, and the internet answered. With the idle time at 2 minutes, the VM stopped once its computer did; Settings' look woke it, ready in 12 s, and the computer's start woke it, running in 18 s. QEMU held 1,191 MiB with a computer running. During a build, podman's API listed one more container with `external=true` than without, which is what keeps the VM up while the image builds. Three bugs found on the way are fixed (below).
+- [x] `FXBOT_COMPUTER_SOCKET` read by the plugin, and an older fxbot still finding its socket.
+  - Passed: the plugin used the Mac VM's socket from it (above); with no `FXBOT_COMPUTER_SOCKET`, as an older fxbot and the app on Linux run it, it found `/var/lib/fxbot-computer/run/engine.sock` on Debian 13, and dev's checkout found its own.
+- [x] WSL's part, here, with stubs of `uname -r`, `systemd-detect-virt`, `cmd.exe`, `powershell.exe`, and `wslpath` on `PATH`, and a scratch folder as the Windows profile:
   - `.wslconfig`'s two keys written once, marked as fxbot's. An existing file keeps its own lines, and a key it already sets is left and named.
   - The shortcut's PowerShell command as planned.
   - The line run again changes nothing.
   - `fxbot uninstall` takes out only fxbot's lines and the shortcut.
+  - Passed in Debian 12 as WSL 2, from those stubs, with no `/mnt/c`: `.wslconfig` kept its own `[wsl2]` and Windows line endings, and gained `vmIdleTimeout=-1` there and a `[general]` with `instanceIdleTimeout=-1`, each after fxbot's line; the shortcut's PowerShell command named the Startup folder, `wsl.exe`, and `-d Ubuntu --exec true`; the page opened through `explorer.exe`. Run again, nothing changed. A `.wslconfig` with `vmIdleTimeout=60000` kept it and said so. Uninstall took out only fxbot's lines and the shortcut, and left an empty `[general]`. The check found a bug, fixed (below).
 
 **M4. Docs and the home page**
-- [ ] The how-to, with its three sections, and the changes above. `npm run build-site` checks their links.
-- [ ] The home page's switch, in a browser here: each OS picked by a user agent of its own, Mac when there's none, and the right command for each. Light and dark, on a phone's width and a desktop's.
-- [ ] `npm run typecheck` and `git diff --check` pass, plus a look over the new files.
+- [x] The how-to, with its three sections, and the changes above. `npm run build-site` checks their links.
+  - Passed: **Install fxbot on your computer** and **Host it on a server** are new; the tutorial, **Fix an install**, the commands and computer references, `agent-setup.txt`, the README, and the container release's update, backup, uninstall, and go-back pages say which install each is. `npm run build-site`: all 16,425 links and assets in 132 pages resolve.
+- [x] The home page's switch, in a browser here: each OS picked by a user agent of its own, Mac when there's none, and the right command for each. Light and dark, on a phone's width and a desktop's.
+  - Passed: Windows, Linux, and a Mac's user agents each picked their own, and none, or Android's, picked Mac, at a desktop's and a phone's width, light and dark; with no script, Mac shows and the others switch. Windows shows `wsl --install` in PowerShell, then the line in Ubuntu.
+- [x] `npm run typecheck` and `git diff --check` pass, plus a look over the new files.
 
 **M5. On a Mac**
 - [ ] [The Mac handoff](#the-mac-handoff)'s checks, run by Claude Code on the owner's Mac, with what it found and fixed committed on the release branch.
@@ -853,3 +874,35 @@ Each has a default the build follows unless the owner changes it.
 9. **Windows' first step.** *Default:* the home page shows two steps on Windows: `wsl --install` in PowerShell as administrator, when WSL is off, then the line in Ubuntu. *The other way:* one PowerShell line, `irm https://fxbot.sh/install.ps1 | iex`, that turns WSL on when it's off and runs the line inside. It's one more script, checked only on Windows, and a restart and Ubuntu's first start still come between.
 10. **Keeping WSL running.** *Default:* the line asks, then sets `.wslconfig`'s two idle timeouts, which hold for every distro, as Microsoft documents them. *The other way:* leave `.wslconfig` alone, and have the Startup shortcut keep a hidden `wsl.exe` running in fxbot's distro, which holds only that one.
 11. **The computer in a container.** *Default:* the line doesn't ask there, and `fxbot computer on` tries after a warning, since an LXC container with nesting on might run it. *The other way:* `fxbot computer on` refuses in a container.
+
+## What the build changed
+
+M1 to M4, built and checked here on 2026-12-01; the Mac's and Windows' handoffs are next.
+
+**What's there:**
+- `deploy/app/install.sh`, the one line (205 lines), served at fxbot.sh/install.sh beside `setup.sh`.
+- `deploy/app/fxbot.ts`, the command (about 1,000 lines, against the plan's 440): the service, the parts, the control folder, updates with a way back, backup and restore, the Mac's VM, and uninstall. Most of the difference is the cases below, each found by a check. `npm run typecheck` checks it now, through `deploy/app/tsconfig.json`.
+- `deploy/app/build.sh`, an archive for one target, which the release workflow's new `archives` job runs on each OS's runner. Run by hand on a branch (`workflow_dispatch`), the workflow builds only the archives, as artifacts. `publish` attaches the four and `SHA256SUMS` to the release.
+- The computer plugin (0.6.2, unreleased): `FXBOT_COMPUTER_SOCKET` first, and a stopped VM woken when a computer starts or Settings shows the computer, not when fxbot starts, so the Mac's VM doesn't boot at every login. Its setup's `--user` adds the ACL, and the `acl` package when `setfacl` is missing.
+- The server's and page's words, the site, and the docs, as planned. The site's container line moved to **Host it on a server**.
+
+**Decided while building:**
+- **`FXBOT_DOWNLOADS_URL`,** beside `FXBOT_RELEASES_URL`, says where the archives are, for checks.
+- **llama.cpp b12032.** b12033, the container release's, has no release with builds any more. On Linux, its web UI isn't built (fxbot runs it with `--no-webui`), so the build downloads nothing, and the CPU variants, which are modules, link `libstdc++` statically too: without that they needed the system's.
+- **The embedder names its model as the container release's does** (`--alias`), so a backup moved across keeps its vectors.
+- **Downloads use `curl`.** Node's `fetch` failed an assertion inside its HTTP client while writing a 110 MB archive to disk, and took the whole process down mid-update.
+- **The way back** restores the first backup taken after the update began. And each start of a part is a part of its own: before that, a failed release's planned restart ran again beside the old one, migrated again, and the old one never came back.
+- **A start after a stop in the middle** marks what was running for the app failed, so Settings never waits on it: an update, the embedder's switch, or the computer's setup. A Mac's VM that was set up is `done`, and wakes when it's needed.
+- **The Mac's VM counts every running container,** the image's build ones included (podman's own API lists them with `external=true`). Counting only computers, a short idle time stopped the VM in the middle of the computer's image.
+- **`fxbot` stops at once when its port is taken,** and says how to pick another. Lima's own VMs forward every port they listen on to the host's loopback, which is how the check found it, and why the Mac's VM file ignores them all.
+- **A zombie is a stopped process.** In a container whose first process doesn't reap, such as `sleep` or `bash`, `fxbot stop` otherwise waited its full 160 seconds.
+- **`install.sh` asks Windows for its folders from `C:` when it's there, and goes on when it isn't.** A missing `/mnt/c`, under `set -e`, ended the line silently before Windows' part.
+- **WSL is the kernel's name, or `WSL_DISTRO_NAME`,** which WSL gives every process it starts.
+- **On Alpine,** the line no longer points at `setup.sh`, which doesn't install there either.
+- **Uninstall on Linux,** when it leaves the computer's setup, prints the line that takes it away, from the release's own script.
+
+**What the checks taught:**
+- Lima turns linger on for its user at every boot, so a check of fxbot's own `loginctl enable-linger` turns it off first. Over SSH on Debian 13, polkit allowed it with no password.
+- Debian 12 runs the app, but its podman, 4.3.1, is too old for the computer, as the setup says.
+- Settings offers only stable releases, so check releases have stable numbers (0.90.x).
+- Not run here: the workflow on GitHub's runners (it needs a push), and anything on a Mac or on Windows, which the handoffs check.
