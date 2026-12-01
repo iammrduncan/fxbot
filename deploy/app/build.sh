@@ -46,6 +46,8 @@ case $target in
     ;;
   *) echo "build.sh: no such target: $target" >&2 && exit 1 ;;
 esac
+# What's built on a Mac runs on macOS 15, the archive's floor, whatever macOS builds it.
+[ "$os" = linux ] || export MACOSX_DEPLOYMENT_TARGET=15.0
 here_os=$(uname -s | tr '[:upper:]' '[:lower:]')
 here_cpu=$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')
 [ "$here_os-$here_cpu" = "$target" ] || { echo "build.sh: $target builds on $target, and this is $here_os-$here_cpu." >&2 && exit 1; }
@@ -104,8 +106,11 @@ cp "$pg/LICENSE" "$stage/postgres/LICENSE"
 # no web UI, so none is downloaded.
 if [ "$os" = darwin ]; then
   tar -xzf "$(fetch "https://github.com/ggml-org/llama.cpp/releases/download/${llama[0]}/llama-${llama[0]}-bin-macos-$cpu.tar.gz" "$llama_sum")" -C "$work"
-  bin=$(dirname "$(find "$work" -path '*bin/llama-server' -type f | head -n 1)")
-  cp -P "$bin/llama-server" "$bin"/*.dylib "$stage/llama/"
+  # b12032's archive has llama-server at the top of its folder, not in a bin/.
+  server=$(find "$work/llama-${llama[0]}" -name llama-server -type f | head -n 1)
+  [ -n "$server" ] || { echo "build.sh: llama.cpp's archive has no llama-server" >&2 && exit 1; }
+  bin=$(dirname "$server")
+  cp -P "$bin/llama-server" "$bin"/*.dylib "$bin/LICENSE" "$stage/llama/"
 else
   source_at ggml-org/llama.cpp "${llama[0]}" "${llama[1]}" "$work/llama.cpp"
   engine run --rm -v "$work/llama.cpp:/src" docker.io/library/debian:12 bash -c "
@@ -120,11 +125,11 @@ else
   cp "$work/llama.cpp/LICENSE" "$stage/llama/"
 fi
 
-# Lima, for the Mac's computer: limactl and the guest agent for this Mac's CPU, built from Lima's tag for macOS 15,
-# since Lima's own build needs macOS 26. Lima's make signs limactl with the virtualization entitlement.
+# Lima, for the Mac's computer: limactl and the guest agent for this Mac's CPU, built from Lima's tag, since Lima's own
+# build needs macOS 26. Lima's make signs limactl with the virtualization entitlement.
 if [ "$os" = darwin ]; then
   source_at lima-vm/lima "${lima[0]}" "${lima[1]}" "$work/lima"
-  MACOSX_DEPLOYMENT_TARGET=15.0 make -s -C "$work/lima" limactl "_output/share/lima/lima-guestagent.Linux-$guest.gz"
+  make -s -C "$work/lima" limactl "_output/share/lima/lima-guestagent.Linux-$guest.gz"
   mkdir -p "$stage/lima/bin" "$stage/lima/share/lima"
   cp "$work/lima/_output/bin/limactl" "$stage/lima/bin/"
   cp "$work/lima/_output/share/lima/lima-guestagent.Linux-$guest.gz" "$stage/lima/share/lima/"
@@ -146,7 +151,8 @@ cp "$root/packages/website/package.json" "$app/packages/website/"
 cp "$root/deploy/app/fxbot.ts" "$app/deploy/app/"
 libc=()
 [ "$os" = darwin ] || libc=(--libc=glibc)
-(cd "$app" && npm ci --omit=dev -w @fxbot/server --no-audit --no-fund --loglevel=error --os="$os" --cpu="$cpu" "${libc[@]}")
+# A Mac's bash, 3.2, takes an empty array for an unset one under set -u.
+(cd "$app" && npm ci --omit=dev -w @fxbot/server --no-audit --no-fund --loglevel=error --os="$os" --cpu="$cpu" ${libc[@]+"${libc[@]}"})
 cp "$root/plugins/computer/host/setup.sh" "$stage/computer/setup.sh"
 
 # The archive, with no Mac metadata riding along.
