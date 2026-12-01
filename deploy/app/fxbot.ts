@@ -713,7 +713,7 @@ async function vmIdle() {
   const listed = await engineAnswers(vmSocket, "/v4.0.0/libpod/containers/json?external=true");
   if (listed === null || JSON.parse(listed).length) vmUsed = Date.now();
   if (Date.now() - vmUsed < Number(setting("FXBOT_COMPUTER_IDLE", "30")) * 60_000) return;
-  log("No computer ran for a while, so the computer's VM stops until the next one");
+  log("Nothing ran in the computer's VM for a while, so it stops until the next computer");
   vmDown();
 }
 
