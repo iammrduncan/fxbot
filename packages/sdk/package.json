@@ -13,7 +13,7 @@
     "@modelcontextprotocol/client": "2.4.0",
     "@workflow/world-local": "5.2.0",
     "@workflow/world-postgres": "5.1.0",
-    "libfx": "0.0.16",
+    "libfx": "0.0.18",
     "postgres": "3.4.9",
     "undici": "7.30.1",
     "unpdf": "1.9.1",
