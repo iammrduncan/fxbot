@@ -4,7 +4,7 @@ name: release
 # typechecks and builds, its image is on ghcr.io, and the app's archives are built, with docs/releases/<version>.md as
 # the notes; a version such as 0.3.0-rc.1 is published as a prerelease. Every other push to main does nothing, and
 # release branches, where work happens, never run it. Run by hand on any branch, it only builds the app's archives, as
-# artifacts, for checks before a release.
+# artifacts, for checks before a release; GitHub offers that run once this file, with its workflow_dispatch, is on main.
 on:
   push:
     branches: [main]

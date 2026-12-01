@@ -670,7 +670,7 @@ Each milestone ships on its own. Check on this machine where it can be, in throw
 - [x] The archive's size, recorded.
   - `linux-x64`: 109 MB compressed, 362 MB unpacked. A fresh database is 49 MB, and the embedder's model 296 MB on disk.
 - [ ] The workflow builds the four archives, each started once on its runner, with `/api/health` and `create extension vector`.
-  - Not run: the workflow runs only on GitHub, after a push. It can be started by hand (`workflow_dispatch`) on the pushed branch, which builds the four archives as artifacts and publishes nothing. Here, `deploy/app/build.sh linux-x64`, the step each runner runs, built the archive the checks used; its start-once step skips root, since Postgres refuses it, and a runner isn't root.
+  - Not run: the workflow runs only on GitHub, after a push. Once this workflow is on main, it can be started by hand (`workflow_dispatch`) on any branch, which builds the four archives as artifacts and publishes nothing. Here, `deploy/app/build.sh linux-x64`, the step each runner runs, built the archive the checks used; its start-once step skips root, since Postgres refuses it, and a runner isn't root.
 - [x] Checks pass: `npm run typecheck`, `sh -n deploy/app/install.sh` under `dash`, and `git diff --check`, plus a look over the new files.
   - Passed: `npm run typecheck`, which now also checks `deploy/app` ("fxbot's plugins fit 0.14.0"); `sh -n` under `dash` and `shellcheck` on `install.sh`; `shellcheck` on `build.sh`; `git diff --check`.
 
@@ -854,7 +854,7 @@ For a Claude Code session on the owner's Windows PC, once M0 to M4 pass here and
 - **`wsl --shutdown` stops every distro,** the owner's too, so the session asks the owner before each one.
 - **The check's own everything** inside the distro, as on the Mac: a port off 8787 and `FXBOT_SERVICE` set. The Startup shortcut gets the check's own name.
 
-**Before it's released:** the `linux-x64` archive comes from the workflow's run on the pushed branch, or is built inside `fxbot-check` by the workflow's steps. It's served from a folder with its `SHA256SUMS`, through `FXBOT_RELEASES_URL`, with the mock model, as on the Mac.
+**Before it's released:** the `linux-x64` archive is built inside `fxbot-check` by the workflow's steps (`deploy/app/build.sh`), or, once the workflow with its hand-started run is on main, comes from a run on the branch. It's served from a folder with its `SHA256SUMS`, through `FXBOT_RELEASES_URL`, with the mock model, as on the Mac.
 
 **The checks,** each with its setup printed and exact fields matched:
 1. **Windows and WSL:** Windows' version and `wsl --version`, recorded.
@@ -906,7 +906,7 @@ M1 to M4, built and checked here on 2026-12-01, and M5 on the owner's Mac the sa
 **What's there:**
 - `deploy/app/install.sh`, the one line (205 lines), served at fxbot.sh/install.sh beside `setup.sh`.
 - `deploy/app/fxbot.ts`, the command (about 1,000 lines, against the plan's 440): the service, the parts, the control folder, updates with a way back, backup and restore, the Mac's VM, and uninstall. Most of the difference is the cases below, each found by a check. `npm run typecheck` checks it now, through `deploy/app/tsconfig.json`.
-- `deploy/app/build.sh`, an archive for one target, which the release workflow's new `archives` job runs on each OS's runner. Run by hand on a branch (`workflow_dispatch`), the workflow builds only the archives, as artifacts. `publish` attaches the four and `SHA256SUMS` to the release.
+- `deploy/app/build.sh`, an archive for one target, which the release workflow's new `archives` job runs on each OS's runner. Once it's on main, run by hand on a branch (`workflow_dispatch`), the workflow builds only the archives, as artifacts. `publish` attaches the four and `SHA256SUMS` to the release.
 - The computer plugin (0.6.2, unreleased): `FXBOT_COMPUTER_SOCKET` first, and a stopped VM woken when a computer starts or Settings shows the computer, not when fxbot starts, so the Mac's VM doesn't boot at every login. Its setup's `--user` adds the ACL, and the `acl` package when `setfacl` is missing.
 - The server's and page's words, the site, and the docs, as planned. The site's container line moved to **Host it on a server**.
 
