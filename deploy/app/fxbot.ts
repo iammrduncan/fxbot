@@ -123,9 +123,9 @@ function engineAnswers(socket = engineSocket, path = "/_ping", timeout = 3000) {
     req.end();
   });
 }
-async function healthy() {
+async function healthy(at = address) {
   try {
-    return (await fetch(`${address}/api/health`, { signal: AbortSignal.timeout(3000) })).ok;
+    return (await fetch(`${at}/api/health`, { signal: AbortSignal.timeout(3000) })).ok;
   } catch {
     return false;
   }
@@ -423,7 +423,7 @@ async function halt(name: string, grace: number) {
 
 let pgPort = 0;
 let embedPort = 0;
-function serverEnv(from: string): NodeJS.ProcessEnv {
+function serverEnv(from: string, serverPort: number): NodeJS.ProcessEnv {
   return {
     ...file,
     ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith("FXBOT_") && name !== "FXBOT_SUPERVISED")),
@@ -432,7 +432,7 @@ function serverEnv(from: string): NodeJS.ProcessEnv {
     LANG: process.env.LANG || "C.UTF-8",
     NODE_ENV: "production",
     PATH: `${join(from, "postgres", "bin")}:${join(from, "node", "bin")}:/usr/bin:/bin:/usr/sbin:/sbin`,
-    FXBOT_PORT: String(port),
+    FXBOT_PORT: String(serverPort),
     FXBOT_DATABASE_URL: `postgres://fxbot:${password()}@127.0.0.1:${pgPort}/fxbot`,
     FXBOT_SECRET_KEY_FILE: keyFile,
     FXBOT_DATA: data,
@@ -443,19 +443,19 @@ function serverEnv(from: string): NodeJS.ProcessEnv {
     ...(setting("FXBOT_COMPUTER_NAME") ? { FXBOT_COMPUTER_NAME: computerUser } : {}),
   };
 }
-function startServer(from = here) {
+function startServer(from = here, serverPort = port) {
   keep("server", () =>
     spawn(join(from, "node", "bin", "node"), [join(from, "app", "packages", "server", "src", "index.ts")], {
       cwd: join(from, "app"),
-      env: serverEnv(from),
+      env: serverEnv(from, serverPort),
       stdio: ["ignore", logFd, logFd],
     }),
   );
 }
-async function waitHealthy(ms: number) {
+async function waitHealthy(ms: number, at = address) {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(2000)) {
     if (!parts.get("server")?.child) return false;
-    if (await healthy()) return true;
+    if (await healthy(at)) return true;
   }
   return false;
 }
@@ -542,8 +542,9 @@ function prune() {
 }
 
 // To a newer release: its archive, then its server on this database, which waits for health, up to 10 minutes for its
-// migrations. When it answers, it's the current version, and the service starts again on it. When it doesn't, the old
-// one runs again, on the backup the new one took before its migrations, if it ran any.
+// migrations. When it answers, it's the current version, and the service starts again on it. It answers on a port of
+// its own meanwhile, so the page, which reloads when fxbot's port names the new version, waits for that restart too.
+// When it doesn't answer, the old one runs again, on the backup the new one took before its migrations, if it ran any.
 async function update(to: string) {
   steps = [];
   updateTo = to;
@@ -561,8 +562,9 @@ async function update(to: string) {
   step(`Starting ${to}`);
   const mark = statSync(join(logs, "fxbot.log")).size;
   await halt("server", 90_000);
-  startServer(folder);
-  if (await waitHealthy(10 * 60_000)) {
+  const trial = await freePort();
+  startServer(folder, trial);
+  if (await waitHealthy(10 * 60_000, `http://127.0.0.1:${trial}`)) {
     publish(at("current"), `${to}\n`);
     step(`Running ${to}`);
     updateStatus("done");
