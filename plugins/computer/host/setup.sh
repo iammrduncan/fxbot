@@ -173,6 +173,7 @@ command -v curl >/dev/null || need+=(curl)
 # runuser and mountpoint, and awk, which a minimal image can leave out.
 command -v runuser >/dev/null || need+=(util-linux)
 command -v awk >/dev/null || need+=(gawk)
+[ -z "$login" ] || command -v setfacl >/dev/null || need+=(acl)
 if [ "$engine" = podman ]; then
   # podman 4.9's rootless network is slirp4netns, and 5's is pasta, from passt. podman 6 has only pasta.
   need+=(podman passt)
@@ -399,6 +400,13 @@ fi
 [ -z "$login" ] || usermod -aG "$name" "$login"
 
 for _ in $(seq 100); do [ -S "$sock" ] && break; sleep 0.2; done
+# The login's own services keep the groups they started with until its last session ends, so it reaches the socket by
+# an ACL too, which holds at once, and holds for the socket the engine makes again.
+if [ -n "$login" ]; then
+  setfacl -m "u:$login:x" "$home"
+  setfacl -m "u:$login:x,d:u:$login:rw" "$run"
+  [ ! -S "$sock" ] || setfacl -m "u:$login:rw" "$sock"
+fi
 info=$(curl -fsS --unix-socket "$sock" http://engine/info) || die "the engine doesn't answer on $sock. See: sudo journalctl _UID=$uid"
 grep -q 'name=rootless' <<<"$info" || die "the engine on $sock isn't rootless"
 echo "The computers' engine is ready: $engine, rootless, for the user $name."

@@ -51,8 +51,10 @@ const maxText = mib;
 const maxRead = 32 * mib;
 // The engine's user on the machine: fxbot-computer, or FXBOT_COMPUTER_NAME, for checks beside a real install.
 const user = process.env.FXBOT_COMPUTER_NAME || "fxbot-computer";
-// The socket in a release install's app container, then where setup.sh makes it, for a checkout.
-const sockets = ["/run/fxbot-computer/engine.sock", `/var/lib/${user}/run/engine.sock`];
+// The socket an app install names, the Mac's VM's; then the one in a release install's app container; then where
+// setup.sh makes it, for a checkout and the app on Linux.
+const vmSocket = process.env.FXBOT_COMPUTER_SOCKET;
+const sockets = [...(vmSocket ? [vmSocket] : []), "/run/fxbot-computer/engine.sock", `/var/lib/${user}/run/engine.sock`];
 const script = resolve(import.meta.dirname, "../host/setup.sh");
 // Copied into the image.
 const file = (name: string) => readFileSync(join(import.meta.dirname, name));
@@ -178,6 +180,8 @@ export default async function setup(fx: PluginApi) {
     if (fx.settings.engine?.trim() || (asked && !again)) return;
     const was = setupState();
     if (!again && was && was.state !== "done") return;
+    // A VM the machine stops while it's idle starts again with the next computer (wake), not with fxbot.
+    if (!again && was?.state === "done" && vmSocket) return;
     if (fx.machine) {
       asked = true;
       fx.machine.ask("computer");
@@ -197,6 +201,24 @@ export default async function setup(fx: PluginApi) {
         fx.log(code === 0 ? "Set up the computer's engine." : `Setting up the computer's engine failed: ${here.error}`);
         void check();
       });
+    }
+  }
+
+  // The machine set the engine up, and it stopped answering, as the Mac's VM does when it's idle: it's asked to start it
+  // again, at most once a minute. A computer's start waits for it, up to two minutes; Settings doesn't.
+  let woken = 0;
+  async function wake(wait: boolean) {
+    if (!fx.machine || fx.settings.engine?.trim()) return;
+    if (setupState()?.state === "done" && Date.now() - woken > 60_000) {
+      woken = Date.now();
+      fx.machine.ask("computer");
+      fx.log("Asked the machine to start the computer's engine again.");
+    }
+    for (let tries = 0; wait && tries < 60; tries++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const state = setupState()?.state;
+      if (state === "failed") return;
+      if (state === "done" && (await check(), engine.state === "ready")) return;
     }
   }
 
@@ -520,7 +542,9 @@ export default async function setup(fx: PluginApi) {
     return starting.get(key)!;
   }
   async function start({ key, name: title, by }: Computer) {
+    if (engine.state === "ready" && (await call("GET", "/_ping", { timeout: 3000 }).catch(() => null))?.status !== 200) engine = { ...engine, state: "unreachable" };
     if (engine.state !== "ready") await check();
+    if (engine.state !== "ready" && vmSocket) await wake(true);
     if (engine.state !== "ready") throw new Error(notReady());
     const name = nameOf(key);
     const info = await inspect(name);
@@ -1129,6 +1153,7 @@ export default async function setup(fx: PluginApi) {
   // What the page shows: the engine, its setup or the command that does it, the image, and each computer.
   async function status() {
     if (engine.state !== "ready") await check();
+    if (engine.state !== "ready" && vmSocket) await wake(false);
     const inContainer = existsSync("/run/.containerenv") || existsSync("/.dockerenv");
     const command = `sudo bash ${script}${inContainer ? "" : ` --user ${userInfo().username}`}`;
     const answer: Record<string, unknown> = { engine, command, setup: setupState(), building: build?.lines.slice(-40) ?? null, buildError };
