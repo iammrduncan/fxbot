@@ -103,7 +103,8 @@ curl -fsSL https://fxbot.sh/install.sh | sh
 Run it as the person, never with sudo. Its questions read the terminal. With no terminal, as
 when you run commands, each one is answered no: the computer is left for `fxbot computer on`, and
 WSL isn't kept running. If the person said yes to either, give them the line to run in their own
-terminal, and carry on when it's done. Running it again changes nothing on a working install.
+terminal, and carry on when it's done. Run again, it updates a working install to the newest
+release, and changes nothing else.
 
 It ends with `fxbot runs at http://127.0.0.1:8787`, and opens it in the browser when there's one.
 
@@ -118,17 +119,18 @@ wants a password, don't ask for it, but give the person the command to run thems
 
 ```sh
 curl -s http://127.0.0.1:8787/api/health
-fxbot status
+~/.fxbot/bin/fxbot status
 ```
 
 The first answers `{"ok":true,"version":"<version>"}`. The second names the version, says
-`running, answering at http://127.0.0.1:8787`, and the computer's state. If `fxbot` isn't found,
-the line put it on the PATH for new terminals: run `~/.fxbot/bin/fxbot status` instead.
+`running, answering at http://127.0.0.1:8787`, and the computer's state. The full path is there
+because your own shell started before the line put `fxbot` on the PATH, which holds in new
+terminals.
 
 If fxbot doesn't answer, read its log, and tell the person what it says:
 
 ```sh
-fxbot logs
+~/.fxbot/bin/fxbot logs
 ```
 
 Run without a terminal, it prints the last 200 lines and ends.

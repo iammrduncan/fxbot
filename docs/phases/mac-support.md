@@ -15,7 +15,7 @@ fxbot as an app on a Mac, and on Linux and Windows the same way, with nothing to
 - **The site shows the install for each OS:** a switch for a Mac, Linux, and Windows on the home page, and a how-to with a section for each.
 - **Checked on a real Mac and on Windows,** by a Claude Code session on each, from handoffs ([the Mac's](#the-mac-handoff), [Windows'](#the-windows-handoff)).
 
-Status: planned on 2026-11-09 as [Distribution](distribution.md)'s Mac part, with fxbot on the Mac itself and only the computer in a Lima VM. Replanned on 2026-11-30 at the owner's word: Linux too, from the same kind of archive; one line and one command; and no desktop app. Set on 2026-12-01, at the owner's word: Lima stays the Mac's, the install detects where it is, Windows runs the Linux line in WSL 2, and the site shows the install for a Mac, Linux, and Windows. So this phase takes all of Distribution's install, which it replaces. Built through M4 on 2026-12-01, and checked here ([What the build changed](#what-the-build-changed)); the Mac's and Windows' handoffs come next.
+Status: planned on 2026-11-09 as [Distribution](distribution.md)'s Mac part, with fxbot on the Mac itself and only the computer in a Lima VM. Replanned on 2026-11-30 at the owner's word: Linux too, from the same kind of archive; one line and one command; and no desktop app. Set on 2026-12-01, at the owner's word: Lima stays the Mac's, the install detects where it is, Windows runs the Linux line in WSL 2, and the site shows the install for a Mac, Linux, and Windows. So this phase takes all of Distribution's install, which it replaces. Built through M4 on 2026-12-01, and checked here ([What the build changed](#what-the-build-changed)). The Mac's handoff (M5) ran on the owner's Mac the same day, with four fixes and the owner's own checks left; Windows' handoff comes next.
 
 Researched on 2026-11-30 against:
 - the research directive's references
@@ -740,7 +740,31 @@ Each milestone ships on its own. Check on this machine where it can be, in throw
 - [x] `npm run typecheck` and `git diff --check` pass, plus a look over the new files.
 
 **M5. On a Mac**
-- [ ] [The Mac handoff](#the-mac-handoff)'s checks, run by Claude Code on the owner's Mac, with what it found and fixed committed on the release branch.
+- [x] [The Mac handoff](#the-mac-handoff)'s checks, run by Claude Code on the owner's Mac, with what it found and fixed committed on the release branch.
+  - Run on 2026-12-01 on an Apple silicon Mac (M4 Pro, 24 GB) with macOS 26.5.2, from the branch's archive built there as check releases 0.90.x, served from a local folder, with the mock model. The check's own `FXBOT_HOME` under `$TMPDIR`, port 8791, `FXBOT_SERVICE`, its own `ZDOTDIR`, and `PATH` without `~/.local/bin`, as on a new Mac. Essentials adds plugins at `main`'s HEAD, whose computer is 0.6.1, so the branch's computer came from `FXBOT_PLUGIN_DIRS`. The Chrome extension wasn't connected, so the page ran in the Mac's Chrome, headless, on a throwaway profile, through Playwright.
+  1. **Lima's own build:** `limactl version 2.3.0` on macOS 26.5.2, `minos 26.0`. This Mac can't say whether it runs on macOS 15. macOS doesn't refuse a program or a library for its `minos` alone: `psql` and `limactl` stamped for 27.0 ran on 26.5, and so did libfx's addon. So it turns on whether Lima calls anything newer than 15, which wasn't checked. fxbot keeps building its own.
+  2. **The one line, fresh:** passed. No question; one changed byte stopped it with nothing unpacked; 12 s; `fxbot` in a new zsh through the line in `.zshrc`; the LaunchAgent running; `/api/health`; `open` on the address.
+  3. **Running:** passed. The first run, in the page: **Essentials**, the mock as a **Custom** provider, and a bot, which answered. Two memories got 768-number vectors under the container release's model name, and two queries that share no word with them each found the right one first. `llama-server` puts all 25 of 25 layers on `MTL0 (Apple M4 Pro)`, but its log, at the default verbosity, names no device: that came from the same program and flags run with `-lv 4`, and `--list-devices`. At idle: `fxbot run` 60 MB, the server 114 MB, `llama-server` 355 MB, `limactl` 40 MB, and Postgres 195 MB summed over its processes, which counts shared memory more than once.
+  4. **The page as an app:** in Chrome, no installability errors, the manifest read, a secure context, and the service worker active and controlling the page (`navigator.serviceWorker.controller`); Settings offered **Install**. A window of its own from Chrome, and Safari's **Add to Dock**, are the owner's.
+  5. **The computer:** passed.
+     - **The VM:** `vz`, 4 CPUs, 4 GiB, `mounts: []`, `hostLoopback: false`. Lima's log has "Not forwarding" for each of the VM's 28 listeners, and only the engine's socket comes across. Lima's host agent listens on loopback for itself: SSH to the VM over vsock.
+     - **A bot's computer** ran a command as root on Debian 13 (Linux 6.12, aarch64), loaded `example.com` in Chromium, and reached the internet.
+     - **Refused, at once, from the computer:** 192.168.5.2 on fxbot's port and on 22; the Mac's LAN address on a port `nc` listened on for all addresses; the router; another private address; the VM's own address; Lima's DNS host, 192.168.5.3. `example.com:443` connected over the same test. From the VM's own user, the LAN address and the router connected and 192.168.5.2 didn't, so the firewall is what keeps computers off the LAN, and `hostLoopback` keeps the VM off the Mac's loopback.
+     - **IPv6:** the VM has only `fe80::/64`, and a computer only link-local and multicast, so no IPv6 address is reached.
+     - **Timings:** the first start 126 s: 29 s for `limactl create` with Debian's image, 52 s to ready, and 45 s for the setup inside. The computer's image, 1.2 GB, in about 95 s on a bot's first call. A second start 10 s, from Settings' look; a bot's command on a stopped VM answered in 12 s.
+     - **The Mac:** `kern.hv_support: 1`, `kern.hv_vmm_present: 0`.
+     - **Memory:** `phys_footprint`, what Activity Monitor shows, is 674 MB right after a boot, and 4,109 MB, all of the VM's 4 GiB, after the image's build with a computer running (`ps -o rss` says 746 MiB). The build's page cache touches it all, and Apple's framework keeps it until the VM stops.
+     - **Idle:** with `FXBOT_COMPUTER_IDLE=2`, the VM stopped 2 minutes after its last use, and a bot's next command started it again.
+  6. **At login:** passed. The plist bootstrapped as a login does, and fxbot answered 2 s later. macOS lists the item as **fxbot**, a legacy agent with no developer, `enabled, allowed, notified`. How the notice looked on screen is the owner's to see.
+  7. **Sleep:** the owner's. Right after a boot, the VM's clock was 15 ms behind the Mac's. Debian's `systemd-timesyncd` synced with Debian's NTP pool about a minute after boot, and Lima's guest agent can set the time from the Mac's.
+  8. **Updates:** passed after a fix. Settings' **Update** from 0.90.1 to 0.90.2 updated the machine in 6 s, but the page stayed on "Cannot reach the server." (below). `fxbot update` to 0.90.4 took 6 s. With the fix, Settings' **Update** to 0.90.5 reloaded the page once, 15 s after the click. 0.90.6, which migrated and exited, went back in 14 s: its table gone, the migrations back at 22, the bot and memories kept, and the reason shown.
+  9. **Backup and restore:** passed. `fxbot backup` in 0.6 s, restored into a second install on another port and service: the bot, the provider, and the backup's key, with memories found by meaning once its embedder's model was there. A backup from the container release wasn't restored here: that needs a container release on the owner's podman VM, which the handoff leaves alone. The Linux check did it.
+  10. **Run again:** passed. The program, the versions, the settings, the key, the plist, and `.zshrc` hashed the same, and the service kept its process.
+  11. **Uninstall:** passed after a fix. With no terminal and no `--yes`, it stopped and changed nothing. `--yes` kept the backup in `~/fxbot-backups`. `--purge`, in 4.8 s, left no VM (`limactl list` under the check's `LIMA_HOME`: no instance), no service (`launchctl print`: could not find it), no folder, and no line in `.zshrc`. It named Lima's cache as 330 MB, which held 1.5 GB (fixed, below). One entry for the removed plist stays in macOS's background items (`sfltool dumpbtm`).
+  12. **Web pairing:** **Reachability** said "Reachable from many networks, but not from phones on some carriers": UDP gets out and Cloudflare's STUN answered; one STUN answer, so it can't tell how the NAT maps ports; no global IPv6 address. A phone is the owner's.
+  13. **An agent:** passed. A fresh session, given `agent-setup.txt` and the check's folders, installed it and checked it: `{"ok":true,"version":"0.90.5"}` and `running`. It found two lines to fix (below).
+  14. **The floors:** passed. A `sw_vers` stub for 14.6 stopped the line with its words, and made nothing. An Intel stub on 15.4 passed the line's floor and went on to the `darwin-x64` archive. Node's x64 build under Rosetta, with that `sw_vers`, ran fxbot, and the computer's section said "On an Intel Mac, the computer's VM needs macOS 15.5 or newer, for Debian 13's kernel." A `sysctl` stub with `kern.hv_support: 0` and `kern.hv_vmm_present: 1` said "This Mac can't run the computer's VM: it's a VM itself."
+  15. **Intel:** the owner has no Intel Mac here, so it stays a human check.
 
 **M6. On Windows**
 - [ ] [The Windows handoff](#the-windows-handoff)'s checks, run by Claude Code on the owner's Windows PC, with what it found and fixed committed on the release branch.
@@ -868,7 +892,7 @@ Each has a default the build follows unless the owner changes it.
 3. **The computer's question on Linux.** *Default:* the one line asks, `[Y/n]`, with the password, so **Essentials**' computer is ready on the first run. *The other way:* no question, and Settings shows `fxbot computer on` when the computer is added.
 4. **The Mac's floor.** *Default:* macOS 15, from theseus-rs's Postgres. *The other way:* fxbot builds Postgres itself on the Mac runners for macOS 13.5, Node's floor: one more build step, about 10 minutes a release.
 5. **Node 24 or 26.** *Default:* 24.22, LTS until April 2028, with M1's checks on it. The container image, on Node 22 until April 2027, moves to 24 in its own change. *The other way:* 26, the active LTS, until April 2029.
-6. **`limactl`: built, or Lima's own.** *Default:* built from Lima's tag by fxbot's workflow, for macOS 15, since Lima's own says 26. If the handoff's first check shows Lima's own build runs on macOS 15, the workflow can take Lima's archive instead.
+6. **`limactl`: built, or Lima's own.** *Default:* built from Lima's tag by fxbot's workflow, for macOS 15, since Lima's own says 26. If the handoff's first check shows Lima's own build runs on macOS 15, the workflow can take Lima's archive instead. *The handoff:* the owner's Mac runs macOS 26, so it couldn't say; fxbot keeps building its own.
 7. **The VM's size.** *Default:* Lima's defaults (up to 4 CPUs and 4 GiB), stopped after 30 idle minutes. *The other way:* a setting for memory, for Macs with 8 GB.
 8. **Which release.** *Default:* M0 on the open branch now, and in a patch if the owner wants it sooner. The rest is the next minor's headline once M5 and M6 pass.
 9. **Windows' first step.** *Default:* the home page shows two steps on Windows: `wsl --install` in PowerShell as administrator, when WSL is off, then the line in Ubuntu. *The other way:* one PowerShell line, `irm https://fxbot.sh/install.ps1 | iex`, that turns WSL on when it's off and runs the line inside. It's one more script, checked only on Windows, and a restart and Ubuntu's first start still come between.
@@ -877,7 +901,7 @@ Each has a default the build follows unless the owner changes it.
 
 ## What the build changed
 
-M1 to M4, built and checked here on 2026-12-01; the Mac's and Windows' handoffs are next.
+M1 to M4, built and checked here on 2026-12-01, and M5 on the owner's Mac the same day; Windows' handoff is next.
 
 **What's there:**
 - `deploy/app/install.sh`, the one line (205 lines), served at fxbot.sh/install.sh beside `setup.sh`.
@@ -906,3 +930,18 @@ M1 to M4, built and checked here on 2026-12-01; the Mac's and Windows' handoffs 
 - Debian 12 runs the app, but its podman, 4.3.1, is too old for the computer, as the setup says.
 - Settings offers only stable releases, so check releases have stable numbers (0.90.x).
 - Not run here: the workflow on GitHub's runners (it needs a push), and anything on a Mac or on Windows, which the handoffs check.
+
+**What the Mac taught** (M5, 2026-12-01):
+- **`build.sh` on a Mac, three fixes:**
+  - llama.cpp b12032's Mac archive has `llama-server` at the top of its folder, not in a `bin/`, so the copy found nothing. It's found by name now, with its `LICENSE`.
+  - A Mac's `/bin/bash`, 3.2, takes an empty array for an unset one under `set -u`.
+  - pgvector came out with `minos 26.0`, the macOS that built it. `MACOSX_DEPLOYMENT_TARGET=15.0` is set once for every Mac step. Built on the owner's Mac, the archive is 128 MB compressed and 379 MB unpacked.
+- **The update's page:** Settings' **Update** reloads the page as soon as fxbot's port names the new version. The new release's server answered there, then the service restarted on it, so the reloaded page asked during that restart and stayed on "Cannot reach the server." The new server now proves itself on a free loopback port, and the page waits for the one restart. The running release carries out an update, so this holds from the release that has it.
+- **The computer's section on a Mac** (Computer 0.6.2): while fxbot made or started the VM, it said Linux's words, a user of its own and fxbot starting again, and a failure showed Linux's `sudo` command. The status says `vm` now, and the section says what the VM downloads and how long it takes, why it didn't start, or that it stops while no computer runs.
+- **Lima's cache holds about 1.5 GB,** not 330 MB: Lima 2.3.0 keeps Debian's image (322 MB) and the raw copy it converts for the VM (1.2 GB on disk). Uninstall says so, and only when the install made a VM.
+- **`agent-setup.txt`:** an agent's own shell never has the line's `PATH`, so step 4 gives `~/.fxbot/bin/fxbot` first. Run again, the line updates a working install to the newest release; it said "changes nothing".
+- **libfx's Mac addons** (`@libfx/libfx-darwin-arm64` and `-x64` 0.0.16) carry `minos 15.7.9`. macOS doesn't refuse a library for that alone, as the stamped copies showed, so they *likely* load on any macOS 15. Nothing ran on a Mac older than 26.5.
+- **Essentials adds plugins at `main`'s HEAD,** so until this release is on `main`, a Mac gets Computer 0.6.1, which can't find the VM's socket. That ends with the release. Essentials' note for the computer, "then restarts fxbot", holds for the container release, not the app.
+- **Memory search with no embedder yet,** as on a fresh install while its model downloads, answers without meaning, and nothing says so.
+- **`launchctl bootout` returns before the service has stopped,** and a `bootstrap` then fails with error 5. `fxbot stop` waits for it, so only a hand-run sequence meets it.
+- **Left to the owner:** the notice's look at install, a window of its own from Chrome and Safari's **Add to Dock**, the Mac asleep for 10 minutes, a phone paired, and an Intel Mac. After an uninstall, the background item's entry in **Login Items**, which `sfltool dumpbtm` still listed.

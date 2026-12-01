@@ -168,8 +168,8 @@ The app on a Mac runs the computer's engine in a Linux VM of its own, `fxbot`, w
 | Shared with the Mac | No folder. The VM reaches the Mac's loopback through no address of Lima's (`hostLoopback: false`). |
 | Forwarded | Only the engine's socket, to `~/.fxbot/lima/fxbot/sock/engine.sock`, which the app gives the server as `FXBOT_COMPUTER_SOCKET`. No port the VM listens on reaches the Mac. |
 | The setup | This script, run once inside with `limactl shell fxbot sudo bash -s`, and again after an update brings a different one. It makes the same user, engine, and firewall as on Linux. |
-| Idle | With no computer running for 30 minutes, `FXBOT_COMPUTER_IDLE`, the VM stops, since macOS gets no memory back from it while it runs. A computer's next start asks the app to start it again, and waits for it, up to two minutes. Opening **Settings** › **Computer** starts it too. |
-| Its files | `~/.fxbot/lima`. `fxbot computer off` and `fxbot uninstall` delete the VM. Lima keeps the images it downloaded in `~/Library/Caches/lima`. |
+| Idle | With no computer running for 30 minutes, `FXBOT_COMPUTER_IDLE`, the VM stops, since macOS gets no memory back from it while it runs. A computer's next start asks the app to start it again, and waits for it, up to two minutes. Opening **Settings** › **Computer** starts it too. The first start, with Debian's image and the setup, takes about two minutes, and each start after it about 10 seconds. |
+| Its files | `~/.fxbot/lima`. `fxbot computer off` and `fxbot uninstall` delete the VM. Lima keeps the image it downloaded in `~/Library/Caches/lima`, with a copy it converted for the VM: about 1.5 GB. |
 
 ## What a computer reaches
 
