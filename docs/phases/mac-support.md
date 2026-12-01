@@ -853,7 +853,7 @@ For a Claude Code session on the owner's Windows PC, once M0 to M4 pass here and
 
 **Keep the owner's Windows as it was:**
 - **A distro of the check's own:** `fxbot-check`, made with `wsl --import` from Ubuntu 24.04's WSL image, with a user who isn't root. It's removed with `wsl --unregister` at the end. The owner's own distros aren't touched.
-- **`.wslconfig`:** copied before the check, and put back byte for byte after it.
+- **`.wslconfig`:** record whether it exists before the check. Put an existing file back byte for byte. If there was no file, verify that the check leaves none.
 - **`wsl --shutdown` stops every distro,** the owner's too, so the session asks the owner before each one.
 - **The check's own everything** inside the distro, as on the Mac: a port off 8787 and `FXBOT_SERVICE` set. The Startup shortcut gets the check's own name.
 
@@ -956,6 +956,7 @@ The handoff ran on Windows 11 build 26200.9974 with WSL 2.7.10.0. The disposable
 - **Windows checkouts need LF for the Linux scripts.** A Git archive made with `core.autocrlf=true` put CRLF into `install.sh` and the computer's entrypoints. The installer stopped at `set -eu`, and Podman started a computer whose desktop process exited immediately. Git now keeps LF in the shell scripts and the computer's extensionless entrypoints.
 - **A redirected WSL command can still have `/dev/tty`.** A rerun through PowerShell hung at the keep-running question even with stdout and stderr redirected. The installer checks that stdout is a terminal before asking. An interactive run still asks both questions.
 - **Uninstall needs to know which install opted in.** Previously, uninstall could remove another install's marked `.wslconfig` entries, even after the current install declined. The installer records its own opt-in, marks the settings and shortcut with its distro and service, and uses the Windows Startup known folder. Uninstall removes that install's entries and preserves values the owner has edited.
+- **Uninstall restores a profile that started without `.wslconfig`.** It removes a file created by fxbot if it still contains only what the installer wrote. A simulated Windows profile confirmed cleanup after a first install, a rerun, and a partial write. The same checks preserved an existing file and edits to the file fxbot created.
 - **WSL's distro argument in a shortcut needs no quotes.** The first trial shortcut used a quoted name and failed with `WSL_E_DISTRO_NOT_FOUND`. The same launcher succeeded with the unquoted name. [Microsoft WSL issue #9792](https://github.com/microsoft/WSL/issues/9792)
 
 **Checks on Windows**
