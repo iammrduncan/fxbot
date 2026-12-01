@@ -19,7 +19,7 @@ curl -fsSL https://fxbot.sh/install.sh | sh
 
 It asks for no password. It downloads fxbot for your Mac, about 100 to 140 MB, checks it against the release's checksums, and unpacks it into `~/.fxbot`. It puts `fxbot` on your PATH, starts fxbot, and opens it in your browser. On its first start, fxbot downloads the embedder's model, 310 MB, in the background. macOS may tell you a background item was added: that's fxbot, which starts again each time you log in.
 
-**The computer** runs in a Linux VM on your Mac, which fxbot makes with Lima, on Apple's own Virtualization framework, with no password. It comes when you add the computer, from **Essentials** or **Plugins**: fxbot downloads Debian 13's image, about 340 MB, and sets up the computer's engine inside it, which takes a few minutes. The VM shares no folder of your Mac's. It stops after 30 minutes with nothing running in it, a computer or its image's build, since macOS doesn't get its memory back while it runs, and starts again with the next computer. The VM's details are in [The computer](/docs/reference/computer/#on-a-mac-a-vm).
+**The computer** runs in a Linux VM on your Mac, which fxbot makes with Lima, on Apple's own Virtualization framework, with no password. It comes when you add the computer, from **Essentials** or **Plugins**: fxbot downloads Debian 13's image, about 340 MB, and sets up the computer's engine inside it, which takes about two minutes. A bot's first call then makes the computers' image, about 1.2 GB, in about two minutes more. The VM shares no folder of your Mac's. It stops after 30 minutes with nothing running in it, a computer or its image's build, since macOS doesn't get its memory back while it runs, and starts again with the next computer. The VM's details are in [The computer](/docs/reference/computer/#on-a-mac-a-vm).
 
 - On an Intel Mac, the computer needs macOS 15.5 or newer.
 - On a Mac that can't run a VM, such as one that is itself a VM, fxbot runs without the computer, and **Settings** › **Computer** says why.
@@ -155,7 +155,7 @@ fxbot uninstall
 
 It asks once, `[y/N]`. With **y**, it backs up into `~/fxbot-backups/<date>-uninstall`, stops fxbot, and removes its service, the line on your PATH, and `~/.fxbot`.
 
-- **On a Mac,** it deletes the computer's VM too. Lima keeps the images it downloaded in `~/Library/Caches/lima`, about 330 MB: remove that folder if you don't use Lima for anything else.
+- **On a Mac,** it deletes the computer's VM too. Lima keeps the image it downloaded, and a copy it converted for the VM, in `~/Library/Caches/lima`, about 1.5 GB: remove that folder if you don't use Lima for anything else.
 - **On Linux,** it asks whether to take the computer's setup away too, as root, or prints the command that does. podman stays.
 - **Under WSL,** it removes fxbot's shortcut from your Startup folder, and fxbot's lines from `.wslconfig`, leaving yours.
 

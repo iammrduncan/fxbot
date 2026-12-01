@@ -979,6 +979,7 @@ async function uninstall(args: string[]) {
   await stop();
   quiet(() => rmSync(mac ? plist : unit, { force: true }));
   if (!mac && userManager()) quiet(() => run("systemctl", ["--user", "daemon-reload"]));
+  const madeVm = vm && existsSync(limaHome);
   if (vm && vmState()) {
     vmDown();
     quiet(() => lima("delete", "--force", "fxbot"));
@@ -991,7 +992,8 @@ async function uninstall(args: string[]) {
   if (wsl) unwindows();
   rmSync(home, { recursive: true, force: true });
   console.log(`fxbot is uninstalled.${kept ? ` Its backup is in ${kept}: restore it into a new install with fxbot restore ${kept}` : ""}`);
-  if (mac) console.log("Lima keeps its downloads in ~/Library/Caches/lima, about 330 MB. Remove that folder if you don't use Lima for anything else.");
+  // Lima keeps Debian's image and the raw copy it converts for the VM: 322 MB and 1.2 GB on disk, with Lima 2.3.0.
+  if (mac && madeVm) console.log("Lima keeps its downloads in ~/Library/Caches/lima, about 1.5 GB. Remove that folder if you don't use Lima for anything else.");
 }
 
 // The line install.sh added to the shell's file, and its link in ~/.local/bin.
