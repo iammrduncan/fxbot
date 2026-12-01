@@ -1,65 +1,52 @@
 ---
 title: "Your first fxbot"
-description: "In this tutorial you install fxbot on a machine of yours, make a bot, put fxbot on your phone, and chat with the bot there."
+description: "In this tutorial you install fxbot on your computer, make a bot, put fxbot on your phone, and chat with the bot there."
 ---
 
-In this tutorial you install fxbot on a machine of yours, make a bot, put fxbot on your phone, and chat with the bot there.
+In this tutorial you install fxbot on your computer, make a bot, put fxbot on your phone, and chat with the bot there. On a server instead, [host it with containers](/docs/how-to/host-on-a-server/), then come back at [Set up fxbot](#set-up-fxbot).
 
 You need:
 
-- a Linux machine with systemd, where you can use `sudo`: Debian 12 or 13, Ubuntu 22.04 or 24.04, Fedora, AlmaLinux 9 or 10, openSUSE Tumbleweed or Leap 16, Arch, or a distro built on one of them. On Windows, WSL 2's Ubuntu works, with systemd on ([how](/docs/how-to/fix-an-install/)). On a Mac, use a Linux VM. It needs an x86_64 or arm64 CPU, 3 GB free in `/var/lib`, and 1 GB of memory free, more for each bot's computer.
-- a browser on that machine, or, for a server with no screen, SSH to it from your computer
+- a computer of yours, on x86_64 or arm64:
+  - a Mac with macOS 15 or newer
+  - or Linux with glibc 2.36 or newer, such as Debian 12 or 13, Ubuntu 24.04 or newer, or Fedora 37 or newer
+  - or Windows 10 version 2004 or newer, or Windows 11
 - a phone, for the last part
 - an account to sign in with, such as a ChatGPT plan or OpenRouter, or a key from a provider such as OpenAI or Groq
 
 ## Install fxbot
 
-On the machine, run:
+On a Mac, open Terminal. On Linux, open a terminal. On Windows, fxbot runs in WSL 2, Windows' own Linux: if you haven't turned it on, open PowerShell as administrator, run `wsl --install`, and restart Windows. Ubuntu opens, and asks for a username and a password of its own. Use Ubuntu's window from here on.
+
+Run:
 
 ```sh
-curl -fsSL https://fxbot.sh/setup.sh | sudo bash
+curl -fsSL https://fxbot.sh/install.sh | sh
 ```
 
-The script checks the machine first, and stops with what to do if it can't install there ([Fix an install that stopped](/docs/how-to/fix-an-install/)). Then it names each step in bold as it goes: the container engine, Compose, the fxbot user and its key, the release, the images, and the services. fxbot runs as three containers: the app, its database, and the local embedder for memory search. The script uses the engine that's there, a Docker that's running or podman, and with neither, it installs podman, or Docker's own `docker-ce` where the distro's podman is too old. Downloading the three images can take a few minutes, with their progress shown, and the embedder downloads its model, 310 MB, on its first start. It ends with:
+It downloads fxbot, about 100 to 140 MB, and unpacks it into `~/.fxbot`, in your own folder. On Linux and Windows, it asks whether to set up the computer, where your bots run commands and a browser: press Enter, and type your password. On Windows, it also asks whether to keep WSL running when its window closes: press Enter. Then it starts fxbot, and ends with:
 
 ```
-fxbot <version> runs on http://127.0.0.1:8787
-Open it there, or reach it:
-  from your phone: add Web pairing in Plugins (https://fxbot.sh/docs/how-to/reach-it-from-your-phone/)
-  from your computer, over SSH:  ssh -N -L 8787:127.0.0.1:8787 <you>@<this machine>
-  with Tailscale:  sudo tailscale serve --bg 8787
-Settings shows each new release, with an Update button. To uninstall: sudo fxbot uninstall
+fxbot runs at http://127.0.0.1:8787
 ```
 
-Ask it whether it is up:
+Ask it whether it's up:
 
 ```sh
-curl http://127.0.0.1:8787/api/health
+fxbot status
 ```
 
-It answers `{"ok":true,"version":"<version>"}`. fxbot is running, but only this machine can reach it. To see its containers:
+It answers with the version and `running, answering at http://127.0.0.1:8787`. If your terminal says it doesn't know `fxbot`, open a new one first. In the background, fxbot downloads the model memory search uses, 310 MB.
 
-```sh
-sudo fxbot status
-```
-
-It names the version, the engine, and where the local embedder runs, then lists three containers, `fxbot`, `db`, and `embed`.
+If the line stops instead, it says why: [Fix an install that stopped](/docs/how-to/fix-an-install/#the-apps-line) has each reason and its fix.
 
 ## Open it
 
-On the machine, open `http://127.0.0.1:8787` in a browser. fxbot shows **Set up fxbot**.
-
-On a server with no screen, run this on your computer instead, and keep it running:
-
-```sh
-ssh -N -L 8787:127.0.0.1:8787 <you>@<the machine>
-```
-
-While it runs, open `http://127.0.0.1:8787` on your computer.
+fxbot opens in your browser by itself, at `http://127.0.0.1:8787`, and shows **Set up fxbot**. If it didn't, open that address yourself.
 
 ## Set up fxbot
 
-The first time you open it, fxbot shows **Essentials**: the plugins most people want, each with what it gives you. One of them, the computer, sets up a computer engine on this machine, then restarts fxbot, and it says so there. Web pairing, which puts fxbot on your phone, isn't among them: you'll add it at the end.
+The first time you open it, fxbot shows **Essentials**: the plugins most people want, each with what it gives you. One of them, the computer, gives each bot a computer of its own. On a Mac, fxbot makes the Linux VM it runs in then, which downloads about 340 MB and takes a few minutes. On Linux and Windows, it uses the setup you said yes to. Web pairing, which puts fxbot on your phone, isn't among them: you'll add it at the end.
 
 Tap **Set up Essentials**. fxbot adds them one by one, and moves on by itself. To pick your own instead, tap **Choose my own**, where they're already ticked, and untick what you don't want. Plugins you leave out are under **Plugins** for later.
 
@@ -108,7 +95,7 @@ To check it'll connect away from home, see **Settings** › **Web pairing** › 
 
 ## Chat
 
-On your phone, send `Hello! What can you do?` with the send button: on a phone, Return starts a new line. The reply streams in as it is written, and the same chat on the machine shows it too.
+On your phone, send `Hello! What can you do?` with the send button: on a phone, Return starts a new line. The reply streams in as it is written, and the same chat on your computer shows it too.
 
 Now close the app and open it again. The chat is still there, because it lives on your fxbot, not in the app. A reply still being written when you leave carries on without you.
 
@@ -118,9 +105,10 @@ Open the bot panel with the button at the top right of the chat, then **Edit**. 
 
 ## What you have now
 
-A release of fxbot, on your machine and paired with your phone, with a provider and a bot that keeps its chat. From here:
+fxbot on your computer, paired with your phone, with a provider and a bot that keeps its chat. From here:
 
-- [Put fxbot on your computer too](/docs/how-to/reach-it-from-your-computer/), as an app of its own.
+- [Install fxbot as an app](/docs/how-to/reach-it-from-your-computer/#install-it-as-an-app) on your computer, with a window of its own.
+- See what else [the `fxbot` command](/docs/how-to/install-on-your-computer/) does: updates, backups, and more.
 - [Add a skill](/docs/how-to/add-a-skill/) to give your bots instructions for a kind of task.
 - [Add an MCP server](/docs/how-to/add-an-mcp-server/) to give your bots tools.
 - [Pair another device](/docs/how-to/pair-another-device/), so a phone that loses its pairing can pair again from anywhere, or [reach it another way](/docs/how-to/reach-it/), such as Tailscale.

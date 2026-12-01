@@ -5,10 +5,15 @@ description: "Each bot can have a Linux computer of its own, with a desktop you 
 
 Each bot can have a Linux computer of its own: a Debian machine where it is root, with a desktop, a terminal, Chromium, and files that last. A bot runs commands there, browses, works in desktop apps, and saves what it makes to its library. You watch its desktop as it works, and take it over when it needs you. The computer is a plugin, and the engine it runs in is set up once on the machine.
 
-You need fxbot on a Linux machine with cgroups v2, as every distro `setup.sh` installs on has by default. The computer runs on podman 4.9 or newer where the distribution has it, beside whichever engine fxbot runs on, or else on the machine's own Docker, run rootless, as on Debian 12 and Ubuntu 22.04 with Docker's own `docker-ce`.
+You need fxbot as [the app](/docs/how-to/install-on-your-computer/), on a Mac, on Linux, or on Windows in WSL 2, or as [the container release](/docs/how-to/host-on-a-server/), on Linux. On a Mac, the computer runs in a Linux VM that fxbot makes, with no password. On Linux and in WSL 2, the machine needs cgroups v2, as every distro the app and `setup.sh` install on has by default, and the computer runs on podman 4.9 or newer where the distribution has it, beside whichever engine fxbot runs on, or else on the machine's own Docker, run rootless, as on Debian 12 and Ubuntu 22.04 with Docker's own `docker-ce`.
 
 1. Open **Plugins**, choose **Browse**, and choose **computer**. Read what runs inside fxbot, then choose **Add computer**. Its latest needs fxbot 0.10.0 or newer.
-2. The machine sets up the computer's engine by itself, in a minute or two: podman, or the machine's own Docker, run rootless for a user of its own, `fxbot-computer`, with a firewall that keeps its computers to the internet. fxbot starts again when it's done. **Settings** › **Computer** shows it working, then names the engine, such as `podman 5.4.2, rootless`.
+2. The computer's engine is set up: podman, or the machine's own Docker, run rootless for a user of its own, `fxbot-computer`, with a firewall that keeps its computers to the internet.
+   - **The container release** sets it up by itself, in a minute or two, and fxbot starts again when it's done.
+   - **The app on a Mac** makes the computer's VM and sets it up inside, which downloads about 340 MB the first time and takes a few minutes.
+   - **The app on Linux or in WSL 2** uses the setup you said yes to when you installed it. If you said no, **Settings** › **Computer** says to run `fxbot computer on`, which asks for your password.
+
+   **Settings** › **Computer** shows it working, then names the engine, such as `podman 5.4.2, rootless`.
 3. The computer is on for every bot once added. To give it to some bots only, open **Settings** › **Computer**, and under **Bots** choose **Choose**, then switch it on for each bot that should have one.
 4. Ask a bot to do something on its computer, such as "make a chart of these numbers with Python and save it to the library", or "find the opening hours on the library's site". To point it at the computer, choose the screen button beside the message box, which adds `$computer` to the message.
 
@@ -43,7 +48,7 @@ Chromium is on each computer's desktop. Bots drive it with [agent-browser](https
 
 - **Settings** › **Computer** lists each bot's computer, running or stopped, with its home's size. **Rebuild image** makes the image again from a new copy of Debian. **Delete all computers** deletes every computer and its home.
 - A bot's settings, under **Computer**, have **Stop**, and **Reset**, which deletes that bot's computer and its home.
-- Removing the plugin keeps the computers, their homes, and the engine. Delete the computers first, or, after removing it, run `sudo fxbot computer off`, which also removes the user, its firewall, and the engine's socket. In a checkout, run the setup script with `--remove`.
+- Removing the plugin keeps the computers, their homes, and the engine. Delete the computers first, or, after removing it, run `sudo fxbot computer off` in the container release, or `fxbot computer off` in the app, which also removes the user, its firewall, and the engine's socket, or on a Mac, the computer's VM. In a checkout, run the setup script with `--remove`.
 
 ## When it goes differently
 

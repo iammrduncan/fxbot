@@ -5,7 +5,7 @@ description: "Each release is an image, and /opt/fxbot/.env names the one that r
 
 Each release is an image, and `/opt/fxbot/.env` names the one that runs, in `FXBOT_VERSION`. Going back means naming the older version and starting it. These steps use `0.3.0`; use the version you are going back to.
 
-An update that doesn't start goes back by itself. These steps are for a release that started, which you want to leave.
+These steps are for the container release, an install made by `setup.sh`. An update that doesn't start goes back by itself, in the container release and in the app on your computer alike ([Update](/docs/how-to/install-on-your-computer/#update)). These steps are for a release that started, which you want to leave.
 
 ## With no migration in between
 

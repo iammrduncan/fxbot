@@ -118,15 +118,34 @@ The previous design and spike are in [archive/](archive/README.md). The git host
 
 ## Install
 
-On Linux with systemd, `setup.sh` installs the newest release, or the one you name: on Debian, Ubuntu, Fedora, AlmaLinux and the other RHEL rebuilds, openSUSE, Arch, and the distros built on them, through apt, dnf, zypper, or pacman.
+On your own computer, one line installs fxbot as an app, as you, with no containers to learn: on a Mac with macOS 15 or newer, on Linux with glibc 2.36 or newer (Debian 12, Ubuntu 24.04, Fedora 37, or newer), or on Windows 10 or 11, in WSL 2's Ubuntu.
+
+```sh
+curl -fsSL https://fxbot.sh/install.sh | sh
+```
+
+It unpacks the newest release into `~/.fxbot`, checked against the release's `SHA256SUMS`: Node, fxbot, Postgres 17 with pgvector, and llama.cpp's embedder for memory search. It puts `fxbot` on your PATH, starts fxbot as your own service, which comes back at login, and opens it in your browser at `http://127.0.0.1:8787`, where it installs as an app. On Linux and in WSL 2, it asks once whether to set up the computer, which needs your password. On a Mac, the computer runs in a Linux VM that fxbot makes with Lima, with no password. [Install fxbot on your computer](https://fxbot.sh/docs/how-to/install-on-your-computer/) has each OS's steps.
+
+| Command | What it does |
+| --- | --- |
+| `fxbot` | Starts fxbot in the background, and opens it in the browser |
+| `fxbot stop`, `fxbot status`, `fxbot logs` | Stops it until the next `fxbot`, says whether it runs, and follows its log |
+| `fxbot update [<version>]` | Moves to the newest release, or the one named, as Settings' **Update** does, and goes back when the new one doesn't start |
+| `fxbot backup [<folder>]` and `fxbot restore <folder>` | Backs up the database, the plugins' files, and the key into `~/fxbot-backups`, and puts a backup back, the container release's too |
+| `fxbot computer on\|off` | Sets up the computer's engine, or takes it away |
+| `fxbot uninstall [--purge]` | Takes fxbot off your computer, keeping a backup unless `--purge` |
+
+Or ask your AI agent to set it up: `Set up fxbot on this computer for me: follow https://fxbot.sh/agent-setup.txt`. [Set up with your AI agent](https://fxbot.sh/docs/tutorials/set-up-with-an-agent/) has that, and all the docs as plain text.
+
+### On a server, with containers
+
+For a server, or a machine that's always on, `setup.sh` installs the newest release as containers, or the one you name, as root, on Linux with systemd: on Debian, Ubuntu, Fedora, AlmaLinux and the other RHEL rebuilds, openSUSE, Arch, and the distros built on them, through apt, dnf, zypper, or pacman. It runs on Linux older than the app needs too, such as Ubuntu 22.04 and RHEL 9. [Host fxbot on a server](https://fxbot.sh/docs/how-to/host-on-a-server/) walks through it.
 
 ```sh
 curl -fsSL https://fxbot.sh/setup.sh | sudo bash
 curl -fsSL https://fxbot.sh/setup.sh | sudo bash -s -- v0.3.0
 curl -fsSL https://fxbot.sh/setup.sh | sudo FXBOT_PORT=8780 bash   # another port than 8787
 ```
-
-Or ask your AI agent to set it up: `Set up fxbot on this computer for me: follow https://fxbot.sh/agent-setup.txt`. [Set up with your AI agent](https://fxbot.sh/docs/tutorials/set-up-with-an-agent/) has that, and all the docs as plain text.
 
 fxbot runs as containers: the app, its database in pgvector's Postgres image, and the local embedder for memory search, from one compose file. `setup.sh` checks the machine first, and stops with what to do before it changes anything when it can't install there ([Fix an install that stopped](https://fxbot.sh/docs/how-to/fix-an-install/)). Then it reads the versions the machine has and sets up what's missing: the engine that's there, a Docker that's running or podman, or else podman from the distro, or Docker's own `docker-ce` where that podman is too old, and Compose 2.26 or newer, from the distro or from Compose's own release. Each package it installs is listed in `/etc/fxbot/packages`. Then:
 - the `fxbot` user, and a key in `/etc/fxbot/secret.key` that only `fxbot` reads
@@ -296,7 +315,7 @@ The [release workflow](.github/workflows/release.yml) runs only on `main`. Relea
 
 The [Phases](#phases) list marks what's built, each linked to its phase doc in `docs/_completed/phases/`, which records what was planned, what was built, and what was checked. Each release's changes are in the [changelog](CHANGELOG.md).
 
-Nearly everything was checked against mock servers, stubbed sign-in services, and Chromium, not with real accounts, models, or phones. Phone's calls were also made on a real SignalWire account, to a real phone. Each phase doc lists what only a person can check.
+Nearly everything was checked against mock servers, stubbed sign-in services, and Chromium, not with real accounts, models, or phones. The app's install has its checks, on Linux, a Mac, and Windows, in its phase doc, [Mac support](docs/phases/mac-support.md). Phone's calls were also made on a real SignalWire account, to a real phone. Each phase doc lists what only a person can check.
 
 ## License
 

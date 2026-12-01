@@ -30,7 +30,7 @@ const facts: { shape: string; color: string; title: string; link: string; body: 
     color: "pink",
     title: "Yours",
     link: "/docs/reference/under-the-hood/",
-    body: <>Free and open source, on your own machine. One command installs it, and your bots, chats, files, and keys stay with you.</>,
+    body: <>Free and open source, on your own Mac, Linux, or Windows computer. One line installs it, and your bots, chats, files, and keys stay with you.</>,
   },
 ];
 
@@ -83,13 +83,51 @@ const features: { shape: string; color: string; title: string; link: string; bod
   },
 ];
 
-const steps: { title: string; command?: string; body: ReactNode }[] = [
+// The install for each kind of computer. Its radios show one, with no script, and client.ts picks the visitor's own,
+// a Mac's until it does. `name` keeps each copy's radios apart.
+const systems = [
+  { id: "mac", label: "Mac" },
+  { id: "linux", label: "Linux" },
+  { id: "windows", label: "Windows" },
+];
+function Install({ name }: { name: string }) {
+  const note = "text-sm text-muted-foreground";
+  return (
+    <div className="os-switch grid min-w-0 gap-3" data-os-switch>
+      <fieldset className="flex w-fit gap-1 rounded-lg border p-1">
+        <legend className="sr-only">Your computer</legend>
+        {systems.map((system) => (
+          <label key={system.id} className="os-tab">
+            <input type="radio" name={name} value={system.id} defaultChecked={system.id === "mac"} className="sr-only" />
+            {system.label}
+          </label>
+        ))}
+      </fieldset>
+      <div data-os="mac">
+        <p className={note}>In Terminal:</p>
+        <Command>{installCommand}</Command>
+      </div>
+      <div data-os="linux">
+        <p className={note}>In a terminal:</p>
+        <Command>{installCommand}</Command>
+      </div>
+      <div data-os="windows">
+        <p className={note}>Once, if WSL is off: in PowerShell as administrator, then restart Windows.</p>
+        <Command>wsl --install</Command>
+        <p className={note}>Then, in Ubuntu:</p>
+        <Command>{installCommand}</Command>
+      </div>
+    </div>
+  );
+}
+
+const steps: { title: string; install?: boolean; body: ReactNode }[] = [
   {
     title: "Install it",
-    command: installCommand,
+    install: true,
     body: (
       <>
-        On your computer or a server, one command installs fxbot and its database as containers, with podman or docker, and starts it at <code>http://127.0.0.1:8787</code>. See <a className="underline underline-offset-4" href={href("/docs/tutorials/first-fxbot/")}>what it runs on</a>.
+        One line installs fxbot on your computer, as you, with its own database and no containers to learn, and opens it in your browser at <code>http://127.0.0.1:8787</code>. On a server, <a className="underline underline-offset-4" href={href("/docs/how-to/host-on-a-server/")}>host it with containers</a>. See <a className="underline underline-offset-4" href={href("/docs/how-to/install-on-your-computer/")}>what it needs</a>.
       </>
     ),
   },
@@ -97,7 +135,7 @@ const steps: { title: string; command?: string; body: ReactNode }[] = [
     title: "Set it up",
     body: (
       <>
-        Open <code>http://127.0.0.1:8787</code> on that machine, or <a className="underline underline-offset-4" href={href("/docs/how-to/reach-it/#over-ssh")}>over SSH</a> from another computer. It walks you through plugins, a model, and your first bot: sign in to an account, add a key, or point at a local model server.
+        fxbot walks you through plugins, a model, and your first bot: sign in to an account, add a key, or point at a local model server.
       </>
     ),
   },
@@ -131,7 +169,7 @@ const questions: { question: string; link?: [string, string]; answer: ReactNode 
   {
     question: "Does a bot use my computer?",
     link: ["/docs/how-to/give-bots-a-computer/", "Give bots a computer"],
-    answer: <>No. With the computer plugin, each bot gets a computer of its own, in a container on your machine, with a desktop and a browser you watch and take over.</>,
+    answer: <>No. With the computer plugin, each bot gets a computer of its own, in a container on your machine, or in a Linux VM on a Mac, with a desktop and a browser you watch and take over.</>,
   },
   {
     question: "Do I need Tailscale?",
@@ -248,7 +286,13 @@ export function Home() {
             ))}
           </ul>
           <div className="mt-8 max-w-2xl">
-            <Command>{installCommand}</Command>
+            <Install name="os-top" />
+            <p className="mt-3 text-sm text-muted-foreground">
+              On a server?{" "}
+              <a className="underline underline-offset-4 hover:text-foreground" href={href("/docs/how-to/host-on-a-server/")}>
+                Host it with containers
+              </a>
+            </p>
             <p className="mt-4 mb-2 text-sm text-muted-foreground">Or ask your AI agent to set it up:</p>
             <Command wrap>{agentPrompt}</Command>
           </div>
@@ -320,16 +364,16 @@ export function Home() {
         </section>
 
         <section className="mx-auto max-w-6xl px-4 pt-20 sm:px-6 sm:pt-28">
-          <SectionTitle eyebrow="Get started" title="From one command to your phone" />
+          <SectionTitle eyebrow="Get started" title="From one line to your phone" />
           <ol className="mt-10 grid gap-4 lg:grid-cols-2">
             {steps.map((step, i) => (
-              <li key={step.title} className={cn("flex min-w-0 gap-4 rounded-xl border p-5", step.command && "lg:col-span-2")}>
+              <li key={step.title} className={cn("flex min-w-0 gap-4 rounded-xl border p-5", step.install && "lg:col-span-2")}>
                 <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-medium">
                   {i + 1}
                 </span>
                 <div className="grid min-w-0 flex-1 grid-cols-1 content-start gap-3">
                   <h3 className="font-semibold">{step.title}</h3>
-                  {step.command && <Command>{step.command}</Command>}
+                  {step.install && <Install name="os-step" />}
                   <p className="text-sm leading-6 text-pretty text-muted-foreground">{step.body}</p>
                 </div>
               </li>

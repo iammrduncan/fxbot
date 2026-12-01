@@ -1,9 +1,9 @@
 ---
 title: "Update to a new release"
-description: "For an install made by setup.sh. A checkout updates with git instead."
+description: "For the container release, made by setup.sh. The app updates with fxbot update or Settings, and a checkout with git."
 ---
 
-For an install made by `setup.sh`. A checkout updates with git instead.
+For the container release, an install made by `setup.sh`. The app on your computer updates from **Settings** too, or with `fxbot update`: see [Update](/docs/how-to/install-on-your-computer/#update). A checkout updates with git instead.
 
 First, read the release's section of the [changelog](/docs/reference/changelog/). A release that adds migrations, bumps libfx, or needs a step by hand opens with **Before upgrading**.
 

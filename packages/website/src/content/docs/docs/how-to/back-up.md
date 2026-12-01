@@ -5,7 +5,7 @@ description: "fxbot backs itself up before a release's migrations run, into /var
 
 fxbot backs itself up before a release's migrations run, into `/var/lib/fxbot/backups`, and keeps the last five. To keep a copy of your own, off the machine, back up three things: the database, which holds the chats, the data folder, and the key.
 
-These steps are for an install made by `setup.sh`. Keep the backup in a folder only you can read, since the database holds every chat.
+These steps are for the container release, an install made by `setup.sh`. The app on your computer backs up with `fxbot backup`, key included, and restores with `fxbot restore`: see [Back up and restore](/docs/how-to/install-on-your-computer/#back-up-and-restore). Keep the backup in a folder only you can read, since the database holds every chat.
 
 ## Back up
 

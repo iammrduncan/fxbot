@@ -22,6 +22,8 @@ export const topics: Topic[] = [
         title: "How-to guides",
         about: "Steps for one task, when you know what you want.",
         pages: [
+          { slug: "how-to/install-on-your-computer", label: "Install fxbot on your computer" },
+          { slug: "how-to/host-on-a-server", label: "Host fxbot on a server" },
           { slug: "how-to/reach-it-from-your-phone", label: "Reach it from your phone" },
           { slug: "how-to/reach-it-from-your-computer", label: "Reach it from your computer" },
           { slug: "how-to/reach-it", label: "Reach it from other devices" },

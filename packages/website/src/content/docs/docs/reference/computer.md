@@ -110,7 +110,7 @@ On its tab in **Settings**:
 
 | Setting | Default | What it is |
 | --- | --- | --- |
-| `engine` | `/run/fxbot-computer/engine.sock`, then `/var/lib/fxbot-computer/run/engine.sock` | The engine's socket |
+| `engine` | The socket the app names on a Mac, `FXBOT_COMPUTER_SOCKET`; then `/run/fxbot-computer/engine.sock`, then `/var/lib/fxbot-computer/run/engine.sock` | The engine's socket |
 | `memoryMiB` | 2048 | Memory for each computer, in MiB |
 | `cpus` | 2 | CPUs for each computer |
 | `idleMinutes` | 15 | Minutes without a call before a computer stops. One someone watches doesn't stop. |
@@ -124,7 +124,9 @@ The computer's engine is set up by `host/setup.sh`, in the plugin's files, run a
 
 | fxbot runs | Who runs the script |
 | --- | --- |
-| From a release install | The machine's `fxbot` command, with `fxbot computer on`, which the plugin asks for through fxbot's requests. It runs the script from the release's own files, not the plugin's folder, then starts fxbot again. |
+| From the container release | The machine's `fxbot` command, with `fxbot computer on`, which the plugin asks for through fxbot's requests. It runs the script from the release's own files, not the plugin's folder, then starts fxbot again. |
+| From the app, on a Mac | The app's `fxbot`, inside the computer's VM, which it makes first ([below](#on-a-mac-a-vm)). The plugin asks for it through fxbot's requests. |
+| From the app, on Linux or in WSL 2 | You, with `fxbot computer on`, which runs the version's own script with `sudo`, or by saying yes to the line's question. Until then, **Settings** › **Computer** says to run it. |
 | From a checkout, as root | The plugin, with `--user root` |
 | From a checkout, as another user | Nobody: **Settings** › **Computer** shows the command, to run as root |
 
@@ -135,7 +137,7 @@ The script's options, for running it by hand:
 | Option | What it does |
 | --- | --- |
 | none | A release install in `/opt/fxbot`, and `compose.computer.yaml` there, which gives fxbot's container the socket's folder and the user's group. Before 0.3.2 it wrote `compose.override.yaml`: it takes its own lines out of that, and leaves yours. |
-| `--user <login>` | A checkout: `<login>` joins the user's group, to reach the socket |
+| `--user <login>` | A checkout, or the app on Linux: `<login>` joins the user's group, to reach the socket, and gets the socket's folder by an ACL too, which holds at once for services already running as `<login>` |
 | `--engine podman` or `--engine docker` | This engine. Otherwise the one the user already runs rootless; then podman, when the distribution has 4.9 or newer; then the machine's own Docker, when its packages run it rootless |
 | `--name <user>` | Another user than `fxbot-computer` |
 | `--install <folder>` | Another release install than `/opt/fxbot` |
@@ -145,7 +147,7 @@ What it sets up:
 
 | Thing | Where |
 | --- | --- |
-| Packages | Through apt, dnf, zypper, or pacman, each listed in `/etc/fxbot/packages`: `nftables`, and `curl` and `util-linux` when they're missing; on apt, `uidmap` and `dbus-user-session`; with podman, `podman` and `passt`, `catatonit` when podman came without it, and `slirp4netns` for podman 4; with docker, `docker-ce-rootless-extras` beside Docker's `docker-ce`, `rootlesskit` beside Debian's `docker.io`, `moby-engine-rootless-extras` beside Fedora's `moby-engine`, or `docker-rootless-extras` beside openSUSE's `docker`, and `slirp4netns`; where SELinux runs, `policycoreutils-python-utils` |
+| Packages | Through apt, dnf, zypper, or pacman, each listed in `/etc/fxbot/packages`: `nftables`, and `curl` and `util-linux` when they're missing; `acl` with `--user`, when `setfacl` is missing; on apt, `uidmap` and `dbus-user-session`; with podman, `podman` and `passt`, `catatonit` when podman came without it, and `slirp4netns` for podman 4; with docker, `docker-ce-rootless-extras` beside Docker's `docker-ce`, `rootlesskit` beside Debian's `docker.io`, `moby-engine-rootless-extras` beside Fedora's `moby-engine`, or `docker-rootless-extras` beside openSUSE's `docker`, and `slirp4netns`; where SELinux runs, `policycoreutils-python-utils` |
 | The user | `fxbot-computer`, home `/var/lib/fxbot-computer`, 65,536 subordinate ids, lingering on |
 | Limits | `/etc/systemd/system/user@<uid>.service.d/fxbot-computer.conf` delegates cpu, memory, and pids to it |
 | The engine | Its socket at `/var/lib/fxbot-computer/run/engine.sock`. Podman starts when called and stops 5 seconds after; Docker's rootless daemon runs all the time, and holds about 180 MB. |
@@ -153,6 +155,21 @@ What it sets up:
 | SELinux | Where it runs, podman's storage in the user's home takes `/var/lib/containers`' labels (`semanage fcontext -e`), and fxbot's container runs with its labels off, to reach the socket |
 
 It stops before it changes anything when the machine runs cgroups v1, without which the limits would do nothing, or keeps its users from making user namespaces. Where podman is older than 4.9 and Docker can't run rootless, as with Ubuntu 22.04's `docker.io`, it stops with the fix: [Fix an install that stopped](/docs/how-to/fix-an-install/#the-computer).
+
+### On a Mac, a VM
+
+The app on a Mac runs the computer's engine in a Linux VM of its own, `fxbot`, which it makes with [Lima](https://lima-vm.io) 2.3.0, built for macOS 15 and carried in the app. It runs as you, with no password, on Apple's Virtualization framework.
+
+| Thing | What it is |
+| --- | --- |
+| Before it's made | The app checks that the Mac can run a VM (`sysctl kern.hv_support`), and on an Intel Mac, macOS 15.5 or newer. Otherwise **Settings** › **Computer** says why, and fxbot runs without the computer. |
+| The image | Debian 13's cloud image, a dated one checked against its SHA-512, or Debian's latest once that's gone, about 340 MB |
+| Its size | Lima's defaults: up to 4 CPUs, up to 4 GiB of memory, or half the Mac's when that's less, and a 100 GiB disk that fills as it's used |
+| Shared with the Mac | No folder. The VM reaches the Mac's loopback through no address of Lima's (`hostLoopback: false`). |
+| Forwarded | Only the engine's socket, to `~/.fxbot/lima/fxbot/sock/engine.sock`, which the app gives the server as `FXBOT_COMPUTER_SOCKET`. No port the VM listens on reaches the Mac. |
+| The setup | This script, run once inside with `limactl shell fxbot sudo bash -s`, and again after an update brings a different one. It makes the same user, engine, and firewall as on Linux. |
+| Idle | With no computer running for 30 minutes, `FXBOT_COMPUTER_IDLE`, the VM stops, since macOS gets no memory back from it while it runs. A computer's next start asks the app to start it again, and waits for it, up to two minutes. Opening **Settings** › **Computer** starts it too. |
+| Its files | `~/.fxbot/lima`. `fxbot computer off` and `fxbot uninstall` delete the VM. Lima keeps the images it downloaded in `~/Library/Caches/lima`. |
 
 ## What a computer reaches
 
@@ -165,6 +182,8 @@ The firewall matches the connections of the user `fxbot-computer`, which are eve
 | | Private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fe80::/10`, and `fec0::/10` |
 | | The networks this machine is on, whatever their addresses |
 | | Loopback, multicast, and fxbot's containers |
+
+On a Mac, this machine is the computer's VM, and the Mac is reached from it at private addresses, which are refused like the rest of your network.
 
 A refused connection fails at once. To let a computer reach one address on your network, add a rule before the others in the `computers` chain of `/etc/fxbot/fxbot-computer.nft`, such as `ip daddr 192.168.1.20 tcp dport 8080 accept`, then run `sudo systemctl restart fxbot-computer-firewall`.
 

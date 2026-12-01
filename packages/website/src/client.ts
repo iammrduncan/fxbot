@@ -40,6 +40,18 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy]")
   });
 }
 
+// The home page's install, for the visitor's own computer: Windows or Linux when the browser says so, and a Mac's
+// otherwise. Picking one in either place picks it in both.
+const switches = [...document.querySelectorAll<HTMLElement>("[data-os-switch]")];
+const pick = (os: string) => {
+  for (const radio of switches.map((s) => s.querySelector<HTMLInputElement>(`input[value="${os}"]`))) if (radio) radio.checked = true;
+};
+if (switches.length) {
+  const platform = ((navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.userAgent).toLowerCase();
+  pick(/windows/.test(platform) ? "windows" : /linux|x11|cros|chrome os/.test(platform) && !/android/.test(platform) ? "linux" : "mac");
+  for (const s of switches) s.addEventListener("change", (event) => pick((event.target as HTMLInputElement).value));
+}
+
 // Each following blob looks toward the pointer and leans after it, as in the app. One update a frame, and none for
 // blobs off the screen.
 const blobs = [...document.querySelectorAll<SVGSVGElement>("svg.blob[data-follow]")];

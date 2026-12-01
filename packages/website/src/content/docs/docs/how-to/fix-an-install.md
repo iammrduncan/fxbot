@@ -1,13 +1,74 @@
 ---
 title: "Fix an install that stopped"
-description: "When setup.sh can't install fxbot, or the computer's setup can't make its engine, it stops and says why. Find the line it printed, and its fix."
+description: "When the one line or setup.sh can't install fxbot, or the computer's setup can't make its engine, it stops and says why. Find the line it printed, and its fix."
 ---
 
-When `setup.sh` can't install fxbot, it stops before it changes anything, and prints a line that starts with `fxbot setup stopped:`. The computer's setup, which runs when you add the computer, stops the same way, and **Settings** › **Computer** shows its line. Find that line below, fix what it names, and run the same command again: both pick up where they stopped.
+When the one line, `install.sh`, can't install fxbot on your computer, it stops before it unpacks anything, and prints a line that starts with `fxbot install stopped:`. When `setup.sh` can't install fxbot on a server, it stops before it changes anything, with `fxbot setup stopped:`. The computer's setup, which runs when you add the computer, stops the same way, and **Settings** › **Computer** shows its line. Find that line below, fix what it names, and run the same command again: each picks up where it stopped.
+
+## The app's line
+
+**`Run it as yourself, without sudo.`** The line installs fxbot into your own folder, `~/.fxbot`, and runs it as you. Run it again without `sudo`: it asks for your password itself, only for the computer.
+
+**`fxbot needs macOS 15 or newer, and this Mac has …`**. Update macOS in **System Settings** › **General** › **Software Update**, then run the line again.
+
+**`fxbot runs on x64 and arm64 CPUs, and this one is …`**. A 32-bit Raspberry Pi OS is `armv7l`. On a Raspberry Pi 4 or 5, install the 64-bit Raspberry Pi OS.
+
+**`This Linux has glibc …, and the app needs 2.36 or newer`**. Ubuntu 22.04, RHEL 9 and its rebuilds, and Amazon Linux 2023 are older than the app. [Host fxbot with containers](/docs/how-to/host-on-a-server/) there, with `setup.sh`, or move to Debian 12, Ubuntu 24.04, Fedora 37, or newer.
+
+**`fxbot needs a Linux with glibc 2.36 or newer, and this one has another C library`**, such as Alpine's musl. Neither the app nor `setup.sh` installs on it. Use a distro with glibc, in a VM if you like.
+
+**`fxbot needs WSL 2, and this is WSL 1`**. In PowerShell, move your distro to WSL 2, then open it again and run the line:
+
+```powershell
+wsl --set-version Ubuntu 2
+```
+
+**`fxbot needs systemd, which is off in this WSL distro`**. fxbot runs as a service of yours, through systemd. Add these lines to `/etc/wsl.conf`, run `wsl --shutdown` in PowerShell, then open Ubuntu again and run the line:
+
+```ini
+[boot]
+systemd=true
+```
+
+**`fxbot runs on a Mac and Linux, and on Windows in WSL 2`**. On Windows itself, as in Git Bash, turn WSL on first: in PowerShell as administrator, `wsl --install`, then restart. Run the line in Ubuntu.
+
+**`Couldn't find fxbot's newest release`**, or **`Couldn't download …`**. The line reads releases from GitHub. Check that this computer reaches `github.com`, then run it again.
+
+**`The download didn't match its checksum, so nothing was unpacked.`** The download changed on its way, or broke off. Run the line again.
+
+### After the line
+
+**`fxbot runs while you're logged in`**. On Linux, fxbot keeps running when you log out, and starts at boot, with linger, which your system didn't let `fxbot` turn on. Turn it on with the command it printed:
+
+```sh
+sudo loginctl enable-linger $USER
+```
+
+**`This machine has no systemd user manager`**, as in a container. fxbot runs until it stops, and doesn't start at login: run `fxbot` again after a restart.
+
+**`something else listens on port 8787`**. Another program listens where fxbot would, such as RStudio Server, or the container release on the same machine, so `fxbot` stops at once, before it starts anything. Run the line again with another port for fxbot:
+
+```sh
+curl -fsSL https://fxbot.sh/install.sh | FXBOT_PORT=8780 sh
+```
+
+It keeps that port in `~/.fxbot/fxbot.env`. Use it wherever these docs say 8787.
+
+**`fxbot didn't answer at http://127.0.0.1:8787`**. fxbot started, but its server didn't answer in time. `fxbot logs` says why.
+
+### The app's computer
+
+**`fxbot runs in a container here`**. fxbot runs in a container, such as an LXC container on Proxmox, where the computer's setup needs systemd, user namespaces, and a firewall of its own that a container may not allow. Install fxbot on the machine itself, or in a VM, for the computer. `fxbot computer on` tries anyway, after asking.
+
+**`The computer needs root once. In a terminal, run: fxbot computer on`**. On Linux and in WSL, the computer's setup runs as root, and you said no to it, or the line had no terminal to ask. Run `fxbot computer on`, and type your password.
+
+**`This Mac can't run the computer's VM`**. The computer runs in a Linux VM, and this Mac can't run one: it's a VM itself, or virtualization isn't available on it. fxbot runs without the computer.
+
+**`On an Intel Mac, the computer's VM needs macOS 15.5 or newer`**, for Debian 13's kernel. Update macOS, then press **Try again** in **Settings** › **Computer**.
 
 ## On the wrong system
 
-**`fxbot runs on Linux, and this is macOS`**, or Windows, or another system. fxbot installs on a Linux machine: a server, a small VPS, a computer at home, or a Linux VM. On Windows, WSL 2's Ubuntu works, with systemd on (below).
+**`this installs fxbot with containers, for a Linux server. On a Mac, install the app instead`**. `setup.sh` installs on a Linux machine. On a Mac, [install the app](/docs/how-to/install-on-your-computer/#on-a-mac), with the line it prints. **`fxbot runs on Linux`**, on Windows or another system: on Windows, run it in WSL 2's Ubuntu, with systemd on (below), or install the app there.
 
 **`setup.sh installs through apt, dnf, zypper, or pacman`**. It runs on Debian, Ubuntu, Fedora, RHEL and its rebuilds, openSUSE, Arch, and the distros built on them. This system has none of those package managers.
 

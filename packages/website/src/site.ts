@@ -2,8 +2,9 @@
 export const repo = "https://github.com/iammrduncan/fxbot";
 // The Hackers in the Loop community's Discord, where fxbot is talked about.
 export const discord = "https://discord.gg/3Qs2uejUf9";
-// The site deploys from main, so its setup.sh is main's (astro.config.mjs copies it).
-export const installCommand = "curl -fsSL https://fxbot.sh/setup.sh | sudo bash";
+// The one line, for the app on a Mac, Linux, or Windows in WSL 2. The site deploys from main, so its install.sh is main's
+// (astro.config.mjs copies it).
+export const installCommand = "curl -fsSL https://fxbot.sh/install.sh | sh";
 
 // What to tell an AI agent to set fxbot up, and the plain text it reads: public/agent-setup.txt, and the docs in
 // llms.txt and llms-full.txt, which starlight-llms-txt writes.

@@ -3,7 +3,7 @@ title: "Uninstall fxbot"
 description: "One command takes fxbot off a machine that setup.sh installed it on. It keeps a backup and the key, so you can install again later, unless you tell it --purge."
 ---
 
-One command takes fxbot off a machine that `setup.sh` installed it on. It keeps a backup and the key, so you can install again later, unless you tell it `--purge`.
+One command takes fxbot off a machine that `setup.sh` installed it on, the container release. It keeps a backup and the key, so you can install again later, unless you tell it `--purge`. For the app on your computer, run `fxbot uninstall`, without `sudo`: see [Uninstall](/docs/how-to/install-on-your-computer/#uninstall).
 
 ## Uninstall
 

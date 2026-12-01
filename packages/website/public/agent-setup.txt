@@ -1,141 +1,159 @@
 # Set up fxbot: instructions for an AI agent
 
-You are an AI agent helping a person set up fxbot on a Linux machine, or on Windows in WSL 2. fxbot
-is AI assistants that do real work, built their way: an app they run on a machine of theirs, with
-bots, chats, memories, and plugins, on hosted models or local ones. Its documentation is
-https://fxbot.sh/docs/, and all of it in one file is https://fxbot.sh/llms-full.txt.
+You are an AI agent helping a person set up fxbot: on their own computer, a Mac, Linux, or Windows
+in WSL 2, or on a server. fxbot is AI assistants that do real work, built their way: an app they
+run on a machine of theirs, with bots, chats, memories, and plugins, on hosted models or local
+ones. Its documentation is https://fxbot.sh/docs/, and all of it in one file is
+https://fxbot.sh/llms-full.txt.
 
 Follow these steps in order. Run the commands yourself where you can, say what each one does
 before you run it, and stop to ask the person when a step needs their choice or their hands.
 
 ## Rules while you work
 
-- Get the person's yes before you install anything. setup.sh runs as root and changes the machine
-  (step 2).
+- Get the person's yes before you install anything (step 2).
 - Never read, print, copy, or paste a key, token, or password: not into this chat, not into a
   file, not into a command line. Keys and sign-ins go into fxbot's Settings, by the person's own
-  hand (step 6). Leave these files closed: /etc/fxbot/secret.key, /etc/fxbot/fxbot.env, and
+  hand (step 6). Leave these files closed: ~/.fxbot/secret.key, ~/.fxbot/db.password, and
+  ~/.fxbot/fxbot.env; on a server, /etc/fxbot/secret.key, /etc/fxbot/fxbot.env, and
   /opt/fxbot/.env.
 - fxbot has no login of its own, and whoever reaches it can use all of it: every bot, chat, and
   provider. Keep it on 127.0.0.1:8787. Never open port 8787 to a network or forward it from a
   router. To reach it from other devices, see step 5.
-- Install the release, as below. Don't build fxbot from source unless the person asks: that is
+- Install a release, as below. Don't build fxbot from source unless the person asks: that is
   for contributors.
 
 ## 1. Check the machine
 
-fxbot needs:
+Ask which machine fxbot goes on. On the person's own computer, install the app, with the one
+line (steps 2 to 4). On a server, or a Linux older than the app needs, use the container release
+instead: see "On a server, with containers" below.
 
-- Linux with systemd, on x86_64 or arm64, with apt, dnf, zypper, or pacman: Debian, Ubuntu,
-  Fedora, AlmaLinux and the other RHEL rebuilds, openSUSE, Arch, or a distro built on one of them.
-  On Windows, it runs in WSL 2's Ubuntu, with systemd on: add `[boot]` and `systemd=true` to
-  /etc/wsl.conf, then run `wsl --shutdown` in Windows and open Ubuntu again. It doesn't run on
-  macOS itself. If that is what you are on, ask the person which Linux machine to use, such as a
-  home server, a small VPS, or a Linux VM, and how you can reach it.
-- curl, an internet connection, and sudo. In a root shell with no sudo, leave `sudo` out below.
-- About 1 GB of available memory (the `available` column of `free -h`) and 3 GB free in /var/lib.
-  Its images and a model take about 2 GB.
-- Port 8787 free, or another one for it: `setup.sh` takes `FXBOT_PORT`.
+The app needs one of these, on x86_64 or arm64:
+
+- macOS 15 or newer. On an Intel Mac, the computer, where bots run commands and a browser, needs
+  macOS 15.5.
+- Linux with glibc 2.36 or newer: Debian 12 or 13, Ubuntu 24.04 or newer, Fedora 37 or newer, or
+  a distro built on them.
+- Windows 10 version 2004 or newer, or Windows 11, in WSL 2's Ubuntu with systemd on. If WSL is
+  off, the person turns it on: in PowerShell as administrator, `wsl --install`, then a restart.
+  Ubuntu asks them for a username and password of its own. Then work in Ubuntu.
+
+On a Mac:
 
 ```sh
-cat /etc/os-release
+sw_vers -productVersion
 uname -m
-ps -p 1 -o comm=
-free -h
-df -h /var/lib
-ss -ltn 'sport = :8787'
-command -v sudo curl
-command -v fxbot
+lsof -nP -iTCP:8787 -sTCP:LISTEN
+command -v curl fxbot
 ```
 
-`ps` prints `systemd`. `ss` prints only its header when the port is free. If `command -v fxbot`
-prints a path, fxbot is installed already: tell the person, and go to step 4.
+On Linux and in WSL:
 
-If something is missing, tell the person what, and stop. `setup.sh` checks these too, and stops
-before it changes anything.
+```sh
+getconf GNU_LIBC_VERSION
+uname -m
+uname -r
+ps -p 1 -o comm=
+systemd-detect-virt --container
+ss -ltn 'sport = :8787'
+command -v curl sudo fxbot
+```
+
+`lsof` prints nothing, and `ss` only its header, when port 8787 is free. In WSL, `uname -r` names
+`microsoft-standard-WSL2`, and `ps` prints `systemd`. A name that ends in `-Microsoft` is WSL 1,
+which the person moves to WSL 2 in PowerShell: `wsl --set-version Ubuntu 2`. If
+`systemd-detect-virt` names a container, such as `lxc` or `docker`, fxbot installs there, but the
+computer needs a machine or a VM of its own: tell the person. If `command -v fxbot` prints a path,
+fxbot is installed already: tell the person, and go to step 4.
+
+If something is missing, tell the person what, and stop. The line checks these too, and stops
+before it unpacks anything.
 
 ## 2. Tell the person what will change
 
-Read the script: https://fxbot.sh/setup.sh. Then tell the person that it:
+Read the script: https://fxbot.sh/install.sh. Then tell the person that it:
 
-- uses the engine the machine has: a Docker that's running, or podman 4 or newer, or a Docker
-  that's installed. With neither, it installs podman from the distro, or Docker's own docker-ce,
-  from Docker's repository, where the distro's podman is older than 4.9. It also installs a
-  Compose new enough, if the machine's isn't. It lists each package it installs in
-  /etc/fxbot/packages.
-- on podman, installs netavark, aardvark-dns, and nftables, and turns on `podman.socket`. With ufw
-  active, it lets DNS in on podman's network, and with firewalld, turns on netavark's reload unit.
-- adds an `fxbot` user, and a key in /etc/fxbot that only that user reads.
-- puts fxbot in /opt/fxbot and its data in /var/lib/fxbot, and adds the `fxbot` command.
-- adds `fxbot.service`, which runs fxbot as three containers, from boot, on 127.0.0.1:8787, and
-  `fxbot-control.path`, which carries out, as root, the updates the person asks for in the app.
+- runs as them, not root, and downloads the newest release for this computer, about 100 to 140
+  MB, checked against the release's SHA256SUMS: Node, fxbot, Postgres with pgvector, and
+  llama.cpp's embedder, unpacked into ~/.fxbot. On its first start, fxbot downloads the
+  embedder's model, 310 MB.
+- puts `fxbot` on their PATH: a link in ~/.local/bin when that's on it, or else one line, marked
+  as fxbot's, in their shell's file, such as ~/.zshrc.
+- starts fxbot as their own service, which starts again when they log in: a LaunchAgent on a Mac,
+  or a systemd user service on Linux, with linger turned on, so it runs when they're logged out
+  and from boot.
+- on Linux and in WSL, asks whether to set up the computer now: that runs, with sudo, a script
+  that installs podman, adds a user for the computers, and a firewall that keeps them to the
+  internet.
+- in WSL, asks whether to keep WSL running: it adds `instanceIdleTimeout=-1` and
+  `vmIdleTimeout=-1` to the Windows user's .wslconfig, which hold for every WSL distro, and a
+  shortcut in their Startup folder that starts WSL when they sign in.
+- on a Mac, asks nothing. The computer comes when they add it in fxbot: fxbot makes a Linux VM
+  for it, with Lima, which downloads Debian's image, about 340 MB.
 
-Ask for their yes.
+Ask for their yes, and their answer to each question.
 
 ## 3. Install fxbot
 
 ```sh
-curl -fsSL https://fxbot.sh/setup.sh | sudo bash
+curl -fsSL https://fxbot.sh/install.sh | sh
 ```
 
-If sudo wants a password, don't ask for it: give the person this command to run themselves, and
-carry on when it's done.
+Run it as the person, never with sudo. Its questions read the terminal. With no terminal, as
+when you run commands, each one is answered no: the computer is left for `fxbot computer on`, and
+WSL isn't kept running. If the person said yes to either, give them the line to run in their own
+terminal, and carry on when it's done. Running it again changes nothing on a working install.
 
-It names each step as it goes, and can take several minutes while it downloads, so let it finish.
-Near its end it prints `fxbot <version> runs on http://127.0.0.1:8787`.
+It ends with `fxbot runs at http://127.0.0.1:8787`, and opens it in the browser when there's one.
 
-If it stops, it says why, after `fxbot setup stopped:`. Each line and its fix are in
-https://fxbot.sh/docs/how-to/fix-an-install/. Fix what it names, asking first if the fix changes
-the machine, then run the command again. Running it again finishes an install that
-stopped, and leaves a working one alone.
+If it stops, it says why, after `fxbot install stopped:`. Each line and its fix are in
+https://fxbot.sh/docs/how-to/fix-an-install/#the-apps-line. Fix what it names, asking first if
+the fix changes the machine, then run the line again.
+
+To set up the computer later on Linux or in WSL, run `fxbot computer on`. It runs sudo: if sudo
+wants a password, don't ask for it, but give the person the command to run themselves.
 
 ## 4. Check that it runs
 
 ```sh
 curl -s http://127.0.0.1:8787/api/health
-sudo fxbot status
+fxbot status
 ```
 
-The first answers `{"ok":true,"version":"<version>"}`. The second names the version, the engine,
-and where the local embedder runs, then lists three services, `fxbot`, `db`, and `embed`, each Up.
-On podman, a line starting `>>>> Executing external compose provider` is podman's own note, and
-harmless. `embed` downloads a 310 MB model on its first start, and memory search uses words alone
-until it answers, so it needn't be ready for you to go on.
+The first answers `{"ok":true,"version":"<version>"}`. The second names the version, says
+`running, answering at http://127.0.0.1:8787`, and the computer's state. If `fxbot` isn't found,
+the line put it on the PATH for new terminals: run `~/.fxbot/bin/fxbot status` instead.
 
 If fxbot doesn't answer, read its log, and tell the person what it says:
 
 ```sh
-sudo fxbot logs fxbot
+fxbot logs
 ```
 
-Piped or run without a terminal, it prints the last 100 lines and ends.
+Run without a terminal, it prints the last 200 lines and ends.
 
 ## 5. Ask how the person will reach it
 
-Ask where they'll use it. A machine with no screen, such as a VPS, needs SSH at least once, to
-open fxbot's Settings.
-
-- **On this machine:** open http://127.0.0.1:8787 in a browser here.
+- **On this computer:** http://127.0.0.1:8787, which the line opened. Chrome, Edge, and Safari
+  install it as an app of its own: see
+  https://fxbot.sh/docs/how-to/reach-it-from-your-computer/#install-it-as-an-app
 - **From their phone and other devices:** web pairing is the recommended way. Once fxbot is set up
   (step 6), they add **Web pairing** from **Plugins**, and pair each device once at
   https://web.fxbot.sh, over a connection straight to fxbot, with nothing on this machine opened.
   See https://fxbot.sh/docs/how-to/reach-it-from-your-phone/
-- **From their own computer, over SSH:** give them this to run on their computer, and keep it
-  running. fxbot is then at http://127.0.0.1:8787 on that computer, and on nothing else:
+- **From another computer, over SSH,** for a machine with no screen: give them this to run on
+  their computer, and keep it running. fxbot is then at http://127.0.0.1:8787 on that computer,
+  and on nothing else:
 
   ```sh
   ssh -N -L 8787:127.0.0.1:8787 <user>@<machine>
   ```
 
 - **With Tailscale,** if they use it already: it needs Tailscale on this machine and on their
-  devices, in one tailnet, with HTTPS turned on. Ask before you install
-  it, and leave its sign-in to the person. Then:
-
-  ```sh
-  sudo tailscale serve --bg 8787
-  ```
-
-  It prints the address, `https://<machine>.<tailnet>.ts.net`, which only their own devices reach.
+  devices, in one tailnet, with HTTPS turned on. Ask before you install it, and leave its sign-in
+  to the person. Then `tailscale serve --bg 8787`, with sudo on Linux. It prints the address,
+  `https://<machine>.<tailnet>.ts.net`, which only their own devices reach.
 - **Anything else** in front of fxbot, such as a proxy of their own, must add its own login. See
   https://fxbot.sh/docs/how-to/reach-it/
 
@@ -151,21 +169,45 @@ The rest is for the person, in the app, because it takes their sign-ins. Tell th
 
 Then tell them what you did: the version, the address, and what the machine now has. Point them at:
 
-- **Updates:** Settings shows each new release, with an Update button. Or `sudo fxbot update`.
+- **Updates:** Settings shows each new release, with an Update button. Or `fxbot update`.
 - **Plugins:** https://fxbot.sh/plugins/
-- **Commands:** https://fxbot.sh/docs/reference/commands/
-- **Backups:** `sudo fxbot backup`, and https://fxbot.sh/docs/how-to/back-up/
+- **Commands and backups:** https://fxbot.sh/docs/how-to/install-on-your-computer/
 - **Help:** the Hackers in the Loop community on Discord, https://discord.gg/3Qs2uejUf9
+
+## On a server, with containers
+
+For a server, or Linux older than the app needs, such as Ubuntu 22.04 or RHEL 9: setup.sh installs
+fxbot as containers, as root, on Linux with systemd and apt, dnf, zypper, or pacman. It needs
+about 1 GB of available memory, 3 GB free in /var/lib, and port 8787 free, or another one with
+`FXBOT_PORT`.
+
+Read https://fxbot.sh/setup.sh, and tell the person that it installs a container engine where
+there's none, podman or Docker's own docker-ce, and Compose when needed, each listed in
+/etc/fxbot/packages; adds an `fxbot` user and a key in /etc/fxbot; puts fxbot in /opt/fxbot and
+its data in /var/lib/fxbot; and adds `fxbot.service`, which runs fxbot as three containers from
+boot, and `fxbot-control.path`, which carries out, as root, the updates they ask for in the app.
+Ask for their yes. Then:
+
+```sh
+curl -fsSL https://fxbot.sh/setup.sh | sudo bash
+curl -s http://127.0.0.1:8787/api/health
+sudo fxbot status
+```
+
+If sudo wants a password, don't ask for it: give the person the command to run themselves. If it
+stops, it says why, after `fxbot setup stopped:`, with each fix in
+https://fxbot.sh/docs/how-to/fix-an-install/. `sudo fxbot logs fxbot` shows the app's log. Then
+go on from step 5. See https://fxbot.sh/docs/how-to/host-on-a-server/
 
 ## Uninstall
 
 Only when the person asks for it. Tell them what it removes and keeps, from
-https://fxbot.sh/docs/how-to/uninstall/, and ask for their yes. Then:
+https://fxbot.sh/docs/how-to/install-on-your-computer/#uninstall, and ask for their yes. Then:
 
 ```sh
-sudo fxbot uninstall --yes
+fxbot uninstall --yes
 ```
 
-It keeps a backup, the key, and the `fxbot` user, so fxbot can be installed again on them. With
-`--purge`, it keeps nothing: ask for a second, clear yes before you add it. It names the packages
-`setup.sh` installed, and leaves them: removing them is the person's choice.
+It keeps a backup, with the key, in ~/fxbot-backups. With `--purge`, it keeps nothing: ask for a
+second, clear yes before you add it. On a server, it's `sudo fxbot uninstall --yes`, as
+https://fxbot.sh/docs/how-to/uninstall/ says.

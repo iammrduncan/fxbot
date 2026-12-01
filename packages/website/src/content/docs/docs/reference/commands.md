@@ -1,9 +1,105 @@
 ---
 title: "Commands"
-description: "The commands for an install: setup.sh, the machine's fxbot command, and a checkout's npm scripts."
+description: "The commands for an install: the app's install.sh and fxbot command, the container release's setup.sh and fxbot command, and a checkout's npm scripts."
 ---
 
+## install.sh
+
+```sh
+curl -fsSL https://fxbot.sh/install.sh | sh
+curl -fsSL https://fxbot.sh/install.sh | FXBOT_VERSION=0.15.0 sh
+curl -fsSL https://fxbot.sh/install.sh | FXBOT_PORT=8780 sh
+```
+
+Installs fxbot as an app, as you, on a Mac, Linux, or Windows in WSL 2, into `~/.fxbot`. See [Install fxbot on your computer](/docs/how-to/install-on-your-computer/). In order, it:
+
+1. stops when run as root
+2. checks the machine, and stops with what to do when it can't install there: a Mac with macOS 15 or newer, or Linux with glibc 2.36 or newer, on x86_64 or arm64; not WSL 1, nor WSL 2 without systemd. [Fix an install that stopped](/docs/how-to/fix-an-install/#the-apps-line) has each stop.
+3. downloads the release's archive for this machine, `fxbot-<version>-<target>.tar.gz`, and its `SHA256SUMS`, checks the one against the other, and unpacks it into `~/.fxbot/versions/<version>`. `<target>` is `darwin-arm64`, `darwin-x64`, `linux-x64`, or `linux-arm64`.
+4. writes the command, `~/.fxbot/bin/fxbot`, and the settings below that it was given into `~/.fxbot/fxbot.env`
+5. for an fxbot that runs on an older version, runs [`fxbot update`](#fxbot-in-the-app) to the new one; otherwise makes it the current version
+6. puts `fxbot` on `PATH`: a link in `~/.local/bin` when that's on `PATH`, or else one line, after a comment `# fxbot's command`, in the shell's file: `~/.zshrc` for zsh, `~/.bashrc` for bash, or `~/.bash_profile` on a Mac, fish's `conf.d/fxbot.fish`, or `~/.profile`
+7. on Linux and in WSL 2, asks `[Y/n]` whether to set up the computer, as `fxbot computer on` does. It doesn't ask in a container, or when the computer's user is there already.
+8. in WSL 2, asks `[Y/n]` whether to keep WSL running: it adds `instanceIdleTimeout=-1` under `[general]` and `vmIdleTimeout=-1` under `[wsl2]` to `.wslconfig` in the Windows user's folder, each after a line `# Added by fxbot's install`, and leaves a key the file sets already. It also adds a shortcut to the Windows Startup folder, `fxbot.lnk`, that runs `wsl.exe -d <distro> --exec true`.
+9. runs `fxbot`, which starts fxbot and opens it in the browser
+
+Its questions read the terminal, since the script comes in on standard input. With no terminal, as when an agent runs it, each answer is no. Run again, it updates to the newest release, or finishes a broken install, and leaves `data/`, `db/`, and the key alone.
+
+| Input | What it is |
+| --- | --- |
+| `FXBOT_HOME` | Where it installs. Default `~/.fxbot` |
+| `FXBOT_VERSION` | The release to install, such as `0.15.0`. Default: the newest stable release |
+| `FXBOT_PORT` | The port fxbot listens on, on the loopback. Default 8787 |
+| `FXBOT_SERVICE` | The service's name. Default `sh.fxbot` on a Mac, `fxbot` on Linux |
+| `FXBOT_EMBEDDER` | `cpu` or `off`, the local embedder for memory search. Default `cpu` |
+| `FXBOT_COMPUTER_IDLE` | On a Mac, how many minutes the computer's VM runs with nothing in it, no computer and no image's build, before it stops. Default 30 |
+| `FXBOT_RELEASES_URL` | Where the newest release is read, in the shape of GitHub's `releases/latest`. Default `https://api.github.com/repos/iammrduncan/fxbot/releases/latest` |
+| `FXBOT_DOWNLOADS_URL` | Where each release's archives are, as `<url>/v<version>/<file>`. Default `https://github.com/iammrduncan/fxbot/releases/download` |
+
+Each but `FXBOT_HOME` and `FXBOT_VERSION` is kept in `~/.fxbot/fxbot.env`. `FXBOT_COMPUTER_NAME`, `FXBOT_COMPUTER_VM`, and `FXBOT_LIMACTL` are kept too, for checks: another user for the computer, the Mac's VM on Linux, and another `limactl`.
+
+## fxbot in the app
+
+The command for an app install, `~/.fxbot/bin/fxbot`, run as you, never with `sudo`. It runs the current version's own Node on its `fxbot.ts`.
+
+| Command | What it does |
+| --- | --- |
+| `fxbot` | Starts fxbot in the background as your service, if it isn't running, waits until it answers, and opens `http://127.0.0.1:8787` in the browser: with `open` on a Mac, Windows' browser under WSL, or `xdg-open` when there's a desktop. Otherwise it prints the address. When something else listens on the port, it stops at once, before it starts anything. |
+| `fxbot stop` | Stops fxbot, and keeps it from starting at login until the next `fxbot` |
+| `fxbot status` | The version, whether fxbot runs and answers, and the computer: the Mac's VM, or whether the engine answers |
+| `fxbot logs` | `~/.fxbot/logs/fxbot.log`: its last 100 lines, followed, in a terminal. Without one, the last 200, and it ends. |
+| `fxbot open` | Opens fxbot in the browser |
+| `fxbot update [<version>]` | Moves to the newest stable release, or the one named. See below. |
+| `fxbot backup [<folder>]` | Writes `database.dump`, `data.tar.gz`, and `secret.key` into the folder, `~/fxbot-backups/<date>` unless named |
+| `fxbot restore <folder> [--key <file>]` | Puts a backup in place of the database, and unpacks its `data.tar.gz`. See below. |
+| `fxbot computer on\|off` | Sets up the computer's engine, or takes it away. See below. |
+| `fxbot uninstall [--purge] [--yes]` | Takes fxbot off this computer. See below. |
+| `fxbot run` | What the service runs: fxbot's parts, in the foreground |
+
+**The service.** On a Mac, a LaunchAgent, `~/Library/LaunchAgents/sh.fxbot.plist`, started at login. On Linux, a systemd user unit, `~/.config/systemd/user/fxbot.service`, and `fxbot` turns on linger, so it runs when you're logged out and starts at boot. Under WSL 2, when linger needs `sudo`, `fxbot` asks for it. The LaunchAgent and the unit start fxbot again when it exits with an error. With no systemd user manager, as in a container, `fxbot` runs `fxbot run` on its own, and it doesn't start at login.
+
+**`fxbot run`** starts, in order:
+1. Postgres 17, from the archive, on a free port on `127.0.0.1`, over TCP only, with its data in `~/.fxbot/db`. The first start makes the key, `secret.key`, the database's password, `db.password`, and the database.
+2. The local embedder, llama.cpp's `llama-server`, on another free port, at a lower priority, unless `FXBOT_EMBEDDER` is `off`. On its first start, `fxbot` downloads its model, EmbeddingGemma 2 at Q8_0, 310 MB, and checks it against its SHA-256. fxbot doesn't wait for it.
+3. The server, with every line of `~/.fxbot/fxbot.env` in its environment. A part that exits unasked starts again 2 seconds later, then up to a minute apart.
+
+Then it carries out the app's requests in `~/.fxbot/control`, as the container release's `fxbot apply` does: updates, the local embedder, and the computer. On a stop, it gives the server 90 seconds to finish, as the container release does, then stops the embedder, Postgres, and on a Mac the computer's VM.
+
+**`fxbot update`** downloads the release's archive for this machine and its `SHA256SUMS`, checks one against the other, and unpacks it beside the running version. It stops the server, and starts the new one on the same database, which backs up and migrates as it starts, and waits up to 10 minutes for it to answer. When it does, the new version is current, and the service starts again on it. When it doesn't, the old version runs again, after a restore of the backup the new one took before its migrations, if it took one, and Settings shows why. With fxbot stopped, it only unpacks the new version, and the next `fxbot` starts it. The two newest versions are kept.
+
+**Settings' local embedder.** **Memory search** asks for `cpu` or `off`, which `fxbot` writes into `fxbot.env` before it starts the server again. A GPU isn't offered: on Apple silicon the embedder runs on the GPU already, with Metal, and elsewhere on the CPU.
+
+**`fxbot restore`** stops fxbot, starts Postgres alone, drops the database and makes it again from `database.dump`, unpacks `data.tar.gz` into `~/.fxbot/data`, and starts fxbot again if it was running. When the folder's `secret.key`, or the file `--key` names, differs from fxbot's, it becomes fxbot's key, and the old one stays as `secret.key.old`. It takes a backup from the container release's `sudo fxbot backup` too.
+
+**`fxbot computer`** sets up the [computer](/docs/reference/computer/)'s engine (`on`), or takes it away (`off`):
+- **On a Mac,** `on` makes the computer's VM and starts it, and `off` deletes it, with every computer in it. Adding the computer plugin asks for `on` through a request, so you don't run it yourself.
+- **On Linux and in WSL 2,** it runs the computer's setup script from the current version, with `sudo`: `on` with `--user <you>`, and `off` with `--remove`. In a container, `on` says why the computer may not work there, and asks `[y/N]` first.
+
+**`fxbot uninstall`** asks once, `[y/N]`. With **y**, it backs up into `~/fxbot-backups/<date>-uninstall`, stops fxbot, and removes its service, the computer's VM on a Mac, the line on `PATH`, `~/.fxbot`, and under WSL its Startup shortcut and its lines in `.wslconfig`. On Linux, it asks whether to take the computer's setup away too, as root, and otherwise prints the command that does, which downloads the version's setup script. On a Mac, it names Lima's download cache, `~/Library/Caches/lima`, to remove if nothing else uses Lima.
+
+| Option | What it does |
+| --- | --- |
+| `--purge` | Takes no backup |
+| `--yes` | Asks nothing. With no terminal and no `--yes`, it stops. |
+
+### Where the app keeps things
+
+| Path, in `~/.fxbot` | What it is |
+| --- | --- |
+| `bin/fxbot` | The command |
+| `current` | The version that runs |
+| `versions/<version>/` | Each version unpacked: `node/`, `app/`, `postgres/`, `llama/`, `computer/`, and on a Mac `lima/` |
+| `fxbot.env` | Settings for fxbot and its server, one `NAME=value` a line |
+| `secret.key`, `db.password` | The key that seals stored keys and tokens, and the database's password, readable only by you |
+| `data/`, `backups/`, `control/` | The plugins' files, the backups taken before migrations, and the app's requests |
+| `db/` | Postgres's data |
+| `models/` | The embedder's model |
+| `lima/` | On a Mac, the computer's VM |
+| `logs/` | `fxbot.log`, `postgres.log`, `embedder.log`, and `service.log` |
+
 ## setup.sh
+
+The container release, for a server: see [Host fxbot on a server](/docs/how-to/host-on-a-server/).
 
 ```sh
 curl -fsSL https://fxbot.sh/setup.sh | sudo bash
@@ -14,7 +110,7 @@ curl -fsSL https://fxbot.sh/setup.sh | sudo FXBOT_PORT=8780 bash
 Installs fxbot as containers, as root, through whichever of apt, dnf, zypper, or pacman the machine has. It reads the versions the machine has, and sets up what's missing.
 
 **It checks first,** and stops before it changes anything, with what to do, when:
-- the system isn't Linux, such as macOS or Windows
+- the system isn't Linux, such as macOS, where it gives the app's line, or Windows
 - the machine has none of the four package managers, or installs software as a whole image (Fedora Silverblue or CoreOS, openSUSE MicroOS)
 - it runs without systemd
 - its CPU isn't x86_64 or arm64

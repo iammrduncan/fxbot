@@ -136,6 +136,26 @@
         display: block;
     }
 
+    /* The home page's install for a Mac, Linux, or Windows (home.tsx). Its radios show one, without a script too, and
+       client.ts picks the visitor's own. */
+    .os-switch [data-os] {
+        display: none;
+    }
+    .os-switch:has(input[value="mac"]:checked) [data-os="mac"],
+    .os-switch:has(input[value="linux"]:checked) [data-os="linux"],
+    .os-switch:has(input[value="windows"]:checked) [data-os="windows"] {
+        @apply grid min-w-0 gap-2;
+    }
+    .os-tab {
+        @apply cursor-pointer rounded-md px-3 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground;
+    }
+    .os-tab:has(input:checked) {
+        @apply bg-muted text-foreground;
+    }
+    .os-tab:has(input:focus-visible) {
+        @apply outline-2 outline-offset-2 outline-ring;
+    }
+
     .theme-light {
         @variant dark {
             display: none;
