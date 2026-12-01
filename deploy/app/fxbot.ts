@@ -1012,8 +1012,21 @@ function unpath() {
     if (kept !== text) writeFileSync(path, kept);
   }
 }
-// Under WSL: the shortcut in Windows' Startup folder, and fxbot's lines in .wslconfig.
+// Under WSL: remove the shortcut and settings owned by this install's opt-in.
 function unwindows() {
+  const optedIn = at("wsl-autostart");
+  if (!existsSync(optedIn)) return;
+  const marker = readFileSync(optedIn, "utf8").trimEnd();
+  if (!marker) return;
+  const literal = (value: string) => "'" + value.replaceAll("'", "''") + "'";
+  const unlink = [
+    "$path = Join-Path ([Environment]::GetFolderPath('Startup')) " + literal(service + ".lnk"),
+    "if (Test-Path -LiteralPath $path) {",
+    "  $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path)",
+    "  if ($link.Description -ceq " + literal(marker) + ") { [IO.File]::Delete($path) }",
+    "}",
+  ].join("\n");
+  quiet(() => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", unlink]));
   const windows = (variable: string) => {
     try {
       const value = execFileSync("cmd.exe", ["/c", `echo %${variable}%`], { encoding: "utf8", cwd: existsSync("/mnt/c") ? "/mnt/c" : undefined, stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -1022,13 +1035,14 @@ function unwindows() {
       return null;
     }
   };
-  const appdata = windows("APPDATA");
-  if (appdata) rmSync(join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", `${service}.lnk`), { force: true });
   const profile = windows("USERPROFILE");
   const config = profile ? join(profile, ".wslconfig") : null;
   if (config && existsSync(config)) {
     const text = readFileSync(config, "utf8");
-    const kept = text.replace(/^# Added by fxbot's install[^\n]*\r?\n[^\n]*\r?\n/gm, "");
+    const keys = ["instanceIdleTimeout=-1", "vmIdleTimeout=-1"];
+    const kept = text.split(/(?<=\n)/).filter((line, index, lines) =>
+      line.trimEnd() !== marker && !(lines[index - 1]?.trimEnd() === marker && keys.includes(line.trimEnd())),
+    ).join("");
     if (kept !== text) writeFileSync(config, kept);
   }
 }

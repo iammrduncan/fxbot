@@ -169,31 +169,43 @@ fi
 # Under WSL 2, Windows' part: WSL keeps running with no window open, and starts when you sign in to Windows.
 # From C:, where cmd.exe runs without a word about the folder, when WSL mounts it there.
 win() { (cd /mnt/c 2>/dev/null || :; cmd.exe /c "echo %$1%" 2>/dev/null </dev/null | tr -d '\r'); }
-key() { # .wslconfig, section, key: the key under the section, after a line that marks it as fxbot's
+psquote() { printf '%s' "$1" | sed "s/'/''/g"; }
+key() { # .wslconfig, section, key, marker
   if grep -qi "^[[:space:]]*$3[[:space:]]*=" "$1" 2>/dev/null; then
     grep -qi "^[[:space:]]*$3[[:space:]]*=[[:space:]]*-1" "$1" || say "Your .wslconfig sets $3 already, so it stays as it is."
     return
   fi
-  mark="# Added by fxbot's install: WSL keeps running with no window open."
   if grep -qi "^\[$2\]" "$1" 2>/dev/null; then
-    awk -v section="[$2]" -v mark="$mark" -v line="$3=-1" '
-      { print; l = $0; sub(/\r$/, "", l) }
-      tolower(l) == section && !done { print mark; print line; done = 1 }' "$1" >"$1.fxbot"
+    awk -v section="[$2]" -v mark="$4" -v line="$3=-1" '
+      { print; l = $0; cr = sub(/\r$/, "", l) ? "\r" : "" }
+      tolower(l) == section && !done { print mark cr; print line cr; done = 1 }' "$1" >"$1.fxbot"
     cat "$1.fxbot" >"$1" && rm -f "$1.fxbot"
   else
-    printf '\n[%s]\n%s\n%s=-1\n' "$2" "$mark" "$3" >>"$1"
+    printf '\n[%s]\n%s\n%s=-1\n' "$2" "$4" "$3" >>"$1"
   fi
 }
-if [ -n "$wsl" ] && command -v cmd.exe >/dev/null && command -v wslpath >/dev/null; then
+if [ -n "$wsl" ] && [ -n "${WSL_DISTRO_NAME:-}" ] && command -v cmd.exe >/dev/null && command -v wslpath >/dev/null && command -v powershell.exe >/dev/null; then
   profile=$(wslpath -u "$(win USERPROFILE)" 2>/dev/null) || profile=""
-  shortcut="$(win APPDATA)\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\${FXBOT_SERVICE:-fxbot}.lnk"
+  service=$(sed -n 's/^FXBOT_SERVICE=//p' "$home/fxbot.env" | head -n 1)
+  service=${FXBOT_SERVICE:-${service:-fxbot}}
   say ""
   say "Windows stops WSL soon after its last window closes, and fxbot with it. Keep WSL running,"
   say "and start it when you sign in to Windows? It adds two lines to your .wslconfig, which hold"
-  if [ -n "$profile" ] && yes "for every WSL distro."; then
-    key "$profile/.wslconfig" general instanceIdleTimeout
-    key "$profile/.wslconfig" wsl2 vmIdleTimeout
-    powershell.exe -NoProfile -NonInteractive -Command "\$s = (New-Object -ComObject WScript.Shell).CreateShortcut('$shortcut'); \$s.TargetPath = 'wsl.exe'; \$s.Arguments = '-d $WSL_DISTRO_NAME --exec true'; \$s.WindowStyle = 7; \$s.Description = 'Starts WSL, and fxbot in it'; \$s.Save()" </dev/null >/dev/null 2>&1 ||
+  if [ -d "$profile" ] && yes "for every WSL distro."; then
+    mark="# Added by fxbot's install ($WSL_DISTRO_NAME/$service): WSL keeps running with no window open."
+    printf '%s\n' "$mark" >"$home/wsl-autostart"
+    key "$profile/.wslconfig" general instanceIdleTimeout "$mark"
+    key "$profile/.wslconfig" wsl2 vmIdleTimeout "$mark"
+    powershell.exe -NoProfile -NonInteractive -Command "
+      \$ErrorActionPreference = 'Stop'
+      \$path = Join-Path ([Environment]::GetFolderPath('Startup')) '$(psquote "$service.lnk")'
+      \$link = (New-Object -ComObject WScript.Shell).CreateShortcut(\$path)
+      if ((Test-Path -LiteralPath \$path) -and \$link.Description -cne '$(psquote "$mark")') { exit 1 }
+      \$link.TargetPath = Join-Path \$env:SystemRoot 'System32\wsl.exe'
+      \$link.Arguments = '-d \"$(psquote "$WSL_DISTRO_NAME")\" --exec true'
+      \$link.WindowStyle = 7
+      \$link.Description = '$(psquote "$mark")'
+      \$link.Save()" </dev/null >/dev/null 2>&1 ||
       say "Couldn't add the shortcut that starts WSL when you sign in."
     say "WSL reads the new settings at its next start: after a restart, or 'wsl --shutdown' in PowerShell."
   else
