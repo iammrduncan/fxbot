@@ -75,9 +75,9 @@ You need Windows 10 version 2004 or newer, or Windows 11. fxbot runs in WSL 2, W
 3. **Keep WSL running.** Windows stops WSL soon after its last window closes, and fxbot with it, so it asks:
 
    ```
-   Windows stops WSL soon after its last window closes, and fxbot with it. Keep WSL running,
-   and start it when you sign in to Windows? It adds two lines to your .wslconfig, which hold
-   for every WSL distro. [Y/n]
+   Windows stops WSL soon after its last window closes, and fxbot with it.
+   Keeping it running adds two settings to .wslconfig that apply to every WSL distro.
+   Keep WSL running and start it when you sign in to Windows? [Y/n]
    ```
 
    Press Enter. It adds `instanceIdleTimeout=-1` and `vmIdleTimeout=-1` to `.wslconfig` in your Windows user folder, each after a line that marks it as fxbot's, and a shortcut to your Startup folder that starts Ubuntu when you sign in. A setting your `.wslconfig` has already stays as it is. WSL reads them at its next start: restart Windows, or run `wsl --shutdown` in PowerShell, then open Ubuntu again. Answer **n**, and fxbot runs while an Ubuntu window is open.

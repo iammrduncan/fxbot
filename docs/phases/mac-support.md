@@ -10,12 +10,12 @@ fxbot as an app on a Mac, and on Linux and Windows the same way, with nothing to
   - On Linux, today's setup, with the owner's password once, which the one line asks for.
   - On Windows, the Linux way inside WSL 2, with the password of WSL's Ubuntu.
   - Lima only on a Mac: Linux and WSL 2 have a Linux kernel already.
-- **It knows where it's installed.** In a container, on WSL 1, or on a Mac that can't run a VM, fxbot still installs and runs, and says why the computer can't, instead of failing partway.
+- **It knows where it's installed.** In a Linux container or on a Mac that can't run a VM, fxbot installs and explains why the computer may be unavailable. On WSL 1, it asks you to switch the distro to WSL 2.
 - **The browser is the app.** There's no desktop app. fxbot installs as an app from Chrome or Edge, or with Safari's **Add to Dock**, and on a phone through web pairing.
 - **The site shows the install for each OS:** a switch for a Mac, Linux, and Windows on the home page, and a how-to with a section for each.
 - **Checked on a real Mac and on Windows,** by a Claude Code session on each, from handoffs ([the Mac's](#the-mac-handoff), [Windows'](#the-windows-handoff)).
 
-Status: planned on 2026-11-09 as [Distribution](distribution.md)'s Mac part, with fxbot on the Mac itself and only the computer in a Lima VM. Replanned on 2026-11-30 at the owner's word: Linux too, from the same kind of archive; one line and one command; and no desktop app. Set on 2026-12-01, at the owner's word: Lima stays the Mac's, the install detects where it is, Windows runs the Linux line in WSL 2, and the site shows the install for a Mac, Linux, and Windows. So this phase takes all of Distribution's install, which it replaces. Built through M4 on 2026-12-01, and checked here ([What the build changed](#what-the-build-changed)). The Mac's handoff (M5) ran on the owner's Mac the same day, with four fixes and the owner's own checks left; Windows' handoff comes next.
+Status: planned on 2026-11-09 as [Distribution](distribution.md)'s Mac part, with fxbot on the Mac itself and only the computer in a Lima VM. Replanned on 2026-11-30 at the owner's word: Linux too, from the same kind of archive; one line and one command; and no desktop app. Set on 2026-12-01, at the owner's word: Lima stays the Mac's, the install detects where it is, Windows runs the Linux line in WSL 2, and the site shows the install for a Mac, Linux, and Windows. So this phase takes all of Distribution's install, which it replaces. Built through M4 on 2026-12-01. The Mac's handoff (M5) ran the same day. The Windows handoff (M6) ran in a disposable WSL 2 distro, with the results and remaining checks under [What Windows taught](#what-windows-taught).
 
 Researched on 2026-11-30 against:
 - the research directive's references
@@ -288,7 +288,7 @@ The owner asked for a check at install "so we don't run into hypervisor weirdnes
 4. **On Linux, root once stays.** Nothing rootless keeps a container off the LAN, a bundled podman can't run on Ubuntu, and a VM as the user needs root or KVM that many hosts lack. The one line asks for the password once, and the owner never sees podman.
    - **Lima stays the Mac's.** On Linux it would add root, KVM, and a second kernel for nothing, and the code that matters is shared already.
    - **On Windows, WSL 2 is the Linux.** The Linux archive and the Linux computer run inside it. The one line also does Windows' part through interop: it keeps WSL running, and starts it at sign-in. Lima's WSL driver is experimental, and would only wrap it.
-   - **The install knows where it is.** A container on Linux, WSL 1, or a Mac that can't run VMs installs fxbot and says why the computer can't run, instead of failing partway.
+   - **The install knows where it is.** A container on Linux or a Mac that can't run VMs can install fxbot and get an explanation about the computer. WSL 1 stops with the command to switch the distro to WSL 2.
 5. **The floors are macOS 15 and glibc 2.36.** Older Linux keeps the container release, which stays for hosting anyway.
 6. **fxbot builds what doesn't fit:**
    - `limactl` for macOS 15, since Lima's own build says 26
@@ -388,13 +388,13 @@ The same on both OSes:
 6. **On WSL 2, Windows' part,** through interop:
 
    ```
-   Windows stops WSL soon after its last window closes, and fxbot with it. Keep WSL running,
-   and start it when you sign in to Windows? It adds two lines to your .wslconfig, which hold
-   for every WSL distro. [Y/n]
+   Windows stops WSL soon after its last window closes, and fxbot with it.
+   Keeping it running adds two settings to .wslconfig that apply to every WSL distro.
+   Keep WSL running and start it when you sign in to Windows? [Y/n]
    ```
 
-   - Yes adds `instanceIdleTimeout=-1` under `[general]` and `vmIdleTimeout=-1` under `[wsl2]` to `%USERPROFILE%\.wslconfig`, each marked as fxbot's, and keeps the file's own lines. A key the file already sets is left as it is, and named.
-   - It adds `fxbot.lnk` to the Startup folder, made with PowerShell, minimized, running `wsl.exe -d <this distro> --exec true`.
+   - Yes adds `instanceIdleTimeout=-1` under `[general]` and `vmIdleTimeout=-1` under `[wsl2]` to `%USERPROFILE%\.wslconfig` and marks each with the distro and service that added it. Settings already in the file keep their values.
+   - It adds `fxbot.lnk` to the Windows Startup folder, made with PowerShell, minimized, running `wsl.exe -d <this distro> --exec true`. The shortcut carries the same marker for uninstall.
    - It says that WSL reads the settings at its next start: after a restart, or `wsl --shutdown` in PowerShell.
    - No, or no terminal, leaves both, and says fxbot runs while a WSL window is open.
 7. **`fxbot`,** which starts it and opens the browser.
@@ -767,7 +767,10 @@ Each milestone ships on its own. Check on this machine where it can be, in throw
   15. **Intel:** the owner has no Intel Mac here, so it stays a human check.
 
 **M6. On Windows**
-- [ ] [The Windows handoff](#the-windows-handoff)'s checks, run by Claude Code on the owner's Windows PC, with what it found and fixed committed on the release branch.
+- [x] Built and installed the Linux archive on Windows with WSL 2. Checked the browser, the computer, update, backup, restore, and a redirected install. See [What Windows taught](#what-windows-taught).
+- [x] Started the stopped distro from a workspace shortcut and verified scoped uninstall and cleanup.
+- [ ] Run the idle test with the Windows account's `.wslconfig` and the shortcut in its Startup folder.
+- [ ] Run the instructions in a fresh Claude Code session.
 
 **The human runs these:**
 - The first minute as a newcomer sees it, on a Mac and on Windows: the line (and `wsl --install` on Windows), the waits, and the app in the browser.
@@ -901,7 +904,7 @@ Each has a default the build follows unless the owner changes it.
 
 ## What the build changed
 
-M1 to M4, built and checked here on 2026-12-01, and M5 on the owner's Mac the same day; Windows' handoff is next.
+M1 to M4 were built and checked on 2026-12-01. M5 ran on the owner's Mac and M6 ran on Windows the same day.
 
 **What's there:**
 - `deploy/app/install.sh`, the one line (205 lines), served at fxbot.sh/install.sh beside `setup.sh`.
@@ -945,3 +948,23 @@ M1 to M4, built and checked here on 2026-12-01, and M5 on the owner's Mac the sa
 - **Memory search with no embedder yet,** as on a fresh install while its model downloads, answers without meaning, and nothing says so.
 - **`launchctl bootout` returns before the service has stopped,** and a `bootstrap` then fails with error 5. `fxbot stop` waits for it, so only a hand-run sequence meets it.
 - **Left to the owner:** the notice's look at install, a window of its own from Chrome and Safari's **Add to Dock**, the Mac asleep for 10 minutes, a phone paired, and an Intel Mac. After an uninstall, the background item's entry in **Login Items**, which `sfltool dumpbtm` still listed.
+
+### What Windows taught
+
+The handoff ran on Windows 11 build 26200.9974 with WSL 2.7.10.0. The disposable distro used Ubuntu 24.04.3, kernel `6.18.33.2-microsoft-standard-WSL2`, NAT networking, and Podman 4.9.3.
+
+- **Windows checkouts need LF for the Linux scripts.** A Git archive made with `core.autocrlf=true` put CRLF into `install.sh` and the computer's entrypoints. The installer stopped at `set -eu`, and Podman started a computer whose desktop process exited immediately. Git now keeps LF in the shell scripts and the computer's extensionless entrypoints.
+- **A redirected WSL command can still have `/dev/tty`.** A rerun through PowerShell hung at the keep-running question even with stdout and stderr redirected. The installer checks that stdout is a terminal before asking. An interactive run still asks both questions.
+- **Uninstall needs to know which install opted in.** Previously, uninstall could remove another install's marked `.wslconfig` entries, even after the current install declined. The installer records its own opt-in, marks the settings and shortcut with its distro and service, and uses the Windows Startup known folder. Uninstall removes that install's entries and preserves values the owner has edited.
+- **WSL's distro argument in a shortcut needs no quotes.** The first trial shortcut used a quoted name and failed with `WSL_E_DISTRO_NOT_FOUND`. The same launcher succeeded with the unquoted name. [Microsoft WSL issue #9792](https://github.com/microsoft/WSL/issues/9792)
+
+**Checks on Windows**
+
+1. **Archive and systemd.** The release build produced a 119 MiB Linux x64 archive. Its health check and pgvector 0.8.7 passed. A mismatched SHA-256 stopped before unpacking. Ubuntu booted with systemd by default, and the installer printed its recovery steps with systemd off.
+2. **The install.** The disposable user found `fxbot` on PATH in a new shell. The user service was active and enabled with `Linger=yes`. Windows got HTTP 200 from `/api/health`, Edge opened to **Essentials**, and a chat got a reply from the loopback mock provider.
+3. **Keep running.** Declining worked on the real install. Accepting in an isolated profile added both settings in their sections and preserved CRLF and pre-existing settings, including another install's marker. A rerun kept the file byte for byte. The two-minute check with Windows reading the settings from the real profile is pending approval to change the shared configuration and restart WSL.
+4. **At sign-in.** Windows read the trial shortcut's absolute `wsl.exe` target, named distro, and minimized window style. Running that shortcut from the workspace started the stopped distro, and fxbot answered Windows with no other launcher. The actual Startup folder check is pending.
+5. **The computer.** The installer's sudo path set up rootless Podman and the firewall. The bot's computer ran a shell command, opened Example Domain in Chromium, and reached it over HTTPS. TCP connections to Windows through the WSL gateway, the PC's LAN address, and the LAN gateway were refused. An Ubuntu process outside the computer reached both Windows addresses through the same Windows listener. The host used NAT, so the mirrored-only check did not apply.
+6. **Update and backup.** The Settings API updated 0.90.1 to 0.90.2 and retained the mock bot. A redirected installer rerun kept the service's PID and the bot. A backup and restore recovered the disposable bot after it was removed.
+7. **Uninstall.** Two isolated profile cases confirmed that uninstall removed its own shortcut and settings, returned the simulated `.wslconfig` to its starting bytes, and preserved entries another install owned. Both disposable fxbot installs were purged and the distro was unregistered. The Windows account still had no `.wslconfig` or test shortcut in its Startup folder.
+8. **Agent install.** The branch's `agent-setup.txt` install and health-check commands worked with redirected streams as a fresh Ubuntu user without sudo access. The test used the local release mirror and its own port. A separate Claude Code run is pending because the CLI was unavailable.
