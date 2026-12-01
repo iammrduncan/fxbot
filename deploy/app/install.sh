@@ -193,7 +193,10 @@ if [ -n "$wsl" ] && [ -n "${WSL_DISTRO_NAME:-}" ] && command -v cmd.exe >/dev/nu
   say "Keeping it running adds two settings to .wslconfig that apply to every WSL distro."
   if [ -d "$profile" ] && yes "Keep WSL running and start it when you sign in to Windows?"; then
     mark="# Added by fxbot's install ($WSL_DISTRO_NAME/$service): WSL keeps running with no window open."
-    printf '%s\n' "$mark" >"$home/wsl-autostart"
+    if [ ! -f "$home/wsl-autostart" ]; then
+      printf '%s\n' "$mark" >"$home/wsl-autostart"
+      [ -e "$profile/.wslconfig" ] || printf '%s\n' created-config >>"$home/wsl-autostart"
+    fi
     key "$profile/.wslconfig" general instanceIdleTimeout "$mark"
     key "$profile/.wslconfig" wsl2 vmIdleTimeout "$mark"
     powershell.exe -NoProfile -NonInteractive -Command "

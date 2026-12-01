@@ -1016,7 +1016,7 @@ function unpath() {
 function unwindows() {
   const optedIn = at("wsl-autostart");
   if (!existsSync(optedIn)) return;
-  const marker = readFileSync(optedIn, "utf8").trimEnd();
+  const [marker, ownership] = readFileSync(optedIn, "utf8").split(/\r?\n/, 2);
   if (!marker) return;
   const literal = (value: string) => "'" + value.replaceAll("'", "''") + "'";
   const unlink = [
@@ -1039,6 +1039,14 @@ function unwindows() {
   const config = profile ? join(profile, ".wslconfig") : null;
   if (config && existsSync(config)) {
     const text = readFileSync(config, "utf8");
+    if (ownership === "created-config") {
+      const general = "\n[general]\n" + marker + "\ninstanceIdleTimeout=-1\n";
+      const complete = general + "\n[wsl2]\n" + marker + "\nvmIdleTimeout=-1\n";
+      if (text === general || text === complete) {
+        rmSync(config);
+        return;
+      }
+    }
     const keys = ["instanceIdleTimeout=-1", "vmIdleTimeout=-1"];
     const kept = text.split(/(?<=\n)/).filter((line, index, lines) =>
       line.trimEnd() !== marker && !(lines[index - 1]?.trimEnd() === marker && keys.includes(line.trimEnd())),
