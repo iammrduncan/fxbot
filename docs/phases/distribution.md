@@ -13,7 +13,7 @@ fxbot as one download per OS that brings everything it needs. The owner doesn't 
   - **The app is the install the site offers first,** for fxbot on the owner's own computer. The desktop app takes its place once it's built.
   - **The container release is for hosting:** an fxbot that's always on, reached from the owner's other devices, and not tied to a laptop or a desktop.
 
-Status: replaced by [Mac support](mac-support.md). On 2026-11-30, at the owner's word, its Mac and Linux parts moved there, replanned with one line, one command, and no desktop app, so the Electron shell (M5) and signing are dropped. On 2026-12-01, Windows moved there too, as the Linux line inside WSL 2, in place of a Windows download of its own. Nothing here is planned anymore. The rest of this plan is as it was, kept for its research. Planned on 2026-11-08, for a release after 0.8.0, not built. It builds on 0.8.0's [operations](../_completed/phases/operations.md): the computer on every engine, `fxbot backup`, and `fxbot uninstall`. The owner's decisions on the plan are under **What the owner asked**. Its Mac part comes first, as [Mac support](mac-support.md) (2026-11-09), which pins Lima 2.2.1 and finds the Intel Mac's floor, below. Researched the same day:
+Status: replaced by [Mac support](../_completed/phases/mac-support.md). On 2026-11-30, at the owner's word, its Mac and Linux parts moved there, replanned with one line, one command, and no desktop app, so the Electron shell (M5) and signing are dropped. On 2026-12-01, Windows moved there too, as the Linux line inside WSL 2, in place of a Windows download of its own. Nothing here is planned anymore. The rest of this plan is as it was, kept for its research. Planned on 2026-11-08, for a release after 0.8.0, not built. It builds on 0.8.0's [operations](../_completed/phases/operations.md): the computer on every engine, `fxbot backup`, and `fxbot uninstall`. The owner's decisions on the plan are under **What the owner asked**. Its Mac part comes first, as [Mac support](../_completed/phases/mac-support.md) (2026-11-09), which pins Lima 2.2.1 and finds the Intel Mac's floor, below. Researched the same day:
 - against the research directive's references
 - against desktop apps that bring their own database, embedder, or VM: OpenBot's desktop app, Jan, Open WebUI Desktop, Docker Desktop, Podman Desktop, Rancher Desktop, and Claude Desktop
 - against the docs, releases, and source of PGlite, embedded-postgres, the theseus-rs Postgres builds, Node's single executables, Bun, Electron, Lima, vfkit, libkrun, WSL, and llama.cpp
@@ -468,7 +468,7 @@ The launcher answers `computer.json` by OS. Each way ends with the same three th
 It downloads the computer's script from the release, as `deploy/fxbot:302` does now.
 
 **A Mac: a Lima VM.**
-1. **Download `limactl`,** for the Mac's CPU (Lima 2.2.1's release, pinned to a checksum, 38–50 MB), into `computer/lima/`. Its main archive carries the guest agent for a VM of the Mac's own CPU, so the separate guest agents aren't needed ([Mac support](mac-support.md)). `LIMA_HOME` keeps Lima's state there too.
+1. **Download `limactl`,** for the Mac's CPU (Lima 2.2.1's release, pinned to a checksum, 38–50 MB), into `computer/lima/`. Its main archive carries the guest agent for a VM of the Mac's own CPU, so the separate guest agents aren't needed ([Mac support](../_completed/phases/mac-support.md)). `LIMA_HOME` keeps Lima's state there too.
 2. **Start a VM named `fxbot`:**
    ```yaml
    vmType: vz

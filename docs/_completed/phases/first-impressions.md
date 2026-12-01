@@ -274,7 +274,7 @@ In this order:
 ### Not in this phase
 
 - **Telegram, Discord, and other chat apps.** Every consumer product people compare fxbot with leads with chat apps. They're stubs of their own, [Gateways](../../phases/gateways.md) and [Telegram and Discord](../../phases/telegram-and-discord.md). Until one's built, the FAQ answers "Not yet."
-- **Native installs on Windows, Linux, and Mac.** They're planned for 0.10.0 ([Distribution](../../phases/distribution.md), [Mac support](../../phases/mac-support.md)). This phase names no platform on a first impression, so nothing in it changes when they land.
+- **Native installs on Windows, Linux, and Mac.** They're planned for 0.10.0 ([Distribution](../../phases/distribution.md), [Mac support](mac-support.md)). This phase names no platform on a first impression, so nothing in it changes when they land.
 - **Web pairing in Essentials.** The owner took it out in 0.9.0. The phone step names it instead.
 - **Renaming plugins,** which the panel kept, or any change in the app.
 

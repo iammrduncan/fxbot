@@ -61,6 +61,8 @@ The page's address is the caller's to give, and the computer reaches the interne
 ## Set up the engine
 
 Computers run in a container engine started rootless for a user of its own: podman, where the distribution has 4.9 or newer, beside whichever engine fxbot itself runs on, or else the machine's own Docker, where its packages run it rootless (Docker's `docker-ce`, Debian's `docker.io`, Fedora's `moby-engine`, or openSUSE's `docker`). A user already on rootless Docker keeps it. When the plugin finds no engine, the machine sets it up by itself, with `host/setup.sh`:
+- in the app on Linux or in WSL 2, `fxbot computer on` runs it, with `--user` for the login fxbot runs as. The one line asks to, once.
+- in the app on a Mac, the `fxbot` command makes a Linux VM with Lima and runs it there, and gives fxbot the engine's socket in `FXBOT_COMPUTER_SOCKET`. The VM stops after 30 minutes with no computer running, and the plugin asks the machine to start it again for the next one.
 - in a release install, the machine's `fxbot` command runs it, as `fxbot computer on`, from the release's own files, then starts fxbot again
 - in a checkout run as root, the plugin runs it
 - in a checkout run as another user, the plugin's section in **Settings** shows the command to run as root
@@ -69,7 +71,9 @@ Computers run in a container engine started rootless for a user of its own: podm
 - checks first that the machine runs cgroups v2 and lets its users make user namespaces, and stops, changing nothing, when it doesn't
 - installs what the engine needs to run rootless, through apt, dnf, zypper, or pacman, each listed in `/etc/fxbot/packages`: `nftables`, with `podman` and `passt` (and `slirp4netns` for podman 4), or the Docker's rootless package (`docker-ce-rootless-extras`, `rootlesskit`, `moby-engine-rootless-extras`, or `docker-rootless-extras`) and `slirp4netns`; on apt, `uidmap` and `dbus-user-session` too; where SELinux runs, `policycoreutils-python-utils`
 - makes the user `fxbot-computer`, with lingering, and delegates cpu, memory, and pids to it, so limits hold
+- installs podman's init, `catatonit`, when the package manager left it out
 - puts the engine's socket in `/var/lib/fxbot-computer/run/`
+- with `--user`, also gives that login the socket's folder by an ACL, which holds at once, before its services see the new group
 - loads a firewall, `/etc/fxbot/fxbot-computer.nft`, that lets the user's connections reach the internet and DNS, and not this machine, its tailnet, or its networks, and reloads it as the machine's networks change
 - where SELinux runs, labels podman's storage in the user's home as `/var/lib/containers` is labelled
 - in a release install, writes `/opt/fxbot/compose.computer.yaml`, which gives fxbot's container the socket's folder and the user's group, and, where SELinux runs, turns the container's labels off, so it can reach the socket. Before 0.3.2 it wrote `compose.override.yaml`: it takes its own lines out of that, and leaves yours.

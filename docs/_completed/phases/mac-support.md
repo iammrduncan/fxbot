@@ -15,7 +15,7 @@ fxbot as an app on a Mac, and on Linux and Windows the same way, with nothing to
 - **The site shows the install for each OS:** a switch for a Mac, Linux, and Windows on the home page, and a how-to with a section for each.
 - **Checked on a real Mac and on Windows,** by a Claude Code session on each, from handoffs ([the Mac's](#the-mac-handoff), [Windows'](#the-windows-handoff)).
 
-Status: planned on 2026-11-09 as [Distribution](distribution.md)'s Mac part, with fxbot on the Mac itself and only the computer in a Lima VM. Replanned on 2026-11-30 at the owner's word: Linux too, from the same kind of archive; one line and one command; and no desktop app. Set on 2026-12-01, at the owner's word: Lima stays the Mac's, the install detects where it is, Windows runs the Linux line in WSL 2, and the site shows the install for a Mac, Linux, and Windows. So this phase takes all of Distribution's install, which it replaces. Built through M4 on 2026-12-01. The Mac's handoff (M5) ran the same day. The Windows handoff (M6) ran in a disposable WSL 2 distro, with the results and remaining checks under [What Windows taught](#what-windows-taught).
+Status: planned on 2026-11-09 as [Distribution](../../phases/distribution.md)'s Mac part, with fxbot on the Mac itself and only the computer in a Lima VM. Replanned on 2026-11-30 at the owner's word: Linux too, from the same kind of archive; one line and one command; and no desktop app. Set on 2026-12-01, at the owner's word: Lima stays the Mac's, the install detects where it is, Windows runs the Linux line in WSL 2, and the site shows the install for a Mac, Linux, and Windows. So this phase takes all of Distribution's install, which it replaces. Built for 0.14.0: M1 to M4 on 2026-12-01, then the Mac's handoff (M5) and Windows' (M6) the same day, with what they found under [What the build changed](#what-the-build-changed). The owner called it done with two of M6's checks left: WSL's idle test with the Windows account's own `.wslconfig` and Startup folder, and a fresh Claude Code session running the agent install.
 
 Researched on 2026-11-30 against:
 - the research directive's references
@@ -53,11 +53,11 @@ So, too:
 - **Lima is the Mac's only.**
 - **The install checks where it runs,** and leaves the computer out, with why, where it can't run.
 - **Windows is in this phase,** as the Linux line in WSL 2. That takes Distribution's last part, a Windows install of its own.
-- **The docs give each OS its steps, and the home page has an install for a Mac, Linux, and Windows.** That's where [first impressions](../_completed/phases/first-impressions.md) held platform names back until native installs land.
+- **The docs give each OS its steps, and the home page has an install for a Mac, Linux, and Windows.** That's where [first impressions](first-impressions.md) held platform names back until native installs land.
 
 ## 0. Core or plugin
 
-**Core: what fxbot needs to run** ([Core or plugin](../../CONVENTIONS.md#core-or-plugin)): install, updates, and starting. Almost all of it is packaging:
+**Core: what fxbot needs to run** ([Core or plugin](../../../CONVENTIONS.md#core-or-plugin)): install, updates, and starting. Almost all of it is packaging:
 - `deploy/app/`: the one-line install, `install.sh`, and the `fxbot` command, `fxbot.ts`
 - the release workflow's archives
 - a few words in the server and the page, which say "an install made by setup.sh" where any install that updates is meant
@@ -94,7 +94,7 @@ So, too:
 
 ### fxbot without containers
 
-[Distribution](distribution.md#1-research) researched this on 2026-11-08 and checked it here. It still holds:
+[Distribution](../../phases/distribution.md#1-research) researched this on 2026-11-08 and checked it here. It still holds:
 - **What ties the release to containers is its packaging,** not fxbot: an image, compose, systemd's units, and a system user. fxbot is a Node server. Plugins are files that Node imports into fxbot's own process, and MCP servers are remote.
 - **Real Postgres, carried in a folder,** ran fxbot's migrations, world-postgres, `pg_dump`, and pgvector. It used 38 MB idle and started in 110 ms.
   - PGlite, Postgres in fxbot's own process, broke plugin schemas, live chats, graphile-worker, and overlapping transactions.
@@ -169,7 +169,7 @@ There's a Linux kernel already, so the question is whether anything avoids root:
   - libkrun publishes no binaries (Gondolin bundles one). Its network connects as the owner, so the refuse list would be a network stack of fxbot's own.
   - `/dev/kvm` is open to everyone on Fedora and Arch. On Debian and Ubuntu, only the user at the desk can open it (`uaccess`), so a server or an SSH session needs the `kvm` group, which root grants.
   - Many hosts have no KVM at all. Hetzner Cloud offers none, and Proxmox's default CPU type has no `vmx`. A rough guess is 30–50% of the machines fxbot is installed on (unchecked).
-- **So on Linux, root once stays:** today's setup, which installs the distro's podman, makes the user, and writes the firewall, as it does for a release install now ([operations](../_completed/phases/operations.md)). The one line asks for the password, and the owner never touches podman.
+- **So on Linux, root once stays:** today's setup, which installs the distro's podman, makes the user, and writes the firewall, as it does for a release install now ([operations](operations.md)). The one line asks for the password, and the owner never touches podman.
 
 #### Lima on Linux and Windows too?
 
@@ -261,7 +261,7 @@ The owner asked for a check at install "so we don't run into hypervisor weirdnes
 
 ### The browser as the app
 
-- **Chrome and Edge** treat `localhost`, `*.localhost`, `127.0.0.0/8`, and `::1` as secure, so a page from `http://127.0.0.1:8787` installs as an app (Chromium's `InstallableEvaluator`). The manifest needs a name, 192 and 512 px icons, `start_url`, and `display`, which fxbot's page has since the [PWA phase](../_completed/phases/pwa.md).
+- **Chrome and Edge** treat `localhost`, `*.localhost`, `127.0.0.0/8`, and `::1` as secure, so a page from `http://127.0.0.1:8787` installs as an app (Chromium's `InstallableEvaluator`). The manifest needs a name, 192 and 512 px icons, `start_url`, and `display`, which fxbot's page has since the [PWA phase](pwa.md).
 - **Safari 17 and newer:** **File › Add to Dock** works for any page. It reads the manifest, and WebKit trusts `127.0.0.1` for service workers. A service worker inside the Dock app wasn't checked.
 - **Firefox** installs web apps only on Windows, and behind a setting on Linux. The page works there as a page.
 - **`localhost` and `127.0.0.1` are different origins,** with their own installs and storage. fxbot uses `127.0.0.1` everywhere, as now.
@@ -598,7 +598,7 @@ As Distribution decided:
   - Mac and Linux show the one line.
   - Windows shows two steps. First, when WSL is off: `wsl --install` in PowerShell as administrator, then a restart. Then the one line, in Ubuntu.
   - Under them: "On a server? Host it with containers", to the container release's how-to, beside "Or ask your AI agent".
-  - The step's words, the computer's FAQ answer ("in a container on your machine"), and the facts name a Mac, Linux, and Windows, at the owner's word on 2026-12-01. [First impressions](../_completed/phases/first-impressions.md) held platform names back until native installs land, which is this phase.
+  - The step's words, the computer's FAQ answer ("in a container on your machine"), and the facts name a Mac, Linux, and Windows, at the owner's word on 2026-12-01. [First impressions](first-impressions.md) held platform names back until native installs land, which is this phase.
   - `site.ts`'s `installCommand` becomes the app's line, and the container release's line becomes `hostCommand`.
 - **New how-to:** **Install fxbot on your computer**, with a section for each OS:
   - **On a Mac:** what it needs (macOS 15, and 15.5 for the computer on Intel), the line, the computer's VM and its download, **Add to Dock** and Chrome's install, and what happens while the Mac sleeps.

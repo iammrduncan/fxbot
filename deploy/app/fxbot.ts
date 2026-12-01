@@ -2,7 +2,7 @@
 // ~/.fxbot/bin/fxbot runs this file on that archive's own Node. It runs fxbot as the owner's own service: Postgres,
 // llama.cpp's embedder, and the server, from the archive, and it does what the app asks of the machine through the
 // control folder, as deploy/fxbot does for the container release. On a Mac, the computer's engine is a Linux VM that
-// it makes with Lima (docs/phases/mac-support.md).
+// it makes with Lima (docs/_completed/phases/mac-support.md).
 //
 //   fxbot                      start it in the background, and open it in the browser
 //   fxbot stop | status | logs | open

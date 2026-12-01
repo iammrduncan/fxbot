@@ -6,10 +6,10 @@ Getting fxbot onto a machine, keeping it running, and taking it off again, with 
 - **`setup.sh` checks before it changes anything,** and stops with what to do: a port in use, a Docker from snap, a CPU with no image, too little disk. It picks the engine that's already running, takes the engine and the port from the owner when asked, and shows its downloads as they go.
 - **One command takes fxbot off the machine:** `sudo fxbot uninstall`, which keeps a backup and the key unless told `--purge`, and says what's left and how to remove it.
 - **One command backs it up:** `sudo fxbot backup`, for moving to a new machine, and before an uninstall.
-- **A Mac or Windows gets a clear stop,** before anything changes: fxbot runs on Linux. A Mac's own install is a phase of its own, [Mac support](../../phases/mac-support.md).
+- **A Mac or Windows gets a clear stop,** before anything changes: fxbot runs on Linux. A Mac's own install is a phase of its own, [Mac support](mac-support.md).
 - **The docs say how:** a page to uninstall, and a page with the fix for each way an install stops.
 
-Status: built on 2026-11-09, for 0.8.0, and checked on eleven distros in throwaway machines; where the build differs from the plan, [What the build changed](#what-the-build-changed) says so, and the checklist says what ran. Planned on 2026-11-07. Researched the same day against the research directive's references, nine other installers' scripts, Debian's and Ubuntu's package indexes, and the docs and source of Lima, OrbStack, and Multipass for a Mac. Widened on 2026-11-09 to Arch, after reviewing [PR #11](#arch-and-pr-11), and to the other popular distros: each put to its own package manager in a throwaway container, with how the directive's references and other installers handle distros and a Mac read from their code, and the Mac's tools read again. Re-reviewed later on 2026-11-09 against `release/0.8.0`, with web pairing built: web pairing from the release's containers, the images an update leaves, SELinux's two other mounts, uninstall's order and its offline computer script, a move to a new machine with paired devices, and the computer's override shared with the owner's ports were added, and the line numbers read again. Then the Mac's install, widened at the owner's word to the whole install, moved to a phase of its own, [Mac support](../../phases/mac-support.md), with its research and a handoff for a session on the owner's Mac, once the owner asked whether fxbot needs the VM at all, or only its computer does. Where this plan says *likely*, the checklist checks it before the build relies on it. The owner's questions are answered in [fxbot today](#fxbot-today-the-owners-questions).
+Status: built on 2026-11-09, for 0.8.0, and checked on eleven distros in throwaway machines; where the build differs from the plan, [What the build changed](#what-the-build-changed) says so, and the checklist says what ran. Planned on 2026-11-07. Researched the same day against the research directive's references, nine other installers' scripts, Debian's and Ubuntu's package indexes, and the docs and source of Lima, OrbStack, and Multipass for a Mac. Widened on 2026-11-09 to Arch, after reviewing [PR #11](#arch-and-pr-11), and to the other popular distros: each put to its own package manager in a throwaway container, with how the directive's references and other installers handle distros and a Mac read from their code, and the Mac's tools read again. Re-reviewed later on 2026-11-09 against `release/0.8.0`, with web pairing built: web pairing from the release's containers, the images an update leaves, SELinux's two other mounts, uninstall's order and its offline computer script, a move to a new machine with paired devices, and the computer's override shared with the owner's ports were added, and the line numbers read again. Then the Mac's install, widened at the owner's word to the whole install, moved to a phase of its own, [Mac support](mac-support.md), with its research and a handoff for a session on the owner's Mac, once the owner asked whether fxbot needs the VM at all, or only its computer does. Where this plan says *likely*, the checklist checks it before the build relies on it. The owner's questions are answered in [fxbot today](#fxbot-today-the-owners-questions).
 
 ## What the owner asked
 
@@ -25,7 +25,7 @@ Status: built on 2026-11-09, for 0.8.0, and checked on eleven distros in throwaw
 
 Then: "also what if user is on macos?"
 
-Later on 2026-11-09, after the Mac's install grew to the whole install: "Is it possible to only use lima vm for the "computer" portion of fxbot and just have normal fxbot installed natively on the mac? … Ok this feels bigger. I want you to cut this scope from this phase and move it to a phases/mac-support.md". So it moved, to [Mac support](../../phases/mac-support.md).
+Later on 2026-11-09, after the Mac's install grew to the whole install: "Is it possible to only use lima vm for the "computer" portion of fxbot and just have normal fxbot installed natively on the mac? … Ok this feels bigger. I want you to cut this scope from this phase and move it to a phases/mac-support.md". So it moved, to [Mac support](mac-support.md).
 
 On 2026-11-09, after [PR #11](https://github.com/iammrduncan/fxbot/pull/11), "Add support for Arch Linux": "Lets credit them on our arch implementation from their PR. but lets do arch the right way and support it on our install. Also double check our install for mac and other popular linux distro's if needed. make sure install deals with the whole docker.io vs docker-ce rootless stuff." Then: "just do planning updates only."
 
@@ -96,7 +96,7 @@ If the owner's user meant fxbot itself on a rootless Docker, with no root engine
 | podman, netavark, aardvark-dns, nftables, Compose, or `docker.io`, whichever `setup.sh` installed | `apt-get purge`, if nothing else uses them. Nothing records which it installed. |
 | `tailscale serve --bg 8787`, if the owner ran it | `tailscale serve reset`. Left alone, the address answers 502. |
 
-**6. On a Mac.** `curl -fsSL https://fxbot.sh/setup.sh | sudo bash` runs in macOS's own bash 3.2 and stops at line 29, changing nothing: "this script is for Debian and Ubuntu. Elsewhere, follow the README's steps." Without `sudo`, it first says to run it as root. Neither says what a Mac owner can do. A Mac's own install is a phase of its own now, [Mac support](../../phases/mac-support.md), with this part of the research.
+**6. On a Mac.** `curl -fsSL https://fxbot.sh/setup.sh | sudo bash` runs in macOS's own bash 3.2 and stops at line 29, changing nothing: "this script is for Debian and Ubuntu. Elsewhere, follow the README's steps." Without `sudo`, it first says to run it as root. Neither says what a Mac owner can do. A Mac's own install is a phase of its own now, [Mac support](mac-support.md), with this part of the research.
 
 ### The directive's references
 
@@ -217,7 +217,7 @@ What the rest have in common, and where they differ:
 6. **Record what `setup.sh` installed, and say it at uninstall.** Pi-hole and k3s remove only what they added. fxbot lists it with the command to remove it, since the owner may now use podman or Docker for other things. Before it installs, apt's own simulation shows whether anything would be removed, and `setup.sh` stops if so, as agent-browser does.
 7. **A backup command.** Uninstall, moving to a new machine, and [Back up fxbot](https://fxbot.sh/docs/how-to/back-up/) all need the same four steps, so they become one.
 8. **Every stop has its fix on one page,** under the words `setup.sh` prints.
-9. **A Mac is its own phase,** [Mac support](../../phases/mac-support.md). Here, `setup.sh` on macOS only stops, before anything else, and says what to do.
+9. **A Mac is its own phase,** [Mac support](mac-support.md). Here, `setup.sh` on macOS only stops, before anything else, and says what to do.
 10. **Find the package manager by its binary,** as OpenBot and agent-browser do. Every package fxbot needs has one name per package manager, so apt, dnf, zypper, and pacman cover Mint, Pop!_OS, Raspberry Pi OS, Rocky, Alma, Oracle, Manjaro, EndeavourOS, and CachyOS with no list to keep, where Tailscale, Coolify, and Docker each keep one by hand. os-release is read only for Docker's repository and for the words of a stop.
 11. **Never install `docker.io`.** Where a machine has no engine and its distro's podman is older than 4.9 (Debian 12, Ubuntu 22.04, and Mint 21, Pop!_OS 22.04, and Raspberry Pi OS 12), `setup.sh` installs Docker's own `docker-ce`, from Docker's repository with its key pinned, as Docker's docs and get.docker.com do, and Coolify does on Rocky. It runs fxbot, and runs rootless for the computer.
 12. **Only apt removes packages unasked.** dnf, zypper, and pacman each refused a conflict without a question, checked by installing `podman-docker` over their Docker. So the simulate step stays apt's, as agent-browser keeps it.
@@ -397,7 +397,7 @@ Where no package has Compose 2.26 or newer (RHEL and its rebuilds, Amazon Linux 
 
 ### On a Mac
 
-`setup.sh` on macOS stops, changing nothing, in its first command (above): "fxbot runs on Linux, and this is macOS. Run this on a Linux machine, or in a Linux VM on this Mac." A Mac's own install is [Mac support](../../phases/mac-support.md)'s, split from this phase on 2026-11-09.
+`setup.sh` on macOS stops, changing nothing, in its first command (above): "fxbot runs on Linux, and this is macOS. Run this on a Linux machine, or in a Linux VM on this Mac." A Mac's own install is [Mac support](mac-support.md)'s, split from this phase on 2026-11-09.
 
 ### The `fxbot` command (`deploy/fxbot`)
 
@@ -486,7 +486,7 @@ Docs only, in [Run a checkout beside a release](https://fxbot.sh/docs/how-to/che
 - **RHEL 8 and its rebuilds,** whose cgroups v1 the computer refuses. fxbot itself isn't checked there.
 - **The computer on Amazon Linux 2023,** which has no podman and no Docker that runs rootless. fxbot itself installs once `dnf install docker` has run.
 - **SLES,** whose packages weren't put to zypper here, and **Gentoo, Void, and Slackware,** with other package managers.
-- **A Mac's own install:** [Mac support](../../phases/mac-support.md).
+- **A Mac's own install:** [Mac support](mac-support.md).
 - **Windows.** WSL 2's Ubuntu with systemd runs `setup.sh` as it is: the owner checked it on 2026-11-10. The system check names it.
 - **Proxmox's LXC containers,** which need nesting turned on for an engine to run inside.
 - **Removing packages** on uninstall.
@@ -604,7 +604,7 @@ What the checks found that the plan didn't, each now in the scripts and the docs
 - **The pull** is `--policy missing`, so an image that's there already isn't downloaded again.
 - **Two listeners on one address,** at the local relay, don't take turns: the older one stops listening, unseen, since Node's WebSocket never fires its close. That's web pairing's, for later.
 - **podman 4.9's note,** "Executing external compose provider", still shows on each `fxbot` command despite `PODMAN_COMPOSE_WARNING_LOGS=false`. Unchanged, and harmless.
-- **The Mac's install** moved to [Mac support](../../phases/mac-support.md) during planning, and `setup.sh` on macOS only stops.
+- **The Mac's install** moved to [Mac support](mac-support.md) during planning, and `setup.sh` on macOS only stops.
 
 The open questions followed their defaults; question 15's check, and the SELinux VM, are the human's.
 
@@ -619,8 +619,8 @@ Each has a default the build follows unless the owner changes it.
 5. **What uninstall keeps.** *Default:* a backup, the key, and the user, as apt's `remove` keeps settings, with `--purge` for everything. The other way removes everything unless told `--keep`.
 6. **Packages.** *Default:* listed, with the command, never removed. podman or Docker may now run other things.
 7. **A running Docker wins.** *Default:* on a machine with a running Docker and an installed podman, a new install uses docker. Installs already made keep their engine.
-8. **A Mac.** Moved on 2026-11-09, with the question of which VM, to [Mac support](../../phases/mac-support.md).
-9. **Which VM on a Mac.** Moved to [Mac support](../../phases/mac-support.md).
+8. **A Mac.** Moved on 2026-11-09, with the question of which VM, to [Mac support](mac-support.md).
+9. **Which VM on a Mac.** Moved to [Mac support](mac-support.md).
 10. **`docker-ce` on Debian 12 and Ubuntu 22.04.** *Default:* a fresh install there, with no engine, gets Docker's own `docker-ce` from Docker's repository, so the computer runs too. The other way keeps today's: podman 4.3 on Debian 12, `docker.io` on Ubuntu 22.04, and the computer stopping on both with the fix.
 11. **pacman's package lists.** *Default:* `setup.sh` never refreshes them, and an old one stops with `sudo pacman -Syu` to run first. The other way runs `pacman -Syu --needed` itself, as Coolify does for Docker, which upgrades the owner's whole system.
 12. **Which distros the docs name.** *Default:* those whose install and lifecycle pass in the checklist, by name, with "and the distros built on them". The rest of [Other distros](#other-distros) stay out of the docs until checked.

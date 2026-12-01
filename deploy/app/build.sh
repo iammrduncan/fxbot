@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds fxbot's app archive for one target, out/app/fxbot-<version>-<target>.tar.gz, which unpacks to <version>/ with
-# node/, app/, postgres/, llama/, computer/, and on a Mac lima/ (docs/phases/mac-support.md). The release workflow runs
+# node/, app/, postgres/, llama/, computer/, and on a Mac lima/ (docs/_completed/phases/mac-support.md). The release workflow runs
 # it on a runner of the target's own OS and CPU, and a check runs it the same way. On Linux, pgvector and llama-server
 # are built in a debian:12 container, with podman or docker, so they need nothing newer than Debian 12's glibc, as
 # Postgres's own build does. A Mac's needs Xcode's tools and Go. Last, it starts the archive once: fxbot answers, and
