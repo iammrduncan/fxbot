@@ -62,6 +62,39 @@ function watched(body: ReadableStream<Uint8Array>, broke: (error: unknown) => vo
   });
 }
 
+// OpenCode's stream can change its chunks' `id` partway through a reply, its own first chunk's and then the model host's,
+// and libfx ends such a turn with ConflictingIdentity. So each chunk gets the first one's id, line by line.
+function oneId(body: ReadableStream<Uint8Array>) {
+  let first: string | undefined;
+  let rest = "";
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  const fix = (line: string) => {
+    if (!line.startsWith("data: {")) return line;
+    try {
+      const chunk = JSON.parse(line.slice(6)) as { id?: unknown };
+      if (typeof chunk.id !== "string") return line;
+      first ??= chunk.id;
+      return chunk.id === first ? line : `data: ${JSON.stringify({ ...chunk, id: first })}`;
+    } catch {
+      return line;
+    }
+  };
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(bytes, controller) {
+        const lines = (rest + decoder.decode(bytes, { stream: true })).split("\n");
+        rest = lines.pop()!;
+        if (lines.length) controller.enqueue(encoder.encode(lines.map(fix).join("\n") + "\n"));
+      },
+      flush(controller) {
+        const tail = rest + decoder.decode();
+        if (tail) controller.enqueue(encoder.encode(fix(tail)));
+      },
+    }),
+  );
+}
+
 // OpenCode's requests: the session id moves from the key libfx sent into `x-opencode-session`, and fxbot names itself,
 // as OpenCode asks of clients. libfx would mask only the combined key, so the plain key is masked in error bodies here.
 // libfx names only an error's kind when a request breaks, which OpenCode's often do, so the log says why.
@@ -83,7 +116,10 @@ function opencodeFetch(fetch: Fetch, name: string): Fetch {
       throw error;
     }
     if (!response.ok || !response.body) return withoutSecrets(response, [key]);
-    return new Response(watched(response.body, broke("reply")), { status: response.status, statusText: response.statusText, headers: response.headers });
+    const stream = /text\/event-stream/.test(response.headers.get("content-type") ?? "");
+    const answered = new Headers(response.headers);
+    answered.delete("content-length");
+    return new Response(watched(stream ? oneId(response.body) : response.body, broke("reply")), { status: response.status, statusText: response.statusText, headers: answered });
   };
 }
 
