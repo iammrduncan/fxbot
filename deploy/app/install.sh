@@ -202,7 +202,8 @@ if [ -n "$wsl" ] && [ -n "${WSL_DISTRO_NAME:-}" ] && command -v cmd.exe >/dev/nu
       \$link = (New-Object -ComObject WScript.Shell).CreateShortcut(\$path)
       if ((Test-Path -LiteralPath \$path) -and \$link.Description -cne '$(psquote "$mark")') { exit 1 }
       \$link.TargetPath = Join-Path \$env:SystemRoot 'System32\wsl.exe'
-      \$link.Arguments = '-d \"$(psquote "$WSL_DISTRO_NAME")\" --exec true'
+      # wsl.exe looks up the literal distro argument, including any double quotes.
+      \$link.Arguments = '-d $(psquote "$WSL_DISTRO_NAME") --exec true'
       \$link.WindowStyle = 7
       \$link.Description = '$(psquote "$mark")'
       \$link.Save()" </dev/null >/dev/null 2>&1 ||
