@@ -8,7 +8,7 @@ import { pageVersion, reloadNow } from "./pwa.ts";
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-// Settings' version row. When a newer release is out it shows the notes, and Update in an install made by setup.sh,
+// Settings' version row. When a newer release is out it shows the notes, and Update in an install that updates itself,
 // where the machine carries out the update. During an update it shows each step the machine reports, waits while the
 // app restarts, and reloads the page once the server names the new version, or shows why it went back.
 export function Version() {
@@ -86,7 +86,7 @@ export function Version() {
               Update to {latest.version}
             </Button>
           ) : (
-            <p className="text-muted-foreground">Settings updates an install made by setup.sh. This checkout updates with git.</p>
+            <p className="text-muted-foreground">Settings updates an install. This checkout updates with git.</p>
           )}
         </>
       )}

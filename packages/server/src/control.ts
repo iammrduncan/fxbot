@@ -2,9 +2,10 @@ import type { LocalEmbedder, MachineJob, PluginMachine } from "@fxbot/sdk";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-// The running version, and updates in an install made by setup.sh. fxbot runs in a container there and never holds the
-// podman or docker socket: it writes a request into its control folder (FXBOT_CONTROL), and the machine's fxbot command
-// (deploy/fxbot) carries it out and writes its steps to status.json. A checkout updates with git.
+// The running version, and updates in an install that updates itself: the app (deploy/app/fxbot.ts) or the container
+// release (deploy/fxbot). fxbot never runs the update itself, and in a container never holds the podman or docker
+// socket: it writes a request into its control folder (FXBOT_CONTROL), and the machine's fxbot command carries it out
+// and writes its steps to status.json. A checkout updates with git.
 
 const root = resolve(import.meta.dirname, "..", "..", "..");
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string; repository?: string | { url: string } };
@@ -63,7 +64,8 @@ export function localEmbedder(): { embedder: LocalEmbedder; switching: { to: Loc
 export const requestEmbedder = (to: LocalEmbedder) => request("embedder.json", { to });
 
 // A plugin's job for the machine, which only `computer` is: the computer plugin's engine, set up as root by the fxbot
-// command. It writes how that went to computer-status.json. None in a checkout.
+// command, or the Mac's VM, made or started by the app's. It writes how that went to computer-status.json. None in a
+// checkout.
 export const machine: PluginMachine | undefined = folder
   ? {
       ask(job) {

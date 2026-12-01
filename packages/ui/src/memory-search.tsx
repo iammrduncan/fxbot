@@ -18,7 +18,7 @@ const suggested: Partial<Record<Provider["kind"], string>> = {
 };
 
 // Settings' Memory search: where memory search's vectors come from, whether chat messages get them, and how far they've
-// got. A local choice asks the machine to run its embedder on the CPU or a GPU, in an install made by setup.sh.
+// got. A local choice asks the machine to run its embedder on the CPU or a GPU, in an install that updates itself.
 export function MemorySearch() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<EmbeddingStatus | null>(null);
@@ -93,7 +93,7 @@ export function MemorySearch() {
         <NativeSelect className="w-full" value={choice} disabled={busy} onChange={(e) => pick(e.target.value as Choice)}>
           <NativeSelectOption value="cpu">Local, on the CPU</NativeSelectOption>
           <NativeSelectOption value="gpu" disabled={!status.canSwitch}>
-            Local, on a GPU{status.canSwitch ? "" : " (an install made by setup.sh)"}
+            Local, on a GPU{status.canSwitch ? "" : " (an install, not a checkout)"}
           </NativeSelectOption>
           <NativeSelectOption value="remote">A provider's embedding model</NativeSelectOption>
           <NativeSelectOption value="off">Off: words only</NativeSelectOption>

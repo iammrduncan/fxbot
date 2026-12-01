@@ -43,7 +43,7 @@ const fxbot = await createFxbot({
   embedUrl: process.env.FXBOT_EMBED_URL || undefined,
   // Plugin folders, for writing a plugin in a checkout, separated as PATH is.
   pluginDirs: process.env.FXBOT_PLUGIN_DIRS?.split(delimiter).filter(Boolean),
-  // The machine's fxbot command, in an install made by setup.sh.
+  // The machine's fxbot command, in an install that updates itself: the app's or the container release's.
   machine,
 });
 
@@ -271,7 +271,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
       // `local` asks the machine to run its local embedder on the CPU or a GPU, or not at all (control.ts).
       const { local, ...fields } = await body<Partial<Settings> & { local?: LocalEmbedder }>(req);
       if (local !== undefined) {
-        if (!canUpdate) fail(400, "Only an install made by setup.sh switches its local embedder.");
+        if (!canUpdate) fail(400, "Only an install that updates itself switches its local embedder.");
         if (!["cpu", "gpu", "off"].includes(local)) fail(400, "local must be cpu, gpu, or off");
       }
       const settings = await fxbot.settings.update(fields);
@@ -523,7 +523,7 @@ async function shutdown() {
   process.exit(0);
 }
 
-// Settings updates an install made by setup.sh, by asking the machine (control.ts). An update that reached the running
+// Settings updates an install that updates itself, by asking the machine (control.ts). An update that reached the running
 // version is over, and one that failed shows only while its release is still the newest.
 async function updateStatus(): Promise<UpdateStatus> {
   const release = fxbot.release();
@@ -536,7 +536,7 @@ async function updateStatus(): Promise<UpdateStatus> {
 }
 function startUpdate() {
   const { latest } = fxbot.release();
-  if (!canUpdate) fail(400, "Settings updates an install made by setup.sh. Update a checkout with git.");
+  if (!canUpdate) fail(400, "Settings updates an install. Update a checkout with git.");
   if (!latest) fail(400, `fxbot ${version} is the newest release.`);
   if (waiting() || lastUpdate()?.state === "working") fail(409, "An update is running.");
   requestUpdate(latest!.version);
