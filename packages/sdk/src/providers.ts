@@ -284,6 +284,9 @@ export async function createProviders({ store, secretKey, durability, vercelClie
           // own error.
           if (event.type === "transport.error" || event.type === "transport.retry")
             console.warn(`${record.name}: request ${event.attempt} broke after ${event.elapsedMs} ms (${event.error})${event.type === "transport.retry" ? `, trying ${event.nextAttempt}` : ""}`);
+          // Where libfx keeps a turn's steps and a session's history failing, which ends turns with errors of its own.
+          if (event.type === "journal.error") console.warn(`${record.name}: a turn's journal failed: ${event.error}`);
+          if (event.type === "checkpoint.error") console.warn(`${record.name}: a session's checkpoint failed: ${event.error}: ${event.message}`);
           if (event.type !== "transport.response") return;
           if (event.status >= 400) refused.set(record.id, { status: event.status, at: Date.now() });
           else refused.delete(record.id);
