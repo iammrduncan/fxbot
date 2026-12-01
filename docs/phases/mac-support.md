@@ -1,16 +1,21 @@
 # Mac support
 
-fxbot as an app on a Mac, and on Linux the same way, with nothing to learn about containers:
+fxbot as an app on a Mac, and on Linux and Windows the same way, with nothing to learn about containers:
 - **One line installs it:** `curl -fsSL https://fxbot.sh/install.sh | sh`, as the owner, with no `sudo` and no admin prompt. It unpacks one archive into `~/.fxbot`, starts fxbot, and opens it in the browser at `http://127.0.0.1:8787`, on the app's own first run: **Essentials**, a provider, and a first bot.
+  - On Windows, the same line runs in WSL 2's Ubuntu. Turning WSL on, when it's off, is the one step with an admin prompt: `wsl --install`, and a restart.
 - **One command starts it:** `fxbot`. It runs in the background, comes back at login, and `fxbot stop` stops it.
 - **No Docker, podman, or Compose for fxbot itself.** The archive holds Node, fxbot, Postgres 17 with pgvector, and llama.cpp's embedder, run as the owner's own processes.
 - **The computer brings its own engine:**
   - On a Mac, a Linux VM that fxbot makes with Lima, on Apple's Virtualization framework, with no admin prompt. Inside it, the computer's setup runs as it does on Linux, podman included, and the owner never sees either.
   - On Linux, today's setup, with the owner's password once, which the one line asks for.
+  - On Windows, the Linux way inside WSL 2, with the password of WSL's Ubuntu.
+  - Lima only on a Mac: Linux and WSL 2 have a Linux kernel already.
+- **It knows where it's installed.** In a container, on WSL 1, or on a Mac that can't run a VM, fxbot still installs and runs, and says why the computer can't, instead of failing partway.
 - **The browser is the app.** There's no desktop app. fxbot installs as an app from Chrome or Edge, or with Safari's **Add to Dock**, and on a phone through web pairing.
-- **Checked on a real Mac,** by a Claude Code session there, from [a handoff](#the-mac-handoff).
+- **The site shows the install for each OS:** a switch for a Mac, Linux, and Windows on the home page, and a how-to with a section for each.
+- **Checked on a real Mac and on Windows,** by a Claude Code session on each, from handoffs ([the Mac's](#the-mac-handoff), [Windows'](#the-windows-handoff)).
 
-Status: planned on 2026-11-09 as [Distribution](distribution.md)'s Mac part, with fxbot on the Mac itself and only the computer in a Lima VM. Replanned on 2026-11-30 at the owner's word: Linux too, from the same kind of archive; one line and one command; and no desktop app. So this phase now takes Distribution's Mac and Linux parts, and the Electron shell and Windows stay there. Not built.
+Status: planned on 2026-11-09 as [Distribution](distribution.md)'s Mac part, with fxbot on the Mac itself and only the computer in a Lima VM. Replanned on 2026-11-30 at the owner's word: Linux too, from the same kind of archive; one line and one command; and no desktop app. Set on 2026-12-01, at the owner's word: Lima stays the Mac's, the install detects where it is, Windows runs the Linux line in WSL 2, and the site shows the install for a Mac, Linux, and Windows. So this phase takes all of Distribution's install, which it replaces. Not built.
 
 Researched on 2026-11-30 against:
 - the research directive's references
@@ -20,6 +25,8 @@ Researched on 2026-11-30 against:
 - Firecracker, cloud-hypervisor, QEMU, libkrun, podman-static, pasta, slirp4netns, gvproxy, gVisor, Landlock, bubblewrap, nsjail, and Gondolin for Linux
 - the current builds of Node, Postgres, pgvector, and llama.cpp
 - how a page installs as an app from `127.0.0.1` in Chrome, Safari, and Firefox
+
+And on 2026-12-01, for the direction: Lima on Linux and on Windows, WSL 2's lifetime and its reach to Windows, and how an install tells a container, WSL, or a Mac that's a VM.
 
 Checked on this machine (Debian 13, x64, with KVM): the computer's VM, made by Lima 2.3.0 as a user, not root, with QEMU in place of Apple's framework ([Checked here](#checked-here)). That check found two bugs in the computer's setup, which [M0](#4-checklist) fixes. Nothing was run on a Mac. Where this plan says *likely*, it wasn't checked.
 
@@ -37,6 +44,16 @@ So:
 - **The computer needs no engine the owner learns.** Its answer is in [Native, or bundled podman?](#native-or-bundled-podman): on a Mac, a VM made with Apple's own framework, holding podman; on Linux, the machine's own kernel and podman, set up with the password once.
 - **No desktop app.** The browser and the installed page are the app. This drops Distribution's Electron shell (its M5), and with it, signing.
 - **The plan before this one, fxbot itself in a VM on the Mac,** is dropped. It was kept on 2026-11-09 as the other way. The owner's question that day, and this one, ask for fxbot on the Mac with no containers.
+
+Later on 2026-11-30: "can lima be used on linux too just to keep code the same? and auto detect on instlal if it's already installing inside a vm so we don't run into hypervisor weirdness etc? would lima work on windows as well? wsl2?" The answer ([Lima on Linux and Windows too?](#lima-on-linux-and-windows-too), [Where it's installed](#where-its-installed), [Windows, through WSL 2](#windows-through-wsl-2)) was Lima on the Mac only, a check of where the install runs, and Windows as the Linux line inside WSL 2.
+
+On 2026-12-01: "ok yeah just leave lima as mac only. Put instructions for windows/linux/mac on docs. On home page we can have install mac, linux, windows."
+
+So, too:
+- **Lima is the Mac's only.**
+- **The install checks where it runs,** and leaves the computer out, with why, where it can't run.
+- **Windows is in this phase,** as the Linux line in WSL 2. That takes Distribution's last part, a Windows install of its own.
+- **The docs give each OS its steps, and the home page has an install for a Mac, Linux, and Windows.** That's where [first impressions](../_completed/phases/first-impressions.md) held platform names back until native installs land.
 
 ## 0. Core or plugin
 
@@ -154,6 +171,16 @@ There's a Linux kernel already, so the question is whether anything avoids root:
   - Many hosts have no KVM at all. Hetzner Cloud offers none, and Proxmox's default CPU type has no `vmx`. A rough guess is 30–50% of the machines fxbot is installed on (unchecked).
 - **So on Linux, root once stays:** today's setup, which installs the distro's podman, makes the user, and writes the firewall, as it does for a release install now ([operations](../_completed/phases/operations.md)). The one line asks for the password, and the owner never touches podman.
 
+#### Lima on Linux and Windows too?
+
+The owner's question, to keep the code the same. Lima runs on Linux (this plan's checks used it, with QEMU), but it isn't taken there:
+- **It doesn't avoid root.** QEMU and its firmware are the distro's packages. On Debian and Ubuntu, `/dev/kvm` needs the `kvm` group for a server or an SSH session (above), which root grants. The password is still asked once, for different things.
+- **Many hosts have no KVM,** and QEMU without it emulates every instruction, too slow for a desktop.
+- **It adds a second kernel and its memory** to a machine that runs containers itself: QEMU held 1.5 GiB in the check here.
+- **The code that matters is the same already.** The plugin speaks the Docker API to one socket on every OS, and the same `host/setup.sh` runs on Linux and inside the Mac's VM. Only the Mac's VM steps, about 60 lines of `fxbot.ts`, are the Mac's own.
+
+On Windows, Lima's `wsl2` driver, experimental since Lima 0.18, runs the VM as a WSL 2 distro. It boots from a tar of the root filesystem, not Debian's cloud image, and supports few of Lima's settings ([Lima's docs](https://lima-vm.io/docs/config/vmtype/wsl2/)). WSL 2 is a Linux VM already, so Lima would only wrap it. [Windows, through WSL 2](#windows-through-wsl-2) uses it directly.
+
 ### Checked here
 
 On 2026-11-30, in a throwaway container on this machine (Debian 13, x64, KVM). Lima 2.3.0's Linux archive ran as a user, not root, with QEMU 10.0 in place of Apple's framework. `LIMA_HOME` was a folder whose name has a space, as `Application Support` does. The VM was made from a file like the Mac's below: Debian 13's cloud image pinned by Lima's template, 4 CPUs, 4 GiB, no mounts, and the computer's `host/setup.sh` run inside it unchanged.
@@ -178,6 +205,39 @@ On 2026-11-30, in a throwaway container on this machine (Debian 13, x64, KVM). L
 | Lima's download cache | Outside `LIMA_HOME`: `~/.cache/lima` on Linux, `~/Library/Caches/lima` on a Mac, with Debian's image in it |
 
 Not checked here, since they need a Mac: Apple's framework, `hostLoopback`, the socket over the guest agent's channel there, boot times, and memory on Apple silicon and Intel.
+
+### Where it's installed
+
+The owner asked for a check at install "so we don't run into hypervisor weirdness". Only the Mac makes a VM, so what matters differs by OS:
+- **Linux in a VM is fine.** It's the usual case for a server, and nothing nests: containers need no virtualization. This machine is a KVM VM (`systemd-detect-virt` answers `kvm`), and runs computers.
+- **Linux in a container is where the computer breaks.** In LXC (as Proxmox makes them), Docker, or podman, any of these may be missing: systemd as the first process, for the setup's units; user namespaces, for rootless podman; and nftables over the container's own network, for the firewall. Which of them an LXC container with nesting on allows wasn't checked.
+  - `systemd-detect-virt --container` names it (`lxc`, `docker`, `podman`, …), or answers `none`.
+  - Where there's no systemd, `/run/.containerenv` (podman) and `/.dockerenv` (Docker) do.
+  - fxbot itself runs there, through `fxbot run` detached, as [below](#the-fxbot-command-deployappfxbotts).
+- **WSL:** `systemd-detect-virt --container` answers `wsl`, and the kernel's release (`uname -r`) ends in `microsoft-standard-WSL2`. WSL 1's (`-Microsoft`) isn't a Linux kernel, but a layer on Windows', and podman doesn't run on it.
+- **A Mac that's itself a VM,** in UTM or Parallels or a cloud Mac VM, *likely* can't run the computer's VM. Apple's framework gives nested virtualization only to Linux guests, from macOS 15 on M3 and newer.
+  - `sysctl -n kern.hv_support` is 1 where the Mac can run VMs, as Docker's Mac docs long had it checked. `kern.hv_vmm_present` is 1 inside a VM.
+  - One report on Apple's forums has `kern.hv_vmm_present` at 0 in a cloud Mac VM ([thread](https://developer.apple.com/forums/thread/738564)). So Lima failing to start is the last word, and the computer's section says why.
+- **In each case, fxbot installs and runs.** Only the computer is left out, with why, and the rest of the app doesn't depend on it.
+
+### Windows, through WSL 2
+
+- **WSL 2 is Windows' own Linux VM,** on Hyper-V, with a real Linux kernel. So the Linux archive runs in it unchanged, where glibc is 2.36 or newer. Ubuntu 24.04, what `wsl --install` gives (*likely* a newer Ubuntu by then), has 2.39. The owner ran the container release on WSL 2.
+- **libfx has no Windows build,** so a Windows-native fxbot isn't possible today anyway. Inside WSL 2, the Linux one runs.
+- **Turning WSL on is the one admin step:** `wsl --install` in PowerShell as administrator, then a restart. Ubuntu asks for a username and password at its first start.
+  - It needs Windows 10 2004 (build 19041) or newer, or Windows 11.
+  - A Windows that's itself a VM needs nested virtualization for it.
+- **systemd** is on in Ubuntu from `wsl --install` (*likely*: Ubuntu's WSL image turns it on in `/etc/wsl.conf`). Elsewhere, `[boot] systemd=true` in `/etc/wsl.conf`, then `wsl --shutdown`, turns it on. The service and the computer's setup both need it.
+- **WSL stops a distro about 15 s after its last terminal closes,** even with systemd services running, and its VM later ([WSL discussion #9245](https://github.com/microsoft/WSL/discussions/9245)).
+  - `.wslconfig`, in the Windows user's profile, turns both off: `instanceIdleTimeout=-1` under `[general]` (WSL 2.4.4 and newer) and `vmIdleTimeout=-1` under `[wsl2]` ([a guide to WSL's timeouts](https://github.com/greengorych/greengorych.io/blob/main/docs/posts/wsl-timeouts-whats-the-difference-and-how-to-use-them.md)).
+  - They hold for every distro, not only fxbot's, and WSL reads them at its next start.
+- **At Windows sign-in,** nothing starts WSL until something runs `wsl.exe`. A shortcut in the user's Startup folder that runs `wsl.exe -d <distro> --exec true` does, with no admin. With linger, systemd then starts fxbot's user service. Unchecked.
+- **The browser:** Windows' `127.0.0.1:8787` reaches a listener on the distro's `127.0.0.1` through WSL's localhost forwarding, on by default, as the container release did when the owner checked it. Mirrored networking shares it outright. Edge and Chrome install the page as an app from there.
+- **Windows from inside WSL:** interop runs `cmd.exe`, `powershell.exe`, and `explorer.exe` from WSL, and `wslpath` turns `%USERPROFILE%` into `/mnt/c/Users/<name>`. So `install.sh` does Windows' part itself, and there's no script for Windows.
+- **The computer** takes the Linux way inside: `sudo` in Ubuntu is WSL's own root, not a Windows admin prompt.
+  - Rootless podman runs on WSL 2 (*likely*). The firewall's nftables on WSL's kernel wasn't checked.
+  - Under WSL's default NAT, Windows is the distro's gateway, a private address, which the firewall refuses. In mirrored mode, Windows' own `localhost` services are the distro's `127.0.0.1`, refused as loopback. Neither was checked.
+- **Nothing here runs Windows,** so each of these is [the Windows handoff](#the-windows-handoff)'s to check.
 
 ### One line and one command, elsewhere
 
@@ -226,6 +286,9 @@ Not checked here, since they need a Mac: Apple's framework, `hostLoopback`, the 
    - checked here, with QEMU: the setup runs unchanged, the socket reaches the host, every call the plugin makes works through it, and the firewall holds
    - podman machine would mean an admin prompt, Apple silicon only, and a different distro
 4. **On Linux, root once stays.** Nothing rootless keeps a container off the LAN, a bundled podman can't run on Ubuntu, and a VM as the user needs root or KVM that many hosts lack. The one line asks for the password once, and the owner never sees podman.
+   - **Lima stays the Mac's.** On Linux it would add root, KVM, and a second kernel for nothing, and the code that matters is shared already.
+   - **On Windows, WSL 2 is the Linux.** The Linux archive and the Linux computer run inside it. The one line also does Windows' part through interop: it keeps WSL running, and starts it at sign-in. Lima's WSL driver is experimental, and would only wrap it.
+   - **The install knows where it is.** A container on Linux, WSL 1, or a Mac that can't run VMs installs fxbot and says why the computer can't run, instead of failing partway.
 5. **The floors are macOS 15 and glibc 2.36.** Older Linux keeps the container release, which stays for hosting anyway.
 6. **fxbot builds what doesn't fit:**
    - `limactl` for macOS 15, since Lima's own build says 26
@@ -238,7 +301,8 @@ Not checked here, since they need a Mac: Apple's framework, `hostLoopback`, the 
    - the setup run once by fxbot, not by Lima at each boot
    - a graceful stop
    - a stop after 30 idle minutes, since Apple's framework doesn't give memory back
-8. **The browser is the app:** Chrome, Edge, and Safari install it from `127.0.0.1`, and phones pair.
+8. **The browser is the app:** Chrome, Edge, and Safari install it from `127.0.0.1`, and phones pair. Windows' browsers reach it in WSL the same way.
+   - **The site shows each OS:** a switch for a Mac, Linux, and Windows on the home page, and a how-to with a section for each.
 9. **Two bugs in the computer's setup come first,** since every Mac VM and every fresh Linux machine meets them: the firewall unit's ordering cycle, and the missing `catatonit`.
 
 ## 3. Implementation
@@ -289,13 +353,17 @@ The same on both OSes:
 
 ### The one line (`deploy/app/install.sh`)
 
-`curl -fsSL https://fxbot.sh/install.sh | sh`, about 80 lines of POSIX sh, served by the site. It runs in macOS's own shell and Linux's `dash`. In order:
+`curl -fsSL https://fxbot.sh/install.sh | sh`, about 130 lines of POSIX sh, served by the site. It runs in macOS's own shell and Linux's `dash`. In order:
 1. **As the owner.** As root, it stops: "Run it as yourself, without sudo."
 2. **The machine:**
    - Darwin on arm64 or x86_64, macOS 15 or newer (`sw_vers -productVersion`)
    - or Linux on x86_64 or aarch64, glibc 2.36 or newer (`getconf GNU_LIBC_VERSION`)
 
    Anything else stops with what it found, and, on Linux, the container release's line: "This Linux has glibc 2.35, and the app needs 2.36 or newer: Debian 12, Ubuntu 24.04, Fedora 37, or newer. Host fxbot with containers instead: `curl -fsSL https://fxbot.sh/setup.sh | sudo bash`".
+
+   **WSL,** from `uname -r`:
+   - WSL 1 (`-Microsoft`) stops: "fxbot needs WSL 2. In PowerShell: `wsl --set-version <distro> 2`".
+   - WSL 2 without systemd (no `/run/systemd/system`) stops with how to turn it on: `[boot] systemd=true` in `/etc/wsl.conf`, then `wsl --shutdown` in PowerShell, and the line again.
 3. **The archive:**
    - the newest release, or `FXBOT_VERSION`, from `FXBOT_RELEASES_URL` for checks
    - checked against `SHA256SUMS` with `shasum -a 256` or `sha256sum`, before anything is unpacked
@@ -304,7 +372,7 @@ The same on both OSes:
 4. **`fxbot` on `PATH`:**
    - a link in `~/.local/bin` when that's on `PATH`
    - otherwise one line in the shell's file, marked as fxbot's and written once: `~/.zshrc` for zsh, macOS's shell; `~/.bashrc`, or `~/.bash_profile` on a Mac; or fish's `conf.d`. That's as fx and Bun do.
-5. **On Linux only, the computer:**
+5. **On Linux and WSL 2, the computer:**
 
    ```
    fxbot's computer, where bots run commands and a browser, needs root once: it installs podman,
@@ -315,8 +383,21 @@ The same on both OSes:
    - The answer is read from `/dev/tty`, since the script comes in on standard input.
    - Yes runs `sudo bash ~/.fxbot/versions/<version>/computer/setup.sh --user $USER`.
    - No, or no terminal, as when an agent runs it, leaves it for `fxbot computer on`, and says so.
+   - **In a container** (`systemd-detect-virt --container`, `/run/.containerenv`, or `/.dockerenv`, other than WSL), it doesn't ask. It says: "fxbot runs here, but its computer needs a machine or a VM of its own, not a container (lxc). `fxbot computer on` can try anyway."
    - A Mac asks nothing: its VM needs no password, and comes when **Essentials** adds the computer.
-6. **`fxbot`,** which starts it and opens the browser.
+6. **On WSL 2, Windows' part,** through interop:
+
+   ```
+   Windows stops WSL soon after its last window closes, and fxbot with it. Keep WSL running,
+   and start it when you sign in to Windows? It adds two lines to your .wslconfig, which hold
+   for every WSL distro. [Y/n]
+   ```
+
+   - Yes adds `instanceIdleTimeout=-1` under `[general]` and `vmIdleTimeout=-1` under `[wsl2]` to `%USERPROFILE%\.wslconfig`, each marked as fxbot's, and keeps the file's own lines. A key the file already sets is left as it is, and named.
+   - It adds `fxbot.lnk` to the Startup folder, made with PowerShell, minimized, running `wsl.exe -d <this distro> --exec true`.
+   - It says that WSL reads the settings at its next start: after a restart, or `wsl --shutdown` in PowerShell.
+   - No, or no terminal, leaves both, and says fxbot runs while a WSL window is open.
+7. **`fxbot`,** which starts it and opens the browser.
 
 **Run again,** it updates to the newest release, or repairs a broken one, and leaves `data/`, `db/`, and the key alone. The release's `setup.sh`, run on a Mac, says to use this line instead, in place of today's "fxbot runs on Linux".
 
@@ -326,7 +407,7 @@ One TypeScript file, run by the archive's own Node.
 
 | Command | What it does |
 | --- | --- |
-| `fxbot` | Starts fxbot in the background as a service of the owner's, if it isn't running. Waits for `/api/health`, then opens `http://127.0.0.1:8787` in the browser (`open`, or `xdg-open` when there's a display), and prints the address. |
+| `fxbot` | Starts fxbot in the background as a service of the owner's, if it isn't running. Waits for `/api/health`, then opens `http://127.0.0.1:8787` in the browser (`open`; `explorer.exe` under WSL; or `xdg-open` when there's a display), and prints the address. |
 | `fxbot stop` | Stops it, and turns off its start at login until the next `fxbot` |
 | `fxbot status`, `fxbot logs`, `fxbot open` | What runs and whether it answers, the log, and the page |
 | `fxbot update [<version>]` | As Settings' **Update** does (below) |
@@ -338,6 +419,7 @@ One TypeScript file, run by the archive's own Node.
 **The service:**
 - **A Mac:** `~/Library/LaunchAgents/sh.fxbot.plist`, with `RunAtLoad`, and `KeepAlive` when it exits with an error, started with `launchctl bootstrap gui/<uid>`.
 - **Linux:** `~/.config/systemd/user/fxbot.service`, with `Restart=on-failure`, started with `systemctl --user enable --now`. `loginctl enable-linger` is tried, so fxbot runs with no one logged in and starts at boot. When polkit refuses it, `fxbot` says that fxbot runs while the owner is logged in, and gives the `sudo` command for always.
+  - **Under WSL 2,** linger is how fxbot starts with the distro, since `wsl.exe` opens no login session. So when polkit refuses it, `fxbot` runs `sudo loginctl enable-linger $USER`, after saying why.
 - **With no systemd user manager,** as in a container, `fxbot` runs `fxbot run` detached, with a pid file, and says it won't start at login.
 
 **`fxbot run`:**
@@ -367,7 +449,9 @@ One TypeScript file, run by the archive's own Node.
 
 ### The computer on a Mac
 
-When the plugin asks the machine (`computer.json`), `fxbot run` answers:
+When the plugin asks the machine (`computer.json`), `fxbot run` first checks that the Mac can run the VM: `sysctl -n kern.hv_support` is 1, and an Intel Mac is on macOS 15.5 or newer. When it can't, `computer-status.json` says `failed`, with why: "This Mac can't run the computer's VM: it's a VM itself" when `kern.hv_vmm_present` is 1, or "virtualization isn't available on this Mac". The same holds when Lima fails to start the VM, with Lima's last line.
+
+Otherwise it answers:
 1. **No VM yet:** `limactl create --name fxbot` with this file, then `limactl start fxbot`, with `LIMA_HOME=~/.fxbot/lima`:
 
    ```yaml
@@ -419,6 +503,8 @@ Today's setup, as root once:
   - `--user` adds the login to the engine's group. A running systemd user manager keeps the groups it started with, until the owner's last session ends.
   - So the script also gives the login access to the socket's folder that holds at once: *likely* an ACL with `setfacl`, from the `acl` package, which it installs. M3 checks it.
 - **On a machine where the owner can't use `sudo`,** fxbot runs without the computer, and says so.
+- **In a container,** `fxbot computer on` says what it found (`lxc`, `docker`, …) and why the computer may not work there, and asks `[y/N]` before it runs the setup.
+- **Under WSL 2,** it's the same, with Ubuntu's `sudo`.
 
 ### Updates
 
@@ -447,7 +533,7 @@ Postgres stays at 17. A move to 18 is its own change, with `pg_upgrade`.
 1. It backs up into `~/fxbot-backups/<date>-uninstall`, unless `--purge`.
 2. It stops fxbot, and removes the LaunchAgent or the user unit.
 3. On a Mac, it deletes the VM. On Linux, it gives the computer's `sudo … --remove` command, and runs it when the owner says yes.
-4. It removes `~/.fxbot` and its line in the shell's file.
+4. It removes `~/.fxbot` and its line in the shell's file. Under WSL 2, it also removes `fxbot.lnk` and fxbot's own lines in `.wslconfig`, and leaves the file's other lines.
 5. It says what it kept, and how to install again and restore.
 6. On a Mac, it names Lima's download cache, `~/Library/Caches/lima`, about 330 MB, to remove "if you don't use Lima for anything else".
 
@@ -503,24 +589,29 @@ As Distribution decided:
 - **The site leads with the app:** the home page's first step, the tutorial, and the README's install, with this one line.
 - **The container release stays** for an fxbot that's always on, on a server, reached from other devices, and for older Linux. Its `setup.sh` and its docs stay as they are, under **Host it**.
 - A Linux server can run the app too, with linger, and a VPS without KVM loses nothing, since the computer on Linux uses no VM.
-- **Windows:** WSL 2's Ubuntu 24.04 has glibc 2.39, so the Linux archive *likely* runs there as the container release does. The docs say so once the Windows check passes. A Windows install of its own stays in Distribution.
+- **Windows is the app in WSL 2** ([above](#windows-through-wsl-2)), and a Windows server hosts the container release in WSL 2, as now.
 
 ### The docs
 
-- **New how-to:** **Install fxbot on your computer.** It covers:
-  - the one line, and what it downloads
-  - `fxbot` and the service
-  - the computer by OS, with what each downloads and needs
-  - installing the page as an app (Chrome, Edge, Safari's **Add to Dock**)
-  - while the Mac sleeps
-  - updates, backup and restore, moving from the container release, and uninstall
+- **The home page** (`src/home.tsx`) gets an install for each OS: a switch, **Mac**, **Linux**, and **Windows**, on the top's command and on the **Install it** step.
+  - It's picked from the visitor's OS, where the browser tells it (`navigator.userAgentData.platform`, then the user agent), and is Mac otherwise, as the static page renders it.
+  - Mac and Linux show the one line.
+  - Windows shows two steps. First, when WSL is off: `wsl --install` in PowerShell as administrator, then a restart. Then the one line, in Ubuntu.
+  - Under them: "On a server? Host it with containers", to the container release's how-to, beside "Or ask your AI agent".
+  - The step's words, the computer's FAQ answer ("in a container on your machine"), and the facts name a Mac, Linux, and Windows, at the owner's word on 2026-12-01. [First impressions](../_completed/phases/first-impressions.md) held platform names back until native installs land, which is this phase.
+  - `site.ts`'s `installCommand` becomes the app's line, and the container release's line becomes `hostCommand`.
+- **New how-to:** **Install fxbot on your computer**, with a section for each OS:
+  - **On a Mac:** what it needs (macOS 15, and 15.5 for the computer on Intel), the line, the computer's VM and its download, **Add to Dock** and Chrome's install, and what happens while the Mac sleeps.
+  - **On Linux:** the glibc floor and the distros it names, the line and its question with the password, linger, and Chrome's or Edge's install.
+  - **On Windows:** what it needs (Windows 10 2004 or 11), `wsl --install` and the restart, the line in Ubuntu with its two questions, the computer, and Edge's or Chrome's install.
+  - Then, for all three: `fxbot` and its commands, updates, backup and restore, moving from the container release, and uninstall.
+  - Each section links its stops to **Fix an install**.
 - **Changed:**
-  - **Your first fxbot:** its **You need**, and its install, from the app
-  - **The home page:** the install step and its **Machine** line, which can name a Mac and Linux once this ships ([first impressions](../_completed/phases/first-impressions.md) held platform names back until native installs land)
+  - **Your first fxbot:** its **You need**, and its install, from the app, with a step for each OS
   - **The README's** install and Status
-  - **`agent-setup.txt`:** a Mac and Linux, with the one line and its one question
+  - **`agent-setup.txt`:** a Mac, Linux, and Windows, with the one line and its questions
   - **The computer's reference page:** the VM on a Mac
-  - **Fix an install:** the floors' stops and what to do, and linger
+  - **Fix an install:** the floors' stops and what to do, linger, a container, WSL 1 and WSL without systemd, and a Mac that can't run the VM
   - **The commands reference:** the app's `fxbot`
   - **`CHANGELOG.md`**
 - The container release's pages move under **Host it**, as Distribution planned.
@@ -528,8 +619,10 @@ As Distribution decided:
 ### Not in this phase
 
 - **A desktop app,** Electron or any other, and signing: dropped by the owner on 2026-11-30.
-- **Windows' own install:** in Distribution.
+- **A Windows build of its own,** outside WSL: libfx has none, and WSL 2 is the Linux Windows brings. Distribution's Windows plan is replaced.
+- **Lima on Linux or in WSL,** to keep one way everywhere ([above](#lima-on-linux-and-windows-too)).
 - **A VM for the computer on Linux,** for a machine where root isn't wanted. It needs a network stack of fxbot's own and KVM, and the setup with root works everywhere.
+- **A hosted computer** (Vercel Sandbox, Daytona, E2B), for a machine where the computer can't run. That's a plan of its own, if the owner wants one.
 - **libkrun on Apple silicon,** to give the VM's memory back. Later, once Lima's driver for it leaves experimental.
 - **Postgres for macOS 13 and 14,** built by fxbot. The floor is macOS 15 unless the owner wants it lower ([question 4](#5-open-questions)).
 - **Keeping the Mac awake.** While the Mac sleeps, so does fxbot: routines wait, and a phone can't reach it. The docs say so, and that a Mac that stays on, such as a Mac mini, keeps fxbot on time.
@@ -538,20 +631,22 @@ As Distribution decided:
 
 | Part | Lines |
 | --- | --- |
-| `install.sh` | about 80 |
-| `fxbot.ts`: the service, the parts, the control folder, updates with a way back, backup, restore, uninstall | about 350 |
-| The Mac's VM, in `fxbot.ts` | about 60 |
+| `install.sh`, with where it is and WSL's part | about 130 |
+| `fxbot.ts`: the service, the parts, the control folder, updates with a way back, backup, restore, uninstall | about 370 |
+| The Mac's VM, in `fxbot.ts` | about 70 |
 | The computer plugin and its setup | about 20 |
 | The server's and page's words | about 10 |
+| The home page's switch | about 60 |
 | The workflow | about 150 |
-| Docs | about 250 |
+| Docs | about 320 |
 
 ## 4. Checklist
 
 Each milestone ships on its own. Check on this machine where it can be, in throwaway containers and Lima VMs, and on a Mac from the handoff where it can't.
 
 **The bound:**
-- **Size:** as above, about 670 lines of code and workflow, and the docs.
+- **Size:** as above, about 810 lines of code and workflow, and the docs.
+- **Built and checked here:** M1 to M4. M5 and M6 are the handoffs, on the owner's Mac and Windows PC.
 - **Out of scope:** what's under [Not in this phase](#not-in-this-phase).
 
 **M0. The computer's setup, fixed** (a bug fix, which can ship first in a patch)
@@ -589,6 +684,10 @@ Each milestone ships on its own. Check on this machine where it can be, in throw
   - a CPU it doesn't build for, from a `uname -m` stub
 
   Each stops with its words, and changes nothing.
+- [ ] Where it's installed:
+  - In a podman container here, the one line installs and runs fxbot (detached, with no systemd user manager), asks no computer question, and says why. `fxbot computer on` there says what it found and asks first.
+  - In the Lima VMs above, themselves VMs on a KVM VM, it asks the question as on any machine.
+  - With a `uname -r` stub, WSL 1 stops with its words. WSL 2 with no `/run/systemd/system` stops with how to turn systemd on.
 - [ ] Run again changes nothing on a working install, and finishes a broken one.
 - [ ] Settings' **Update** to a newer test release. A test release that fails to start comes back, with its database restored when it migrated.
 - [ ] `fxbot backup`, and `restore` into a second install. A backup from the container release, made here, restores into the app.
@@ -608,22 +707,32 @@ Each milestone ships on its own. Check on this machine where it can be, in throw
   - the plugin's calls through `FXBOT_COMPUTER_SOCKET`
   - the VM stopped after an idle time set short, and started again by the plugin's next call
 - [ ] `FXBOT_COMPUTER_SOCKET` read by the plugin, and an older fxbot still finding its socket.
+- [ ] WSL's part, here, with stubs of `uname -r`, `systemd-detect-virt`, `cmd.exe`, `powershell.exe`, and `wslpath` on `PATH`, and a scratch folder as the Windows profile:
+  - `.wslconfig`'s two keys written once, marked as fxbot's. An existing file keeps its own lines, and a key it already sets is left and named.
+  - The shortcut's PowerShell command as planned.
+  - The line run again changes nothing.
+  - `fxbot uninstall` takes out only fxbot's lines and the shortcut.
 
-**M4. On a Mac**
-- [ ] [The handoff](#the-mac-handoff)'s checks, run by Claude Code on the owner's Mac, with what it found and fixed committed on the release branch.
+**M4. Docs and the home page**
+- [ ] The how-to, with its three sections, and the changes above. `npm run build-site` checks their links.
+- [ ] The home page's switch, in a browser here: each OS picked by a user agent of its own, Mac when there's none, and the right command for each. Light and dark, on a phone's width and a desktop's.
+- [ ] `npm run typecheck` and `git diff --check` pass, plus a look over the new files.
 
-**M5. Docs**
-- [ ] The how-to, and the changes above. `npm run build-site` checks their links.
+**M5. On a Mac**
+- [ ] [The Mac handoff](#the-mac-handoff)'s checks, run by Claude Code on the owner's Mac, with what it found and fixed committed on the release branch.
+
+**M6. On Windows**
+- [ ] [The Windows handoff](#the-windows-handoff)'s checks, run by Claude Code on the owner's Windows PC, with what it found and fixed committed on the release branch.
 
 **The human runs these:**
-- The first minute as a newcomer sees it, on a Mac: the one line, the waits, and the app in the browser.
-- A real logout and login, and the Mac asleep for 10 minutes or more.
+- The first minute as a newcomer sees it, on a Mac and on Windows: the line (and `wsl --install` on Windows), the waits, and the app in the browser.
+- A real logout and login, and the Mac asleep for 10 minutes or more. On Windows, a real sign-out and sign-in.
 - An Intel Mac, if the owner has one.
-- Installing the page as an app from Safari and from Chrome, and using it for a day.
+- Installing the page as an app from Safari and Chrome on a Mac, and from Edge on Windows, and using it for a day.
 
 ### The Mac handoff
 
-For a Claude Code session on the owner's Mac, once M0 to M3 pass here and the owner has pushed the branch. The owner clones the repository on the Mac, opens Claude Code in it, and says: "Pick up the Mac handoff in docs/phases/mac-support.md."
+For a Claude Code session on the owner's Mac, once M0 to M4 pass here and the owner has pushed the branch. The owner clones the repository on the Mac, opens Claude Code in it, and says: "Pick up the Mac handoff in docs/phases/mac-support.md."
 
 **Read first:**
 - `AGENTS.md` and `CONVENTIONS.md`
@@ -667,6 +776,7 @@ The repository's rules hold there too:
      - another LAN address
    - **IPv6:** whether the VM has an IPv6 route, recorded; if it does, the Mac's own IPv6 addresses refused too.
    - **Timings:** the VM's first start and a second start, recorded.
+   - **The Mac:** `sysctl kern.hv_support kern.hv_vmm_present`, recorded.
    - **Memory:** the VM's resident memory after a computer runs (`ps -o rss` of `limactl`'s VM process), recorded.
    - **Idle:** the VM stopped after an idle time set short, and started again by the next call.
 6. **At login:**
@@ -682,20 +792,64 @@ The repository's rules hold there too:
     - Lima's cache is named
 12. **Web pairing:** what **Reachability** says on the Mac, and a phone on the Mac's Wi-Fi and on cellular if the owner pairs one.
 13. **An agent:** a fresh Claude Code session, given only `agent-setup.txt` (the branch's copy) and "set up fxbot on this Mac", installs it into the check's folders.
-14. **The floors:** a `sw_vers` stub for macOS 14.6 stops the one line with its words. On an Intel answer from a `uname -m` stub, a stub for 15.4 lets fxbot run, and the computer's section says why it can't.
+14. **The floors:** a `sw_vers` stub for macOS 14.6 stops the one line with its words. On an Intel answer from a `uname -m` stub, a stub for 15.4 lets fxbot run, and the computer's section says why it can't. So does a `sysctl` stub answering `kern.hv_support: 0`, with `kern.hv_vmm_present: 1`.
 15. **Intel:** if the owner has an Intel Mac, checks 2, 5, and 11 there. If not, it stays a human check.
 
 **Report back** in the session, and in this checklist: each check passed, failed (with its output), or not run (with why). Fixes are committed on the release branch, code apart from docs, and this plan gains **What the build changed**, with what the Mac taught. The owner pushes.
+
+### The Windows handoff
+
+For a Claude Code session on the owner's Windows PC, once M0 to M4 pass here and the owner has pushed the branch. Claude Code runs on Windows itself, not inside WSL, since some checks restart WSL. The owner clones the repository, opens Claude Code in it, and says: "Pick up the Windows handoff in docs/phases/mac-support.md."
+
+**Read first,** and **the repository's rules:** as the Mac handoff's, with `install.sh`'s WSL part added to the code.
+
+**Keep the owner's Windows as it was:**
+- **A distro of the check's own:** `fxbot-check`, made with `wsl --import` from Ubuntu 24.04's WSL image, with a user who isn't root. It's removed with `wsl --unregister` at the end. The owner's own distros aren't touched.
+- **`.wslconfig`:** copied before the check, and put back byte for byte after it.
+- **`wsl --shutdown` stops every distro,** the owner's too, so the session asks the owner before each one.
+- **The check's own everything** inside the distro, as on the Mac: a port off 8787 and `FXBOT_SERVICE` set. The Startup shortcut gets the check's own name.
+
+**Before it's released:** the `linux-x64` archive comes from the workflow's run on the pushed branch, or is built inside `fxbot-check` by the workflow's steps. It's served from a folder with its `SHA256SUMS`, through `FXBOT_RELEASES_URL`, with the mock model, as on the Mac.
+
+**The checks,** each with its setup printed and exact fields matched:
+1. **Windows and WSL:** Windows' version and `wsl --version`, recorded.
+2. **The line,** in `fxbot-check` (`wsl -d fxbot-check -- sh -c "…"`):
+   - the Linux archive, checked
+   - systemd found, and with it off in `/etc/wsl.conf`, a stop with its words
+   - `fxbot` on `PATH`, the service running, and linger on
+   - `/api/health` from Windows (`Invoke-WebRequest http://127.0.0.1:<port>/api/health`)
+   - Windows' browser opened on the app's first run
+3. **Kept running:**
+   - the question
+   - `.wslconfig` with its two lines, and its own kept
+   - after a `wsl --shutdown` and one start of the distro, with every WSL window closed for 2 minutes, fxbot still answers from Windows
+4. **At sign-in:** the shortcut in the Startup folder. After a `wsl --shutdown`, the shortcut run as Windows runs it, and fxbot answering with nothing else done.
+5. **The computer,** with the line's `sudo`:
+   - **A bot's computer** runs a command, opens Chromium, and reaches the internet.
+   - **Refused from the computer:**
+     - Windows at the distro's gateway
+     - the PC's LAN address, on a port Windows listens on for all addresses (a PowerShell `TcpListener` for the check)
+     - another LAN address
+     - in mirrored mode, if the owner uses it, a service on Windows' own `127.0.0.1`
+   - `uname -r`, WSL's networking mode, and podman's version, recorded.
+6. **Updates, backup, and run again:** once each, as on Linux.
+7. **Uninstall:** `fxbot uninstall --purge` removes the shortcut and fxbot's lines in `.wslconfig`, and leaves the rest. Then `wsl --unregister fxbot-check`, and the owner's `.wslconfig` compared with its copy.
+8. **An agent:** a fresh Claude Code session, given only `agent-setup.txt` (the branch's copy) and "set up fxbot on this Windows PC, in the WSL distro fxbot-check", installs it.
+
+**Report back** as the Mac handoff does, with what Windows taught in **What the build changed**.
 
 ## 5. Open questions
 
 Each has a default the build follows unless the owner changes it.
 
-1. **Where it lives.** *Default:* `~/.fxbot` on both OSes: one path in the docs and the code, and short, as Lima's sockets need. *The other way:* each OS's own folders, as Distribution had them: `~/Library/Application Support/fxbot` and `~/.local/share/fxbot`, with the program apart.
+1. **Where it lives.** *Default:* `~/.fxbot` on every OS: one path in the docs and the code, and short, as Lima's sockets need. *The other way:* each OS's own folders, as Distribution had them: `~/Library/Application Support/fxbot` and `~/.local/share/fxbot`, with the program apart.
 2. **Start at login.** *Default:* yes. `fxbot` turns it on, and `fxbot stop` turns it off until the next `fxbot`. On Linux, with linger, it starts at boot too. *The other way:* only `fxbot autostart on`.
 3. **The computer's question on Linux.** *Default:* the one line asks, `[Y/n]`, with the password, so **Essentials**' computer is ready on the first run. *The other way:* no question, and Settings shows `fxbot computer on` when the computer is added.
 4. **The Mac's floor.** *Default:* macOS 15, from theseus-rs's Postgres. *The other way:* fxbot builds Postgres itself on the Mac runners for macOS 13.5, Node's floor: one more build step, about 10 minutes a release.
 5. **Node 24 or 26.** *Default:* 24.22, LTS until April 2028, with M1's checks on it. The container image, on Node 22 until April 2027, moves to 24 in its own change. *The other way:* 26, the active LTS, until April 2029.
 6. **`limactl`: built, or Lima's own.** *Default:* built from Lima's tag by fxbot's workflow, for macOS 15, since Lima's own says 26. If the handoff's first check shows Lima's own build runs on macOS 15, the workflow can take Lima's archive instead.
 7. **The VM's size.** *Default:* Lima's defaults (up to 4 CPUs and 4 GiB), stopped after 30 idle minutes. *The other way:* a setting for memory, for Macs with 8 GB.
-8. **Which release.** *Default:* M0 on the open branch now, and in a patch if the owner wants it sooner. The rest is the next minor's headline once M4 passes.
+8. **Which release.** *Default:* M0 on the open branch now, and in a patch if the owner wants it sooner. The rest is the next minor's headline once M5 and M6 pass.
+9. **Windows' first step.** *Default:* the home page shows two steps on Windows: `wsl --install` in PowerShell as administrator, when WSL is off, then the line in Ubuntu. *The other way:* one PowerShell line, `irm https://fxbot.sh/install.ps1 | iex`, that turns WSL on when it's off and runs the line inside. It's one more script, checked only on Windows, and a restart and Ubuntu's first start still come between.
+10. **Keeping WSL running.** *Default:* the line asks, then sets `.wslconfig`'s two idle timeouts, which hold for every distro, as Microsoft documents them. *The other way:* leave `.wslconfig` alone, and have the Startup shortcut keep a hidden `wsl.exe` running in fxbot's distro, which holds only that one.
+11. **The computer in a container.** *Default:* the line doesn't ask there, and `fxbot computer on` tries after a warning, since an LXC container with nesting on might run it. *The other way:* `fxbot computer on` refuses in a container.
