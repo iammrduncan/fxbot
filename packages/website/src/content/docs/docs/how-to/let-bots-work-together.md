@@ -20,6 +20,10 @@ Messages between bots don't fill the chat. Each run of them is one small pill, w
 
 When a message expects a reply, that work and that answer go in the pill, since they're for the other bot. What a bot says to you always stays in view, such as what it made of an answer it got. If you write while a bot is on a folded message, the rest of that turn shows, so what you said never disappears.
 
+## Ask what they're doing
+
+Ask a bot how your other bots are doing, or what's going on: it looks without waking any of them. For each bot it can message, it sees the line you gave it, whether it's working, held up waiting, such as on a card for you, or idle, when it last finished a turn, and how its latest reply starts. With the herdr plugin, it checks herdr's coding agents too. Messages 0.4.0 and newer.
+
 ## Tag a bot
 
 In a bot's chat, type `@` to list the bots it can reach, and pick one. It goes in your message as a chip with its face. The bot then knows exactly which one you mean, which matters when two have the same name: each shows the line from its settings, to tell them apart. Other plugins add to the list after the bots, such as [herdr](/docs/how-to/work-with-herdr-agents/#tag-an-agent)'s agents.

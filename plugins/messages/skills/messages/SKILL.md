@@ -7,6 +7,10 @@ description: Use before you message another of the owner's bots, when the owner 
 
 You can message the owner's other bots with `messages_send`. Your instructions list them, each with a line on what it does, when the owner wrote one. A message wakes the bot in its own chat, where it works with all it has, and the owner can read along. It can't see your chat.
 
+## What they're doing
+
+For "what's going on", "how are my bots doing", or "the lab", call `messages_bots` before you answer: each bot's role, whether it's working, waiting, or idle, and how its latest reply starts. It wakes no one, where a message would. When you have `herdr_agents`, check the coding agents too, and answer for both.
+
 ## When to message one
 
 - The owner asks you to: "ask Philly what broke staging". A tag in their words, `[@Name](/profiles/<id>)`, means exactly that bot: give its id as `to`.

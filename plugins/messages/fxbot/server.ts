@@ -73,6 +73,8 @@ export default async function setup(fx: PluginApi) {
   // chat's running turn. A conversation that turn begins carries them on, so the bots it reaches know what was asked.
   const ownerWords = new Map<string, string[]>();
   const running = new Map<string, string>();
+  // When each bot last finished a turn, in any of its chats, since fxbot started: for messages_bots.
+  const lastTurn = new Map<string, number>();
 
   const all = () => fx.bots.list() as Promise<Bot[]>;
   const nameOf = async (id: string) => (await all()).find((bot) => bot.id === id)?.name ?? "A bot that's gone";
@@ -314,6 +316,7 @@ export default async function setup(fx: PluginApi) {
     if (event.tool !== "messages_send") lastTo.delete(event.messageId);
   });
   fx.on("turn.end", async (event) => {
+    lastTurn.set(event.bot, Date.now());
     over.add(event.messageId);
     if (over.size > 200) over.delete(over.values().next().value!);
     clearTimeout(timers.get(event.messageId));
@@ -330,7 +333,7 @@ export default async function setup(fx: PluginApi) {
     const shared = (name: string) => bots.filter((bot) => bot.name === name).length > 1;
     const names = bots.map((bot) => `${bot.name}${shared(bot.name) ? ` (${bot.id})` : ""}${about.get(bot.id) ? ` (${about.get(bot.id)})` : ""}`);
     event.instructions.push(
-      `You can message the owner's other bots with messages_send: ${joinNames(names)}. A message wakes them in their own chat, where the owner can read it. They can't see this chat, so say everything they need, and give each piece of work one owner. Their reply comes later, as a new message: don't wait for it. A tag in the owner's words, such as [@Bob](/profiles/<id>), means exactly that bot: give that id as \`to\`.`,
+      `You can message the owner's other bots with messages_send: ${joinNames(names)}. A message wakes them in their own chat, where the owner can read it. They can't see this chat, so say everything they need, and give each piece of work one owner. Their reply comes later, as a new message: don't wait for it. A tag in the owner's words, such as [@Bob](/profiles/<id>), means exactly that bot: give that id as \`to\`. To see what they're doing, such as when the owner asks how their bots are or what's going on, use messages_bots, which wakes no one.`,
     );
   });
 
@@ -386,6 +389,35 @@ export default async function setup(fx: PluginApi) {
     }
     return { answer: `Sent to ${to.name} as m:${row.id}.`, sent: to.id };
   }
+
+  // The other bots at a glance, for a question about what's going on: messaging each one would wake it, run a turn, and
+  // answer later. Their latest replies are their words, so they're quoted.
+  const ago = (ms: number) => {
+    const minutes = Math.round(ms / 60_000);
+    return minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : minutes < 48 * 60 ? `${Math.round(minutes / 60)} h ago` : `${Math.round(minutes / 1440)} days ago`;
+  };
+  fx.tool({
+    name: "bots",
+    description:
+      "The owner's other bots you can message, at a glance: what each is for, whether it's working now, held up waiting (such as on a card for the owner), or idle, when it last finished a turn, and how its latest reply starts. It wakes no one. Use it for questions like what's going on, how the owner's bots are doing, or what the lab is up to.",
+    inputSchema: { type: "object", properties: {} },
+    idempotent: true,
+    safe: true,
+    async execute(_input: unknown, call: Call) {
+      // fx.bots.list() gives whole profiles: whether each is in a turn, held up by a plugin, and its latest reply's start.
+      const bots = (await reachable(call.bot)) as (Bot & { busy: boolean; waiting: boolean; preview: string | null })[];
+      if (!bots.length) return "There are no other bots you can message, so none to show.";
+      const about = new Map((await fx.sql<{ bot: string; about: string }[]>`select bot, about from roles`).map((role) => [role.bot, role.about]));
+      return bots
+        .map((bot) => {
+          const state = bot.waiting ? "Waiting, held up by a plugin, such as on a card for the owner" : bot.busy ? "Working now" : "Idle";
+          const last = lastTurn.get(bot.id);
+          const reply = bot.preview?.trim() ? `Its latest reply starts: "${bot.preview.trim().slice(0, 200)}"` : "No reply yet.";
+          return [`${bot.name} (${bot.id})${about.get(bot.id) ? `: ${about.get(bot.id)}` : ""}`, `${state}. ${last ? `Last finished a turn ${ago(Date.now() - last)}.` : "No turn finished since fxbot started."}`, reply].join("\n");
+        })
+        .join("\n\n");
+    },
+  });
 
   fx.tool({
     name: "send",
