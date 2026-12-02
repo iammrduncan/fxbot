@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Builds fxbot's app archive for one target, out/app/fxbot-<version>-<target>.tar.gz, which unpacks to <version>/ with
-# node/, app/, postgres/, llama/, computer/, and on a Mac lima/ (docs/_completed/phases/mac-support.md). The release workflow runs
-# it on a runner of the target's own OS and CPU, and a check runs it the same way. On Linux, pgvector and llama-server
-# are built in a debian:12 container, with podman or docker, so they need nothing newer than Debian 12's glibc, as
-# Postgres's own build does. A Mac's needs Xcode's tools and Go. Last, it starts the archive once: fxbot answers, and
-# pgvector loads. FXBOT_BUILD_VERSION names the version, for checks; FXBOT_BUILD_CACHE keeps the downloads.
+# node/, app/, postgres/, llama/, computer/, and on a Mac lima/ (docs/_completed/phases/mac-support.md). The release
+# workflow runs it on a runner of the target's own OS and CPU, and a check runs it the same way. On Linux, pgvector and
+# llama-server are built on Debian 12, in a container, with podman or docker, so they need nothing newer than Debian
+# 12's glibc, as Postgres's own build does. llama-server is built with gcc 14's image of Debian 12, since Debian's gcc
+# 12 doesn't know its armv9.2 variant. A Mac's needs Xcode's tools and Go. Last, it starts the archive once: fxbot
+# answers, and pgvector loads. FXBOT_BUILD_VERSION names the version, for checks; FXBOT_BUILD_CACHE keeps the downloads.
 set -euo pipefail
 
 target=${1:?name a target: darwin-arm64, darwin-x64, linux-x64, or linux-arm64}
@@ -113,9 +114,10 @@ if [ "$os" = darwin ]; then
   cp -P "$bin/llama-server" "$bin"/*.dylib "$bin/LICENSE" "$stage/llama/"
 else
   source_at ggml-org/llama.cpp "${llama[0]}" "${llama[1]}" "$work/llama.cpp"
-  engine run --rm -v "$work/llama.cpp:/src" docker.io/library/debian:12 bash -c "
-    apt-get update -qq && apt-get install -y -qq --no-install-recommends cmake g++ make >/dev/null &&
-    cmake -S /src -B /src/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON \
+  engine run --rm -v "$work/llama.cpp:/src" docker.io/library/gcc:14-bookworm bash -c "
+    apt-get update -qq && apt-get install -y -qq --no-install-recommends cmake >/dev/null &&
+    cmake -S /src -B /src/build -DCMAKE_C_COMPILER=/usr/local/bin/gcc -DCMAKE_CXX_COMPILER=/usr/local/bin/g++ \
+      -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON \
       -DGGML_CPU_ALL_VARIANTS=ON -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF \
       -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DCMAKE_INSTALL_RPATH='\$ORIGIN' -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
       -DCMAKE_EXE_LINKER_FLAGS='-static-libstdc++ -static-libgcc' -DCMAKE_SHARED_LINKER_FLAGS='-static-libstdc++ -static-libgcc' \
