@@ -622,7 +622,7 @@ As Distribution decided:
 - **A Windows build of its own,** outside WSL: libfx has none, and WSL 2 is the Linux Windows brings. Distribution's Windows plan is replaced.
 - **Lima on Linux or in WSL,** to keep one way everywhere ([above](#lima-on-linux-and-windows-too)).
 - **A VM for the computer on Linux,** for a machine where root isn't wanted. It needs a network stack of fxbot's own and KVM, and the setup with root works everywhere.
-- **A hosted computer** (Vercel Sandbox, Daytona, E2B), for a machine where the computer can't run. That's a plan of its own, if the owner wants one.
+- **A hosted computer** (Vercel Sandbox, Daytona, E2B), for a machine where the computer can't run. That's a plan of its own, [Hosted computer](../../phases/hosted-computer.md), planned on 2026-12-02.
 - **libkrun on Apple silicon,** to give the VM's memory back. Later, once Lima's driver for it leaves experimental.
 - **Postgres for macOS 13 and 14,** built by fxbot. The floor is macOS 15 unless the owner wants it lower ([question 4](#5-open-questions)).
 - **Keeping the Mac awake.** While the Mac sleeps, so does fxbot: routines wait, and a phone can't reach it. The docs say so, and that a Mac that stays on, such as a Mac mini, keeps fxbot on time.
