@@ -2,7 +2,7 @@
 
 Each release of fxbot, newest first. A release that adds migrations, bumps libfx, or needs a step by hand opens with **Before upgrading**. Lines for the next release collect under Unreleased. GitHub Releases and Settings show a short version of each section.
 
-## Unreleased
+## 0.14.0 (2026-12-02)
 
 **Before upgrading.** No database changes. fxbot moves to libfx 0.0.18, and chats carry on as they were. With the computer, update Computer to 0.6.2 from **Plugins**, then run `sudo fxbot computer on` once. Update Messages to 0.4.0.
 
