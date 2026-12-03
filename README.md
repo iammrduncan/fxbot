@@ -99,10 +99,10 @@ In order of execution priority. Checked phases are built. Each is marked **core*
 - [ ] [Claude's own API](docs/phases/claude-messages.md) (core; on hold until libfx is checked again): Claude by key over Anthropic's Messages API, with prompt caching, thinking at a bot's effort, cache counts in a turn's usage, and cache keys for the providers that want one ([#18](https://github.com/iammrduncan/fxbot/issues/18)). Meanwhile, Claude by key caches through AI Gateway
 - [ ] [Gateways](docs/phases/gateways.md) (plugins, with a small core hook): talk to bots from the chat apps you already use, as the owner, in the same conversation the app shows
 - [ ] [Telegram and Discord](docs/phases/telegram-and-discord.md) (plugins): the first two gateways
-- [ ] [Distribution](docs/phases/distribution.md) (core; replaced by Mac support): fxbot as one download per OS with a desktop app; its Mac, Linux, and Windows parts moved to Mac support, and the desktop app is dropped
+- [x] [Distribution](docs/phases/distribution.md) (core; replaced by Mac support): fxbot as one download per OS with a desktop app; its Mac, Linux, and Windows parts moved to Mac support, and the desktop app is dropped
 - [ ] [Triggers](docs/phases/triggers.md) (plugins): webhooks and new email start a bot's turn
-- [ ] [Context management](docs/phases/context-management.md) (core): one never-ending chat that fits the model's context window, past the compaction libfx does
-- [ ] [Past sessions](docs/phases/past-sessions.md) (core): earlier conversations stay browsable
+- [x] [Context management](docs/phases/context-management.md) (core): one never-ending chat that fits the model's context window, past the compaction libfx does
+- [x] [Past sessions](docs/phases/past-sessions.md) (core): earlier conversations stay browsable
 - [ ] [Knowledge base](docs/phases/knowledge-base.md) (plugin): knowledge the bots draw on
 - [ ] [hc](docs/phases/hc.md) (plugin, with a second door on the machine; deferred until the owner approves installing herdr-core): bots run coding agents of their own, such as Claude Code, in terminals that stay alive on any of the owner's machines, through herdr-core, hear back when one's turn ends, and the owner watches them live in fxbot
 - [ ] [X feed](docs/phases/plugin-x-feed.md) (plugins): bots read X (Twitter) for free with tools of their own, posts, search, mentions, followers, and lists, from X's public pages, its embeds, and FxTwitter, or through a signed-in tab on the bot's computer, and watches start a turn when someone posts or the owner is mentioned
@@ -113,7 +113,7 @@ In order of execution priority. Checked phases are built. Each is marked **core*
 - [ ] [Image and video generation](docs/phases/media-generation.md) (plugin): bots create images and video
 - [ ] [Voice memos](docs/phases/voice-memos.md) (plugin): send a bot a recorded voice memo
 - [ ] [Phone: Telnyx](docs/phases/phone-telnyx.md) (plugin): a carrier for phone, the same call for about a third of the price, on Phone v2's SIP user agent
-- [ ] [Phone calls](docs/phases/phone-calls.md) (plugin): call a bot from your phone. A bot calling you is built in Phone, and talking in the app is Phone v2
+- [x] [Phone calls](docs/phases/phone-calls.md) (plugin): call a bot from your phone. A bot calling you is built in Phone, and talking in the app is Phone v2
 
 The previous design and spike are in [archive/](archive/README.md). The git host may still use the old repository name until the owner renames it.
 
