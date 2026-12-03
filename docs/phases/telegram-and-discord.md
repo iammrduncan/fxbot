@@ -1,10 +1,560 @@
-# Telegram and Discord
+# Telegram and Discord: the first two gateways
 
-The owner messages their bots from Telegram or Discord, as from fxbot's own app.
+The owner talks to their bots from Telegram or Discord. Each chat app is a small plugin on [Gateways](gateways.md), which does what every chat app shares: pairing, which bot a message is for, following replies, cards, Stop, and files. The two plugins are only their apps.
 
-**Plugins,** `telegram` and `discord`, the first two [gateways](gateways.md), on the hook they share:
-- **Telegram:** the owner makes a bot with Telegram's @BotFather and pastes its token in the plugin's settings. "Just a bot token," as OpenClaw puts it, makes it the quickest to set up. The plugin long-polls Telegram's Bot API, so it needs only outgoing connections. A reply grows by editing its message, and a card that waits for the owner comes as inline buttons.
-- **Discord:** the owner makes an application with a bot user in Discord's developer portal and pastes its token. The plugin holds Discord's gateway, an outgoing WebSocket. The owner talks to their bots in direct messages, or in a private server with a channel for each bot.
-- **Pairing:** each pairs the owner's own account with a code from fxbot, and answers no one else, as [Gateways](gateways.md) sets out.
+- **Telegram:**
+  - **Setup:** the owner makes a bot with Telegram's @BotFather and pastes its token.
+  - **Connection:** fxbot asks Telegram for new messages with long polling.
+  - **Places:** each fxbot bot gets a topic in the owner's chat with the Telegram bot.
+- **Discord:**
+  - **Setup:** the owner makes an app in Discord's Developer Portal, pastes its token, and adds it to a server of their own.
+  - **Connection:** fxbot holds Discord's gateway, a WebSocket it opens.
+  - **Places:** each fxbot bot gets a channel in that server, where it writes with its own name and face. The direct messages with the Discord bot are the main chat.
+- **Both dial out, with no dependencies:** Telegram is plain `fetch`, and Discord is `fetch` with Node's own `WebSocket`.
 
-Not planned yet.
+Status: planned on 2026-12-03 at the owner's word, not built. Build it after [Gateways](gateways.md). Researched the same day:
+- **Telegram:** the Bot API at 10.5 (2026-11-22), from core.telegram.org's API, changelog, FAQ, and features pages. For errors and caps the docs don't spell out, the source of Telegram's own Bot API server (`tdlib/telegram-bot-api`).
+- **Discord:** Discord's docs repository at `0a2391b` (2026-12-02), and Node 22's docs.
+- **How others connect these two apps:**
+  - OpenClaw at `6d6b1a8fe`, Hermes Agent at `9394b567`, eve at `9a8da11`
+  - the Chat SDK's Telegram and Discord adapters at 4.45.0
+  - Pi p2 at `4fcd17e`
+- **The directive's other references** have nothing on these two apps ([Gateways](gateways.md#the-references)).
+- **Not run against Telegram or Discord.** No token was used, so what's below comes from the docs and the source. What only a real account can show is in the checklist's [first part](#4-checklist).
+
+## What the owner asked
+
+The stub, kept whole:
+- "**Telegram:** the owner makes a bot with Telegram's @BotFather and pastes its token in the plugin's settings. 'Just a bot token,' as OpenClaw puts it, makes it the quickest to set up. The plugin long-polls Telegram's Bot API, so it needs only outgoing connections. A reply grows by editing its message, and a card that waits for the owner comes as inline buttons."
+- "**Discord:** the owner makes an application with a bot user in Discord's developer portal and pastes its token. The plugin holds Discord's gateway, an outgoing WebSocket. The owner talks to their bots in direct messages, or in a private server with a channel for each bot."
+- "**Pairing:** each pairs the owner's own account with a code from fxbot, and answers no one else, as [Gateways](gateways.md) sets out."
+
+Then, on 2026-12-03: "use @docs/research-directive.md and plan out @docs/phases/gateways.md and @docs/phases/telegram-and-discord.md in depth."
+
+The research changes one thing in the stub. Discord's "direct messages, or a private server" are both in the plan, because a Discord bot can't message someone it shares no server with. The owner makes a server either way, so each bot gets a channel there, and the direct messages are the main chat.
+
+## 0. Core or plugin
+
+**Plugins: `telegram` and `discord`. Each names `gateways` under `needs`, with `{ "gateway": 1 }`. Core gets nothing beyond [Gateways](gateways.md#core-three-hooks-0150)' hooks.**
+- **Each is only its app:** the connection, the places, how a message looks there, buttons, and files. That's the split phone makes with its carriers: `phone-signalwire` is only the line.
+- **The token is a sealed setting of the plugin's own** (`isSecret`), as phone-signalwire's is, and a new token reconnects through the `settings` hook.
+  - fxbot's providers, which keep keys too, put a key only in request headers (`fx.providers.fetch` and `socket`).
+  - Telegram's token goes in the address of every request. Discord's goes in the first message on its gateway.
+  - Either way, the token stays on the server.
+- **No dependencies.** Node 22 has `fetch`, `FormData`, `Blob`, and `WebSocket`, and no plugin in `plugins/` has runtime dependencies today. The libraries cost far more than they'd save:
+  - **grammY** would save about 200 lines of Telegram's transport, for 10 packages.
+  - **discord.js** is 25 packages and about 18 MB.
+  - **OpenClaw** wrote its own Discord client rather than use it, and polls Telegram with plain `fetch`.
+- **No page.** Each plugin's settings form in Plugins takes its token. Settings › **Gateways** shows its status and pairing, and its places.
+
+## 1. Research
+
+### Telegram
+
+**New messages, without a public address** ([getUpdates](https://core.telegram.org/bots/api#getupdates)):
+- **Two ways in, never both:** `getUpdates` long polling, or a webhook. Telegram keeps an update up to 24 hours until a bot confirms it, by asking from a higher `offset`.
+- **The poll:** Telegram's server caps `timeout` at 50 seconds (`LONG_POLL_MAX_TIMEOUT`).
+- **Starting without an offset:** update ids count up, but after a week with no updates the next one is random. So a run starts without an offset, which gets the oldest unconfirmed updates.
+- **Errors:**
+  - A second poller on one token gets 409, "terminated by other getUpdates request". So does polling while a webhook is set. `deleteWebhook` clears it, and keeps waiting updates unless it's told to drop them.
+  - A revoked token gets 401.
+  - Too many requests get 429, with `retry_after` in seconds.
+- **Checking a token:** `getMe` answers the bot's id and username, and since 10.5, whether topics are on.
+
+**Pairing:**
+- **The link:** `https://t.me/<bot>?start=<code>` opens the bot with a **Start** button, even for someone who started it before. The bot gets `/start <code>`. The code can be up to 64 characters of `A-Z a-z 0-9 _ -`.
+- **The sender:** in a private chat, `from.id` is the account's id, set by Telegram. Ids fit in a JavaScript number.
+- **Strangers:** anyone can find a bot by its username and write to it, and the bot gets every message in private chats. Telegram has no setting that locks an ordinary bot to its owner. Managed bots can be locked, so the lock has to be fxbot's.
+
+**A place for each bot,** four ways:
+- **(a) A Telegram bot for each fxbot bot,** each made in @BotFather:
+  - Each has its own token, name, and avatar.
+  - That's one poll for each, and each one opened once by the owner, since a bot can't write first.
+- **(a′) The same, made from one token with managed bots** (9.6):
+  - A link the bot shows makes a new bot, which the owner confirms in Telegram, and `getManagedBotToken` hands over its token.
+  - It's from April 2026, and it still means one poll for each bot.
+- **(b) One bot, with a topic for each fxbot bot:**
+  - **How:** topics in private chats came in 9.3, bots make them with `createForumTopic` since 9.4, and since 10.5 a bot turns them on itself with `setMySettings` (`has_topics_enabled`). `allows_users_to_create_topics: false` keeps the list to the bot's own.
+  - **A topic's look:** its name is 1–128 characters, with one of six icon colors or a custom emoji, and no photo.
+  - **Messages:** sending to a topic is `message_thread_id`. A message outside every topic is in General.
+  - **A deleted topic:** Telegram sends no update. A send to it fails.
+- **(c) One chat,** where each message names the bot.
+
+**Showing a reply as it's written:**
+- **`sendMessageDraft`** (9.3, every bot since 9.5) animates a draft for 30 seconds, which then has to be sent as a real message.
+  - Since 10.3, `can_stop` shows a Stop button, and the bot gets `stopped_message_generation`.
+  - Drafts share a limit with typing: 20 in 5 seconds and 40 in 30, for each chat.
+  - "Not all Telegram clients currently support rendering multiple live drafts" in one topic.
+- **`editMessageText`** edits a sent message. An edit with nothing new answers 400, "message is not modified".
+- **No documented rate for edits.** The FAQ says to send about one message a second in a chat, and a 429 says how long to wait.
+- **Lengths:** a message holds 4096 characters after formatting, and a caption 1024.
+
+**Formatting:**
+- **HTML** needs only `<`, `>`, and `&` escaped. It has bold, italic, underline, strikethrough, spoilers, links, code, code blocks with a language, and quotes, expandable ones too.
+- **MarkdownV2** needs 18 characters escaped outside code, which a model's text breaks easily.
+- **A bad tag fails the whole message** with 400. Sent again with no `parse_mode`, as plain text, it can't fail that way.
+- **Plain messages have no headings, lists, or tables.**
+- **Rich messages** (10.1) take GitHub-flavored Markdown, tables included.
+
+**Buttons, typing, and commands:**
+- **Inline buttons** carry 1–64 bytes of `callback_data`, and since 9.4 a `style` (success, danger, or primary).
+- **A press:** the app shows a spinner until `answerCallbackQuery`, which can show a short message. An answer that comes too late fails with "query is too old".
+- **Typing:** `sendChatAction` shows typing for "5 seconds or less", in a topic with `message_thread_id`.
+- **Commands:** `setMyCommands` can show the menu in one chat only (`BotCommandScopeChat`).
+
+**Files:**
+- **In:** a bot downloads files of up to 20 MB, with `getFile`, from `https://api.telegram.org/file/bot<token>/<path>`.
+  - A photo comes in several sizes, and a document with its name and type.
+  - Several photos sent together come as separate messages with one `media_group_id`.
+- **Out:** uploads take up to 10 MB for a photo and 50 MB for anything else, as `multipart/form-data`.
+
+### Discord
+
+**The gateway** (`events/gateway.mdx`):
+- **Connecting:** `GET /gateway/bot` gives the address, and how many new sessions are left today. Then `?v=10&encoding=json`, with plain JSON and no compression.
+- **Heartbeats:** Hello gives the interval, and the first heartbeat goes after a random part of it. No ACK between two heartbeats means the connection is dead. Close it with any code but 1000 or 1001, then resume.
+  - Node 22's `WebSocket` refuses to close with 1001, but takes 4000. That was tried on this machine.
+- **Identify and resume:** Identify sends the token and the intents. READY answers a session id and an address to resume at. A resume (op 6) replays what was missed.
+- **Close codes:** 4004 (a bad token), 4010–4013, and 4014 (an intent that isn't on) mean stop. 4007 and 4009 mean a new session. The rest mean resume.
+- **"An app gets 1000 IDENTIFY calls per 24 h."** At the limit, Discord ends every session, resets the bot's token, and emails the owner. Resuming doesn't count.
+- **Sending:** 120 events in 60 seconds, each at most 4096 bytes.
+
+**Intents:**
+- **The bits:** servers `1<<0`, server messages `1<<9`, direct messages `1<<12`, and message content `1<<15`. Interactions need no intent.
+- **Message content is privileged.** Without it, a message's text, files, and buttons come empty, except in direct messages to the bot, mentions of it, and replies to it. So direct messages work without it, and a channel for each bot needs it.
+- **Since 2026-06-10, an app under 10,000 users just switches it on.** That's **Bot › Privileged Gateway Intents** in the portal.
+  - `PATCH /applications/@me` can set the `_LIMITED` flag (`1<<19`). That's documented, not tried.
+  - Asking for an intent that isn't on closes the connection with 4014.
+
+**Where a bot can talk:**
+- **A bot can't write to someone it shares no server with** (50278).
+- **Bots can't make servers,** since 2025-07-15.
+- **So the owner makes a server, and adds the bot with a link:**
+  - The link is `https://discord.com/oauth2/authorize?client_id=<app>&scope=bot+applications.commands&permissions=<bits>&integration_type=0`.
+  - With **Public Bot** off, only the app's owner can add it to a server.
+- **`GET /applications/@me`** answers the app's id, owner, `bot_public`, and `flags`.
+
+**A channel and a face for each bot:**
+- **The channel:** `POST /guilds/{id}/channels` makes a text channel, with Manage Channels, and permission overwrites that hide it from everyone else. A server holds 500 channels.
+- **The face:** `POST /channels/{id}/webhooks` makes a webhook with a name and an avatar given as image data (`data:image/png;base64,…`), with Manage Webhooks. Its token is a secret. Webhooks post and edit messages with `?wait=true`.
+- **Buttons on a webhook's messages:** "Application-owned webhooks can always send components," and a webhook's `application_id` is "the bot/OAuth2 application that created this webhook". So a webhook the bot makes should send working buttons. The docs imply this and don't say it outright.
+- **Typing** shows the Discord bot's name, not the webhook's.
+
+**Buttons, without a public address:**
+- **Over the gateway:** interactions come over the gateway unless the app sets an Interactions Endpoint URL, never both. The Chat SDK's adapter says the same: "For resident gateway-only apps, leave the Interactions Endpoint URL unset."
+- **Answering:** within 3 seconds, by `POST /interactions/{id}/{token}/callback`. Type 6 acknowledges with nothing shown, and type 4 with the ephemeral flag answers only the presser.
+- **Buttons:** five to a row, a `custom_id` of 1–100 characters, and styles grey, green, and red.
+
+**Replies:**
+- **No streaming API.** A reply grows by editing, and only a new message notifies. A message holds 2000 characters.
+- **Rate limits** come in each response's headers (`X-RateLimit-Remaining`, `-Reset-After`), and a 429 has `retry_after`. Discord says not to hard-code them.
+- **Typing** (`POST /channels/{id}/typing`) lasts 10 seconds.
+- **Formatting:**
+  - Discord shows most Markdown: bold, italic, strikethrough, headings to `###`, lists, quotes, code, code blocks, and links. It has no tables.
+  - `allowed_mentions: { parse: [] }` keeps a message from pinging anyone, on each create and each edit.
+  - The `SUPPRESS_EMBEDS` flag hides link previews.
+
+**Files and history:**
+- **Size:** 20 MiB a file since 2026-09-03, for bots and webhooks, as `multipart/form-data` with `payload_json`.
+- **Downloading:** a file's address is signed and expires, so it's downloaded when it comes.
+- **Voice messages** are an audio file with `IS_VOICE_MESSAGE`.
+- **History:** Discord doesn't replay what a new session missed. `GET /channels/{id}/messages?after=` reads it, with Read Message History.
+
+### How others connect these two apps
+
+- **OpenClaw** (`6d6b1a8fe`):
+  - **Telegram:**
+    - It goes out as HTML, with one plain-text fallback on "can't parse entities". "Message is not modified" counts as done.
+    - Edits are about 1 second apart, and splits are at 4000 characters.
+    - It tried `sendMessageDraft` for answers and replaced it with "durable message edits ... so generated replies no longer flicker through draft-to-message transitions that look like duplicates" (`CHANGELOG/2026.4.29.md`).
+    - Rich messages are opt-in, since "some current ... clients render accepted rich messages as unsupported".
+    - Approvals are inline buttons with compact data (`tga1:`).
+    - Typing is renewed every 4 seconds.
+    - A 401 loop "can trigger Telegram abuse enforcement and bot deletion", so it backs off from 1 second to 5 minutes.
+    - In topics, General takes sends without `message_thread_id`, and typing with it.
+  - **Discord:**
+    - Its own gateway client is 470 lines on `ws`, with no discord.js. It prefers resuming, and identifies fresh after 3 failed resumes. Backoff is up to 30 seconds.
+    - Edits are 1.2 seconds apart.
+    - Its recommended setup is a private server with a channel for each agent. Its docs tell the owner to turn on the server's **Direct Messages** privacy setting, because "Discord must let the bot DM you".
+    - Webhooks give subagent threads their own names and faces, and it falls back to the bot when one fails.
+- **Hermes Agent** (`9394b567`):
+  - **Telegram:**
+    - It sends MarkdownV2 through a 792-line converter. Escaping "took 4096 down to 4 on dense punctuation".
+    - Edits are 0.8 seconds apart, doubling on flood control.
+    - After a 409, "Telegram holds its getUpdates session ~30s", and dropping pending updates "silently discarded every message sent during the conflict". It keeps them now.
+    - With streaming on, which it isn't by default, it prefers drafts and falls back to edits. Its code notes that topics in private chats often refuse drafts.
+  - **Discord:** it reads the app's owner from `GET /applications/@me`. Button views wait 300 seconds.
+- **eve** (`9a8da11`):
+  - **Telegram:** webhooks, plain text ("Markdown shows as typed"), and splits at 4096. Buttons carry compact ids (`eve:<base36>`) kept in its own state.
+  - **Discord:** direct messages and mentions come only over the gateway, through a separate relay process. Its gateway connection is 255 lines on Node's own `WebSocket`. "Messages sent while the relay is down are lost."
+- **The Chat SDK** (4.45.0):
+  - **Telegram:** `mode: "polling"` needs "no public endpoint", and deletes a webhook first. Edits are at least 1.1 seconds apart in private chats. Drafts are off by default, since Telegram's apps show them differently.
+  - **Discord:** its adapter is on discord.js.
+- **Pi p2** (`4fcd17e`):
+  - A Discord bot on discord.js, in server channels only.
+  - It reads each channel's history from a cursor after it was down.
+  - Typing is refreshed every 8 seconds.
+
+## 2. Key takeaways
+
+1. **Telegram: one long poll for each token,** with a 50-second timeout and no saved offset.
+   - A 409 means another program polls the token. Wait, and never drop what's waiting.
+   - A 401 stops until the token changes.
+2. **Telegram: topics give each bot a place from one token,** and the bot turns them on itself. Managed bots could make each fxbot bot its own Telegram contact later.
+3. **Edit, about once a second, rather than draft.** OpenClaw dropped drafts for answers after they flickered and duplicated, the Chat SDK leaves them off by default, and topics often refuse them. So a reply grows by editing, as the stub says.
+4. **Telegram HTML, not MarkdownV2,** with plain text when Telegram refuses it.
+5. **Discord: a small gateway client that resumes before it identifies,** since too many new sessions in a day resets the owner's token. Stop on the close codes that say so, and say why.
+6. **Discord needs a server the owner makes.** A channel and a webhook for each bot gives each its own name and face. The direct messages are the main chat.
+7. **Discord's buttons come over the gateway.** Whether a bot-made webhook's buttons come too is implied by the docs, so it's the first thing to try.
+8. **Neither needs a library,** and both fit in about 1,100 lines.
+
+## 3. Implementation
+
+### `telegram` 0.1.0
+
+A plugin in `plugins/telegram/`:
+- `minFxbot` 0.15.0, and `needs: { "gateways": { "gateway": 1 } }`
+- no migration and no page. Pairing, places, and where messages came from are gateways', and what a poll has handled lasts only the run.
+- one setting: `token`, **The token @BotFather gave your bot**, `isSecret`
+
+`FXBOT_TELEGRAM_API`, read once at start, points it at another address than `https://api.telegram.org`, for checks only, as phone-signalwire's plan did with `FXBOT_PHONE_RELAY`.
+
+**The connection:**
+- **`call(method, params)`** is a POST to `/bot<token>/<method>`, as JSON, or as `FormData` with a file, with a 60-second timeout. It reads `ok`, `error_code`, `description`, and `retry_after`.
+  - The token is in the address, so an error names only the method, the code, and Telegram's description. Never the address.
+- **At start, and when the token changes:**
+  - The token's shape is checked: digits, a colon, the secret, at most 80 characters.
+  - `getMe` gives the bot's username, for the status, "Connected as @ada_fxbot".
+  - `getWebhookInfo`: a webhook set on the token is removed with `deleteWebhook`, keeping what waits, and the status says so.
+- **The poll:** `getUpdates` with `timeout: 50` and `allowed_updates: ["message", "callback_query", "my_chat_member"]`, then again from the last `update_id` + 1.
+  - The first poll has no offset, so it gets what waited while fxbot was off.
+  - Ids already handled in this run are skipped.
+- **Errors:**
+  - **409:** "Another program is using this token, such as another fxbot. Give each its own bot." It tries again a minute later.
+  - **401:** "Telegram doesn't accept this token. Make a new one with /token in @BotFather." It stops until the token changes.
+  - **429:** it waits `retry_after`.
+  - **Anything else:** it backs off from 1 second to 5 minutes, with jitter.
+- **`fx.signal`** ends the poll when the plugin unloads.
+- **`my_chat_member`** says when the owner blocks the bot, and the status says so.
+
+**Places: a topic for each bot, in the owner's chat with the Telegram bot.**
+- **When the owner pairs:**
+  - `setMySettings` turns topics on, with `allows_users_to_create_topics: false`.
+  - `setMyCommands`, for the owner's chat only, lists `/stop`, `/bots`, `/help`, `/fresh`, and `/compact`.
+- **`place(bot)`:**
+  - `createForumTopic` in the owner's chat, named after the bot, in whichever of Telegram's six icon colors is nearest the bot's color.
+  - A new name is `editForumTopic`.
+  - The place's id is the topic's `message_thread_id`.
+- **The main chat, `""`, is General.**
+- **A send to a topic that's gone** throws `gone`, so gateways makes it again.
+- **If topics can't be turned on,** each bot's place is `""`, and the owner names the bot in the main chat, as gateways routes there.
+
+**Messages in:**
+- **Only a private chat's messages go to `heard`:** `chat.type` is `private`, and `from.id` is the chat's id.
+  - `from` is the account's id, and `name` their name.
+  - `place` is the topic's id, or `""`.
+  - `id` is the chat's id and the message's, joined by a dot.
+  - `text` is the text or the caption, and `at` the message's `date`.
+- **`/start <code>`** goes as the code alone, as Telegram's link brings it.
+- **Files** are `Got`s whose `bytes()` runs `getFile` and downloads, on the server only:
+  - **What's sent:** the largest size of a photo, and a document with its name and type. Voice, audio, and video go too, and gateways says them in a line.
+  - **Size:** a file over 20 MB, which Telegram doesn't give bots, comes as a line instead.
+  - **Albums:** messages with one `media_group_id` are held for a second and go as one.
+- **A press:**
+  - The owner's goes to `pressed`, and `answerCallbackQuery` shows what it answers.
+  - Anyone else's gets an empty answer.
+  - "query is too old" is ignored.
+
+**Messages out:**
+- **`put`** keeps each message's newest version. It sends at most one request a second to the owner's chat, which all its topics share, since Telegram asks for about one a second in a chat.
+  - **A new key** is `sendMessage`. **One it has seen** is `editMessageText`, with its buttons.
+  - **"message is not modified"** counts as done.
+  - **A message that can't be edited,** such as one the owner deleted, is sent as new.
+  - **A 429** waits `retry_after`. The newest version of a message is never dropped.
+- **Text is the bot's Markdown turned into Telegram's HTML** (about 110 lines):
+  - Bold, italic, strikethrough, code, code blocks with their language, links, and quotes.
+  - Headings as bold lines, lists as "• " lines, and a table as a code block.
+  - Link previews off.
+  - If Telegram still refuses it, the same text goes plain.
+- **Buttons** are one row of inline buttons:
+  - `callback_data` is `f1:` and the button's id, so a later version of the plugin can tell its own.
+  - `tone` is `style: "success"` or `"danger"`.
+- **`typing`** is `sendChatAction` in the topic, at most once every 4 seconds.
+- **`file`:**
+  - An image up to 10 MB goes with `sendPhoto`. Anything else, and a bigger image, goes with `sendDocument`, up to 50 MB (`fileMax`).
+  - A caption over 1024 characters goes as its own message.
+- **`textMax`** is 4000.
+
+**Pairing:**
+- **The link:** `pairing(code)` gives `https://t.me/<username>?start=<code>`, without the dash.
+- **The steps:** "Open the link on the phone or computer you use Telegram on, and press Start. Or send the bot this code."
+
+**Not in 0.1.0:**
+- drafts
+- rich messages
+- managed bots
+- reactions
+- a local Bot API server, which lifts the 20 MB cap and would be a second program to run
+
+### `discord` 0.1.0
+
+A plugin in `plugins/discord/`:
+- `minFxbot` 0.15.0, and `needs: { "gateways": { "gateway": 1 } }`
+- one migration, and no page
+- one setting: `token`, **The token of your Discord app's bot, from Bot › Reset Token**, `isSecret`
+
+`FXBOT_DISCORD_API`, read once at start, points it at another address than `https://discord.com/api/v10`, for checks only. The gateway's address comes from that API.
+
+**What it checks, at start and when the token changes:**
+- **`GET /applications/@me`:** the app's id, name, owner, `bot_public`, and `flags`.
+  - A 401: "Discord doesn't accept this token. Reset it on the Bot page of the Developer Portal." It stops until the token changes.
+- **Public Bot on:** the status warns, "Public Bot is on, so anyone could add this bot to a server. Turn it off on the Bot page."
+- **Message content off** (neither `1<<18` nor `1<<19` in `flags`):
+  - It sets `1<<19` with `PATCH /applications/@me`.
+  - If Discord refuses, the status says "Turn on Message Content Intent on the Bot page", and it connects for direct messages only until then.
+- **The server:**
+  - The status shows the install link, with `permissions=536988688`: View Channels, Send Messages, Manage Channels, Manage Webhooks, Embed Links, Attach Files, and Read Message History.
+  - Once paired, the plugin uses the server the bot is in that the owner owns (`owner_id`). If there are several, it uses the one it joined first, and the status names it.
+
+**The gateway,** about 220 lines, on Node's `WebSocket`:
+- **Connecting:** `GET /gateway/bot`, then `?v=10&encoding=json`.
+- **Heartbeats:** the first after a random part of the interval, then on it. A missing ACK closes with 4000 and resumes.
+- **Identify:**
+  - Intents 37377: servers, server messages, direct messages, and message content.
+  - Intents 4097 without message content: servers and direct messages.
+- **Resume first:** after a drop, op 7, a close that allows it, or op 9 with `true`, so Discord replays what was missed.
+  - **A new session only when Discord says so:** op 9 with `false`, 4007, 4009, or three failed resumes.
+  - **Pacing:** new sessions follow `session_start_limit` and back off from 1 second to 5 minutes, so it never identifies in a loop.
+- **Close codes that stop:**
+  - 4004: the token is refused.
+  - 4013 and 4014: the intents. 4014 connects again for direct messages only, and says to turn message content on.
+  - 4010–4012.
+  - Each says why in the status.
+- **`fx.signal`** closes it when the plugin unloads.
+
+**Places: a channel for each bot in the owner's server, with the bot's own name and face.**
+- **The channels:**
+  - Once paired, the plugin makes a category, **fxbot**, once.
+  - In it, a text channel for each bot, named after it (`#ada`), with the topic "Ada, from fxbot".
+  - Each is seen only by the owner and the bot: View Channel is denied to `@everyone` and allowed to the bot.
+- **The face:**
+  - In each channel, a webhook named after the bot, with the avatar gateways gives, as image data. Discord refuses a webhook name with "discord" or "clyde" in it, so those words are left out of one.
+  - The bot's messages there go through the webhook, so each shows with its own name and face.
+  - The webhook's token is kept with `fx.secrets`, and its id in `webhooks`.
+- **Changes:** a new name renames the channel and the webhook, and a new look sets the webhook's avatar.
+- **The main chat, `""`,** is the owner's direct messages with the Discord bot (`POST /users/@me/channels`).
+- **A send to a channel that's gone** throws `gone`.
+- **Without a server,** every place is `""`.
+- **If a bot-made webhook's buttons don't reach the app** (T0 shows it), messages with buttons go as the Discord bot, with the bot's name in bold.
+
+**Messages in:**
+- **`MESSAGE_CREATE`** goes to `heard` when it's in the owner's direct messages or one of fxbot's channels, and not from a bot or a webhook. The plugin's own messages come back as those.
+  - `from` is the author's id, and `name` their name.
+  - `place` is the channel's id, or `""`.
+  - `id` is the message's id, `text` its content, and `at` its time.
+- **Files:** each attachment is a `Got` downloaded from its signed address as gateways takes it. A voice message is an audio file, which gateways says in a line.
+- **Missed messages:** after a new session, rather than a resume, the plugin reads each place's messages since the last one it saw (`GET /channels/{id}/messages?after=`).
+  - It reads up to 50 from the last 24 hours, and hands the owner's to `heard` in order, as Pi p2 does.
+  - The last id seen in each place is kept in `seen`.
+- **`INTERACTION_CREATE`** for a button:
+  - **The owner's** goes to `pressed`. The plugin answers within Discord's 3 seconds with type 6, which shows nothing, since gateways' `put` changes the message. A refusal, such as "This card has closed", goes only to them, as an ephemeral answer.
+  - **Anyone else's** gets an ephemeral "This bot is private."
+
+**Messages out:**
+- **`put`** keeps each message's newest version, with a queue for each channel:
+  - **Pace:** a create or an edit at most every 1.2 seconds, following the rate-limit headers, and `retry_after` on a 429.
+  - **Route:** through the bot's webhook in its channel (`?wait=true&with_components=true`, and edits at `/webhooks/{id}/{token}/messages/{id}`), and as the Discord bot in the direct messages.
+  - **On every create and edit:** `allowed_mentions: { parse: [] }`, so a reply never pings anyone, and `SUPPRESS_EMBEDS`, so links show no previews.
+- **Markdown goes as the bot wrote it,** since Discord shows most of it, with three changes (about 40 lines):
+  - a table goes in a code block
+  - a heading past `###` is a bold line
+  - a `---` line is dropped
+- **Buttons** are one action row:
+  - `custom_id` is `f1:` and the button's id.
+  - `tone` yes is green, no is red, and the rest are grey.
+- **`typing`** is `POST /channels/{id}/typing`, at most once every 8 seconds.
+- **`file`** uploads with `files[0]` and `payload_json`, through the webhook or as the bot, up to 20 MiB (`fileMax`).
+- **`textMax`** is 1900.
+
+**Commands:** typed `/stop`, `/fresh`, and the rest go as text, if Discord sends them as text when the app has no command by that name (T0 shows it). If it doesn't, the plugin registers `/stop`, `/bots`, `/help`, `/fresh`, and `/compact` as the app's commands, in direct messages and the server, and hands each to `heard` as its text. That's about 30 lines.
+
+**Pairing:** `pairing(code)` has no link, since Discord has none that carries text. Its steps, in Markdown:
+1. "Make a server in Discord for your bots: **Add a Server › Create My Own**."
+2. "Add the bot to it: [Add to server](<the install link>)."
+3. "Find the bot in the server's member list, choose **Message**, and send it this code."
+4. "If the bot doesn't answer, turn on **Direct Messages** in the server's **Privacy Settings**."
+
+**Tables,** in `0001_discord.sql`:
+- `webhooks (channel, id)`
+- `seen (channel, message_id)`
+
+### What the owner sees
+
+**Telegram:**
+1. In Telegram they open @BotFather, send `/newbot`, and give a name and a username ending in "bot". BotFather answers with a token.
+2. In fxbot they add **Gateways** and **Telegram** from Plugins, and paste the token in Telegram's settings. **Settings › Gateways** says "Telegram: connected as @ada_fxbot".
+3. **Pair** shows a QR. They scan it, Telegram opens the bot, and they press **Start**.
+4. Telegram says "Paired with fxbot." The chat now has a topic for each bot: Ada and Bob.
+
+**Discord:**
+1. In Discord's Developer Portal they make an application. On its **Bot** page they press **Reset Token** and copy the token, and turn **Public Bot** off.
+2. In fxbot they add **Gateways** and **Discord**, and paste the token.
+3. **Settings › Gateways › Pair** shows the steps: make a server, add the bot with the link, and send it the code in a direct message.
+4. The bot answers "Paired with fxbot." The server has an **fxbot** category with `#ada` and `#bob`, and in `#ada` Ada answers with her own name and face.
+
+### Docs
+
+- **How-tos:**
+  - `how-to/talk-with-your-bots-on-telegram.md` and `how-to/talk-with-your-bots-on-discord.md`, listed in `src/sidebar.ts`.
+  - Each covers:
+    - making the bot or the app
+    - adding the plugins
+    - pairing
+    - what works there, and what stays in the app, such as pages and the computer
+    - unpairing, and making a new token
+    - that the messages pass through Telegram or Discord
+  - Telegram's says one bot token works in one fxbot at a time.
+- **Each plugin's README.**
+- **`plugins-registry.json`:** an entry for each.
+- **`CHANGELOG.md`** under `## Unreleased`.
+- **The README's Phases list.**
+- **`AGENTS.md`'s plugin list.**
+
+### Size
+
+| Part | Lines |
+| --- | --- |
+| Telegram: the connection and poll | ~110 |
+| Telegram: places and commands | ~50 |
+| Telegram: messages in, with files and albums | ~90 |
+| Telegram: messages out, with the pace | ~90 |
+| Telegram: Markdown to HTML | ~110 |
+| **Telegram in all** | **~450** |
+| Discord: REST, with the pace and rate limits | ~110 |
+| Discord: the gateway | ~220 |
+| Discord: the checks at start, places, and webhooks | ~120 |
+| Discord: messages in, missed messages, and presses | ~110 |
+| Discord: messages out, Markdown, and buttons | ~90 |
+| Discord: migration | ~10 |
+| **Discord in all** | **~660** |
+| **Both** | **~1,110**, and ~1,860 with [Gateways](gateways.md#size) |
+
+**Where to cut:**
+- If Telegram passes 550 lines, cut before going on. The first things to go are albums and the HTML's tables, which go as plain text.
+- If Discord passes 800, the first things to go are missed messages, and the webhooks. Without webhooks, every message goes as the Discord bot, with the bot's name in bold.
+
+## 4. Checklist
+
+**The bound:** `telegram` 0.1.0 and `discord` 0.1.0, on [Gateways](gateways.md) 0.1.0, which is built first, and their docs.
+- **Done:** when every box below is ticked, or says why not.
+- **Commits,** on the open release branch: Telegram, Discord, then the docs.
+- **On dev:** each plugin is written in a copy and landed in one write, with no call or subagent running on dev.
+
+**First, with the owner's go-ahead,** since it uses their Telegram and Discord accounts:
+- **What it is:** two short scripts in the scratchpad, not committed, which the owner runs with `!`, typing the token at a hidden prompt. Neither keeps it.
+- **What comes of it:** each answer goes in this doc. A "no" changes the plan before more is built.
+- **Without the go-ahead:** the plugins are built against the fakes below, and these stay unticked, with why.
+
+T0, Telegram, with a bot made in @BotFather:
+- [ ] `setMySettings` turns topics on for an ordinary bot, and `createForumTopic` makes a topic in the owner's chat with a color.
+- [ ] `editForumTopic` renames the topic.
+- [ ] General takes a send without `message_thread_id`.
+- [ ] A topic takes messages, typing, and edits once a second for a minute with no 429.
+- [ ] HTML with a code block and a quote shows right on the owner's phone.
+- [ ] An inline button's press reaches the poll.
+- [ ] A photo and a document go both ways.
+- [ ] The phone notifies on a new message, and not on an edit.
+- [ ] After a send to a deleted topic, note what Telegram answers.
+
+T0, Discord, with an app, and a server the owner made:
+- [ ] The intents: whether `PATCH /applications/@me` sets message content, and what 4014 looks like without it.
+- [ ] The bot can answer the owner's direct message.
+- [ ] A channel hidden from `@everyone`, and a webhook with a name and a PNG avatar.
+- [ ] A button on the webhook's message reaches the gateway as an interaction.
+- [ ] Edits every 1.2 seconds for a minute, through the webhook, with what the rate-limit headers say.
+- [ ] Whether a typed `/fresh` arrives as a message.
+- [ ] `GET /channels/{id}/messages?after=` reads a message sent while the script was off.
+
+**T1. Telegram 0.1.0.** Its checks run against a fake Bot API in the scratchpad, through `FXBOT_TELEGRAM_API`.
+- **The fake:** a small local HTTP server, not committed. It answers the methods above, hands out updates from a script, and returns 409, 401, 429, and parse errors on cue. It keeps every request.
+- **The setting:** a disposable fxbot, with the mock model and gateways.
+- [ ] `plugins/telegram/` with its README, and `npm run typecheck` passes.
+- [ ] **The connection:**
+  - A bad token's shape and a 401 stop, with the status's words.
+  - A 409 shows "Another program", and polling picks up again after it.
+  - A 429 waits `retry_after`.
+  - A webhook on the token is removed, keeping its updates.
+  - A new token reconnects. Unloading ends the poll.
+  - No log line holds the token.
+- [ ] **Pairing:**
+  - `/start <code>` from the link pairs.
+  - Topics and the commands are set for the owner's chat only.
+  - A stranger's message and press get nothing.
+- [ ] **Places:**
+  - A topic for each bot, in the nearest color.
+  - A rename edits it.
+  - A send to a deleted topic makes it again.
+  - With topics refused, every place is General.
+- [ ] **Messages in:**
+  - Text, a caption, an album of three photos as one message, and a document, all checked against gateways' caps.
+  - A 25 MB file comes as a line.
+- [ ] **Messages out:**
+  - **A reply of 9,000 characters:** at most one request a second to the chat, across two topics at once. Its newest version comes last, split outside a code block.
+  - **Markdown:** a heading, a list, a table, a link, and a code block come out as the HTML above. A parse error resends it plain.
+  - **Buttons:** Stop, and a card's three, with their styles. A press answers.
+  - **Files:** a 12 MB image goes as a document.
+
+**T2. Discord 0.1.0.** Its checks run against a fake REST API and gateway in the scratchpad, through `FXBOT_DISCORD_API`.
+- **The fake:** a small local HTTP and WebSocket server, not committed. It sends Hello, READY, messages, and presses from a script. It drops connections, sends op 7 and op 9, and closes with each code on cue. It keeps every frame and request.
+- [ ] `plugins/discord/` with its migration and README, and `npm run typecheck` passes.
+- [ ] **The gateway:**
+  - Heartbeats, and a missing ACK resumes.
+  - Op 7 and a dropped connection resume, and the fake's replayed message arrives once.
+  - Op 9 with `false` and 4009 identify again, paced.
+  - 4004 stops with the status's words. 4014 connects for direct messages only.
+  - A new token reconnects. Unloading closes it.
+  - No log line holds the token.
+- [ ] **The checks at start:**
+  - Public Bot's warning.
+  - Message content set through `PATCH`, and its words when the fake refuses.
+  - The install link with its permissions.
+- [ ] **Pairing:** the code in a direct message pairs. A stranger's message gets nothing, and their press "This bot is private."
+- [ ] **Places:**
+  - The category, and a hidden channel and a webhook with the avatar for each bot.
+  - A rename renames both.
+  - A deleted channel is made again.
+  - With no server, every place is the direct messages.
+- [ ] **Messages in:**
+  - A message from the plugin's own webhook is skipped.
+  - Attachments go as files.
+  - After a new session, the fake's missed messages arrive in order, once.
+- [ ] **Messages out:**
+  - **A reply of 5,000 characters,** through the webhook: creates and edits 1.2 seconds apart, paced by the fake's headers and a 429. `allowed_mentions` and `SUPPRESS_EMBEDS` are on each one.
+  - **Markdown:** a table goes as a code block.
+  - **Buttons:** a press is answered with type 6 within 3 seconds.
+  - **Files:** a 21 MiB file comes as a line.
+
+**T3. Docs and checks**
+- [ ] The docs in [Docs](#docs).
+- [ ] `npm run typecheck`, `npm run build-site`, and `git diff --check` pass. The new files have been looked over.
+- [ ] Built size against [Size](#size), in "What the build changed".
+- [ ] The fakes' checks are reported as wiring only.
+
+**The human runs these,** on dev, from their phone, with their own bots and models, once the three plugins' folders are added to dev. The agent watches dev's log and database while they do:
+- Pair Telegram from the QR. Each bot has its topic.
+- In Ada's topic, ask something that takes a tool. Watch typing, the working line, and the answer as a new message. In fxbot, the question shows as theirs, via Telegram.
+- Press **Stop** on a long reply, and type "stop" on another.
+- Send a photo and a PDF. Ask a bot to make a file.
+- In `ask` mode, answer a card in Telegram. Answer another in the app, and watch Telegram's buttons go.
+- Do the same in Discord: pairing, a bot's channel, a card, Stop, and a file.
+- From a second account, write to each bot, and see nothing come back.
+- Let a routine run with **Send what bots do on their own** on.
+
+## 5. Open questions
+
+Until the owner answers, build the recommendation.
+
+1. **Telegram: topics in one bot, or each fxbot bot as its own Telegram contact?** Topics need one token and one poll. Each bot as a contact shows with its own name and face in the chat list, from managed bots (9.6), with a poll for each. Recommended: topics now, and contacts later if the owner wants them.
+2. **Discord: each bot with its own name and face, through webhooks?** The other way is every message as the one Discord bot, with the bot's name in bold, which is about 60 lines less. Recommended: webhooks, if T0 shows their buttons work.
+3. **Telegram's rich messages** (10.1) show tables and headings, but OpenClaw found some Telegram apps show them as unsupported. Recommended: HTML now, and rich messages when the owner's apps show them.
+4. **Telegram's drafts** show a reply as it's written, with Telegram's own Stop button, but they flickered and duplicated in OpenClaw. Recommended: edits.
