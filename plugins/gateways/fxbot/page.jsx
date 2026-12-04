@@ -21,16 +21,32 @@ function Qr({ text }) {
   return <div className="gw-qr" role="img" aria-label="QR code of the pairing link" dangerouslySetInnerHTML={{ __html: q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }) }} />;
 }
 
+// An app's pairing steps: lines, with **bold** and [links](https://…).
+function Steps({ text }) {
+  const parts = (line) =>
+    line.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\(https:\/\/[^)\s]+\))/).map((part, i) => {
+      const bold = /^\*\*(.+)\*\*$/.exec(part);
+      const link = /^\[(.+)\]\((https:\/\/[^)\s]+)\)$/.exec(part);
+      if (bold) return <strong key={i}>{bold[1]}</strong>;
+      if (link) return <a key={i} className="underline" href={link[2]} target="_blank" rel="noreferrer">{link[1]}</a>;
+      return part;
+    });
+  return <div className="grid gap-1">{text.split("\n").map((line, i) => <p key={i}>{parts(line)}</p>)}</div>;
+}
+
 function Status({ app }) {
   if (app.update) return <p className="text-sm text-destructive">{app.update}</p>;
   if (!app.running) return <p className="text-sm text-muted-foreground">Not running. Turn it on in Plugins.</p>;
   if (app.missing.length) return <p className="text-sm text-muted-foreground">Fill in its {app.missing.join(", ")} in Plugins.</p>;
   const { connected, as, problem } = app.status;
   return (
-    <p className="flex items-center gap-2 text-sm">
-      <span className={`gw-dot ${connected ? "gw-on" : ""}`} aria-hidden="true" />
-      {connected ? `Connected${as ? ` as ${as}` : ""}.` : problem || "Not connected."}
-    </p>
+    <>
+      <p className="flex items-center gap-2 text-sm">
+        <span className={`gw-dot ${connected ? "gw-on" : ""}`} aria-hidden="true" />
+        {connected ? `Connected${as ? ` as ${as}` : ""}.` : problem || "Not connected."}
+      </p>
+      {connected && problem && <p className="text-sm text-muted-foreground">{problem}</p>}
+    </>
   );
 }
 
@@ -58,7 +74,7 @@ function App({ app, refresh, bots }) {
         </div>
       ) : app.code ? (
         <div className="grid gap-3 text-sm">
-          <p>{app.code.steps}</p>
+          <Steps text={app.code.steps} />
           <p className="gw-code">{app.code.code}</p>
           {app.code.link && (
             <>

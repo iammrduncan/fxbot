@@ -54,6 +54,7 @@ type Gateways = {
 
 - **Hand gateways every private message,** from anyone, with `heard`. Gateways pairs, ignores, or sends it, so a plugin never decides who the owner is. `id` must be unique in the app, in letters, digits, `.`, `_`, and `-`, such as `<chat>.<message>`: a message handed over again with the same id runs nothing new.
 - **`put` gets each message whole, every time,** under its key: new under a new key, an edit under one it has seen. Keep to the app's own pace, and show the newest version. Throw an error with `gone: true` when the place is gone, and gateways makes it again.
+- **`place` answers `""` for a bot with no place of its own,** whose messages then go to the main chat. Gateways asks such a bot's place again each minute, so the app can give it one later, as Discord does once its bot is in a server.
 - **Markdown comes as the bot wrote it,** and the plugin turns it into what its app shows.
 - **A reply underway when fxbot restarts** is put again from its start, under the same keys. Keep the keys you've seen, with their messages, in a table of your own, and it comes as edits rather than new messages.
 - **A button's `id`** is up to 32 letters, digits, and colons. Hand a press to `pressed` with the presser's account, and show what it answers.

@@ -7,9 +7,11 @@ export type Gateway = {
   label: string;
   /** Its own settings still to fill in, by name. Empty when it's ready. */
   missing(): string[];
-  /** Whether it's connected, as whom ("@fxbot_ada_bot"), or what's wrong, in words for the owner. */
+  /** Whether it's connected, as whom ("@fxbot_ada_bot"), and what's wrong, in words for the owner. A problem while
+   * connected, such as a setting the app wants changed, shows under the connection. */
   status(): { connected: boolean; as?: string; problem?: string };
-  /** How the owner sends a pairing code here: a link that carries it, if the app has one, and the steps. */
+  /** How the owner sends a pairing code here: a link that carries it, if the app has one, and the steps, in lines with
+   * **bold** and [links](https://…). */
   pairing(code: string): { link?: string; steps: string };
   /** The owner's account here once paired, and null after Unpair. Gateways calls it at start and on each change. The
    * main chat is with them, and an app that must check an account itself, such as Telegram's for a new contact, checks
@@ -19,9 +21,10 @@ export type Gateway = {
   textMax: number;
   /** The largest file it sends, in bytes. */
   fileMax: number;
-  /** The bot's place: made, renamed, or found, and its id. "" is the main chat. A place that waits on the owner, such
-   * as a Telegram contact they confirm, answers its id at once, and the app shows its messages in its main chat until
-   * it's made. `avatar` is the bot's face: a PNG for Discord's webhooks, and a JPG for Telegram's photos. */
+  /** The bot's place: made, renamed, or found, and its id. "" is the main chat, and a bot there is asked again each
+   * minute, so it can get a place of its own later. A place that waits on the owner, such as a Telegram contact they
+   * confirm, answers its id at once, and the app shows its messages in its main chat until it's made. `avatar` is the
+   * bot's face: a PNG for Discord's webhooks, and a JPG for Telegram's photos. */
   place(bot: { id: string; name: string; color: string; avatar?: { png: Buffer; jpg: Buffer } }): Promise<string>;
   /** Shows a message, given whole each time: new under a new key, edited under one it has seen. The app keeps to its
    * own pace, and the newest version of a message wins. `id` is the app's id for a message an earlier run showed. It

@@ -2569,6 +2569,25 @@ function Qr({ text }) {
 		}) }
 	});
 }
+function Steps({ text }) {
+	const parts = (line) => line.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\(https:\/\/[^)\s]+\))/).map((part, i) => {
+		const bold = /^\*\*(.+)\*\*$/.exec(part);
+		const link = /^\[(.+)\]\((https:\/\/[^)\s]+)\)$/.exec(part);
+		if (bold) return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: bold[1] }, i);
+		if (link) return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("a", {
+			className: "underline",
+			href: link[2],
+			target: "_blank",
+			rel: "noreferrer",
+			children: link[1]
+		}, i);
+		return part;
+	});
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+		className: "grid gap-1",
+		children: text.split("\n").map((line, i) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", { children: parts(line) }, i))
+	});
+}
 function Status({ app }) {
 	if (app.update) return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 		className: "text-sm text-destructive",
@@ -2587,13 +2606,16 @@ function Status({ app }) {
 		]
 	});
 	const { connected, as, problem } = app.status;
-	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
 		className: "flex items-center gap-2 text-sm",
 		children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 			className: `gw-dot ${connected ? "gw-on" : ""}`,
 			"aria-hidden": "true"
 		}), connected ? `Connected${as ? ` as ${as}` : ""}.` : problem || "Not connected."]
-	});
+	}), connected && problem && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+		className: "text-sm text-muted-foreground",
+		children: problem
+	})] });
 }
 function App({ app, refresh, bots }) {
 	const { Button } = _fxbot_app.ui;
@@ -2631,7 +2653,7 @@ function App({ app, refresh, bots }) {
 			}) : app.code ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: "grid gap-3 text-sm",
 				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", { children: app.code.steps }),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Steps, { text: app.code.steps }),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 						className: "gw-code",
 						children: app.code.code

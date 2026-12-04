@@ -133,8 +133,10 @@ export default async function setup(fx: PluginApi) {
       const what = /^(audio|video|image|text)\//.exec(got.type)?.[1] ?? (kind === "pdf" ? "PDF" : "file");
       if (why) notes.push(`[Not sent: ${got.name}, ${what}, ${size(got.size)}. ${why}]`);
       if (why) continue;
+      const bytes = await got.bytes().catch((error: Error) => void notes.push(`[Not sent: ${got.name}, ${what}, ${size(got.size)}. ${error.message}]`));
+      if (!bytes) continue;
       if (kind === "image") pictures += got.size;
-      files.push({ name: got.name, type: kind === "text" && !got.type.startsWith("text/") ? "text/plain" : got.type, data: (await got.bytes()).toString("base64") });
+      files.push({ name: got.name, type: kind === "text" && !got.type.startsWith("text/") ? "text/plain" : got.type, data: bytes.toString("base64") });
     }
     // A message the app kept while fxbot was off says when it was sent. A command stays at the start.
     const late = Date.now() - m.at > 5 * minute && !text.trimStart().startsWith("/") ? `(Sent at ${sentAt(m.at)}.)\n` : "";
@@ -220,7 +222,8 @@ export default async function setup(fx: PluginApi) {
       for (const bot of bots.filter((b) => fx.bots.on(b.id))) {
         const row = rows.get(bot.id);
         const face = faces.get(bot.id)?.look === lookOf(bot) ? faces.get(bot.id) : undefined;
-        if (row && row.name === bot.name && (!face || row.look === face.look)) continue;
+        // A bot in the main chat is asked again, since the app may have a place for it now, such as a Discord server.
+        if (row?.place && row.name === bot.name && (!face || row.look === face.look)) continue;
         await make(name, g, bot, face).catch((error) => fx.log(`${g.label} couldn't make ${bot.name}'s place: ${error.message}`));
       }
     }
