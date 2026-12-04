@@ -11,7 +11,7 @@ type Event = { eventId: string; eventType: string; correlationId?: string; event
 const slot = (event: { eventId: string }) => /_(\d+)$/.exec(event.eventId)?.[1];
 
 // The time in a run id: the first 10 characters of its ULID, in Crockford's base 32.
-const began = (runId: string) => [...runId.slice(5, 15).toUpperCase()].reduce((ms, c) => ms * 32 + "0123456789ABCDEFGHJKMNPQRSTVWXYZ".indexOf(c), 0);
+export const began = (runId: string) => [...runId.slice(5, 15).toUpperCase()].reduce((ms, c) => ms * 32 + "0123456789ABCDEFGHJKMNPQRSTVWXYZ".indexOf(c), 0);
 
 // world-postgres refuses a run_created whose run id is more than a day old (@workflow/world's validateUlidTimestamp),
 // and a chat keeps its id. The check reads the clock with `new Date()` before create's first await, so the clock

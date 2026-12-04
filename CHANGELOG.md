@@ -2,6 +2,10 @@
 
 Each release of fxbot, newest first. A release that adds migrations, bumps libfx, or needs a step by hand opens with **Before upgrading**. Lines for the next release collect under Unreleased. GitHub Releases and Settings show a short version of each section.
 
+## Unreleased
+
+- **A bot's chat no longer gets stuck after a quiet day.** When a chat started over, by `/fresh`, `/compact`, compaction while idle, or a change of provider, and then had no message for a day, every message to it failed with "Invalid runId timestamp", and so did anything a plugin sent there, such as a subagent's report. The next message now moves such a chat to a new id first, keeping its messages, summary, and pills, and a chat that's stuck already comes back the same way.
+
 ## 0.14.0 (2026-12-02)
 
 **Before upgrading.** No database changes. fxbot moves to libfx 0.0.18, and chats carry on as they were. With the computer, update Computer to 0.6.2 from **Plugins**, then run `sudo fxbot computer on` once. Update Messages to 0.4.0.

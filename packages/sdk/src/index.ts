@@ -5,6 +5,7 @@ import { compactAsk, compactCommand, createHistory, freshAsk, freshCommand, idle
 import { createLibrary, pdf } from "./library.ts";
 import { createMcp } from "./mcp.ts";
 import { createMemories } from "./memories.ts";
+import { began } from "./move-sessions.ts";
 import type { PluginMachine } from "./plugin-api.ts";
 import { createPlugins } from "./plugins.ts";
 import { createCatalog } from "./catalog.ts";
@@ -858,6 +859,33 @@ export async function createFxbot(options: FxbotOptions) {
     return saved;
   }
 
+  // libfx makes a bot's own chat in the World at its first message, under the id the chat got when it began, and
+  // world-postgres refuses to make one whose id is more than a day old (validateUlidTimestamp). So a chat that started
+  // over and then had no message for a day could take none. A message to a chat the World hasn't made, whose id is more
+  // than half a day old, first moves it to a new id, with its messages, pills, and uploads' tags, in one transaction. Its
+  // handoff stays, and each open stream of the chat ends with a moved line. If that fails, the message goes as before.
+  async function renew(profile: StoredProfile) {
+    const old = profile.sessionId;
+    if (!old?.startsWith("wrun_") || Date.now() - began(old) < 12 * 60 * 60_000) return profile;
+    try {
+      if ((await store.sql`select 1 from workflow.workflow_runs where id = ${old}`).length) return profile;
+      const sessionId = await (await providers.agentFor(profile.provider, "")).newSessionId();
+      const moved = await store.sql.begin(async (sql) => {
+        if (!(await sql`update profiles set session_id = ${sessionId} where id = ${profile.id} and session_id = ${old} returning id`).length) return false;
+        for (const table of ["messages", "pills", "library_tags"]) await sql`update ${sql(table)} set session_id = ${sessionId} where profile_id = ${profile.id} and session_id = ${old}`;
+        return true;
+      });
+      if (moved) {
+        console.log(`${profile.name}'s chat had no message for ${Math.floor((Date.now() - began(old)) / 3_600_000)} hours after it began, so it moves to a new id, with what it had.`);
+        for (const stream of following.get(profile.id) ?? []) stream.move(sessionId);
+      }
+      return await get(profile.id);
+    } catch (error) {
+      console.error(`Could not move ${profile.name}'s chat to a new id: ${(error as Error).message}`);
+      return profile;
+    }
+  }
+
   // Idle compaction. Every minute, a bot's own chat that has had no message for the owner's setting, and whose text is
   // at least the owner's size, 30,000 tokens unless set, at 4 bytes a token, is summarized and begun again from the
   // summary and its last messages, so the owner's next message reads those and not the whole chat. Not while a turn of
@@ -1071,8 +1099,8 @@ export async function createFxbot(options: FxbotOptions) {
       }
     } else if (!session) done = await admit(id);
     try {
-      if (!session && startOverAsk === undefined) {
-        profile = await get(id);
+      if (!session) {
+        profile = await renew(startOverAsk === undefined ? await get(id) : profile);
         sessionId = profile.sessionId!;
       }
       return await prompt();
