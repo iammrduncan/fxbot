@@ -2,13 +2,13 @@
 
 The owner talks to their bots from a chat app, such as Telegram or Discord, in the same conversation the app shows. A message from the chat app goes into the bot's own chat as the owner's, marked **via Telegram**, and the reply comes back as it's written. The bot's memory, tools, and computer are the same.
 
-- **Plugins.** `gateways` holds what every chat app needs: pairing, which bot a message is for, following replies, cards that wait for the owner, Stop, and files. Each chat app is a small plugin on top of it, `telegram` and `discord` first ([Telegram and Discord](../../phases/telegram-and-discord.md)), as `phone-signalwire` is on `phone`.
+- **Plugins.** `gateways` holds what every chat app needs: pairing, which bot a message is for, following replies, cards that wait for the owner, Stop, and files. Each chat app is a small plugin on top of it, `telegram` and `discord` first ([Telegram and Discord](telegram-and-discord.md)), as `phone-signalwire` is on `phone`.
 - **Only the owner gets in.** fxbot shows a code, the owner sends it from their account in the chat app, and from then on the gateway answers that account and no one else.
 - **A place for each bot.** Each bot gets its own place in the chat app: a contact of its own in Telegram, and a channel in Discord. The main chat goes to the bot the owner names, or to the default bot.
 - **Nothing connects in to fxbot.** Each chat app's plugin dials out, with Telegram's long polling or Discord's gateway WebSocket, and nothing on the machine opens to the internet.
 - **Three small hooks in core:** a plugin sends the owner's own message, marked with where it came from; it follows a bot's own chat; and it presses the app's Stop. Permissions offers its cards to other plugins.
 
-Status: planned on 2026-12-03 at the owner's word, and **built on 2026-12-04** on `release/0.15.0`, the day the owner answered its open questions. Checked with a stand-in chat app, since the real ones are [Telegram and Discord](../../phases/telegram-and-discord.md)'s ([What the build changed](#what-the-build-changed)). Researched on 2026-12-03:
+Status: planned on 2026-12-03 at the owner's word, and **built on 2026-12-04** on `release/0.15.0`, the day the owner answered its open questions. Checked with a stand-in chat app, since the real ones are [Telegram and Discord](telegram-and-discord.md)'s ([What the build changed](#what-the-build-changed)). Researched on 2026-12-03:
 - **fxbot:** release/0.15.0 at `2d8a60f`. The plugin API, the chat's stream, permissions, phone, messages, and web pairing.
 - **The products that lead with chat apps:**
   - OpenClaw at `6d6b1a8fe`
@@ -21,11 +21,11 @@ Status: planned on 2026-12-03 at the owner's word, and **built on 2026-12-04** o
   - agent-desktop at `ae0ebde`, agent-browser at `6b86f23`, fx at `90b09cf`, fx0 at `ebc177e`, and durable-harness at `24a8871`
   - herdr at `e8d7d97`, herdr-app at `a020822`, and herdr-core at `81a2cb6`
   - the pages of Grok Bot, Herdr mobile, and hex
-- **The two chat apps:** in [Telegram and Discord](../../phases/telegram-and-discord.md).
+- **The two chat apps:** in [Telegram and Discord](telegram-and-discord.md).
 
 ## What the owner asked
 
-People the owner sent fxbot to asked, "Any plans for Discord or Telegram?" ([first impressions](first-impressions.md), 2026-11-10). The owner kept the answer as two stubs: this one, for what every chat app shares, and [Telegram and Discord](../../phases/telegram-and-discord.md), for the first two. Then, on 2026-12-03: "use @docs/research-directive.md and plan out @docs/phases/gateways.md and @docs/phases/telegram-and-discord.md in depth."
+People the owner sent fxbot to asked, "Any plans for Discord or Telegram?" ([first impressions](first-impressions.md), 2026-11-10). The owner kept the answer as two stubs: this one, for what every chat app shares, and [Telegram and Discord](telegram-and-discord.md), for the first two. Then, on 2026-12-03: "use @docs/research-directive.md and plan out @docs/phases/gateways.md and @docs/phases/telegram-and-discord.md in depth."
 
 The stub's bar, which this plan keeps whole:
 - **Only the owner gets in.** "fxbot has no login, so a gateway pairs the owner's account in that app once, with a code fxbot shows, and answers no one else."
@@ -39,7 +39,7 @@ The research changes two of the stub's guesses:
 - **A page's request doesn't wait on the server.** A page asks only while it's open in the app ([below](#fxbot-today)), so nothing waits in fxbot for a chat app to answer. Pages stay in the app. Permissions' cards are the one thing that waits on the server, and they come as buttons.
 - **Core needs three hooks, not one.** The stub's hook sends the owner's message. A plugin also can't follow the bot's own chat or press Stop today.
 
-On 2026-12-04 the owner answered the open questions ([below](#5-open-questions)). One answer changes this plan: **Send what bots do on their own** starts off. Another changes [Telegram and Discord](../../phases/telegram-and-discord.md): in Telegram, each bot is a contact of its own.
+On 2026-12-04 the owner answered the open questions ([below](#5-open-questions)). One answer changes this plan: **Send what bots do on their own** starts off. Another changes [Telegram and Discord](telegram-and-discord.md): in Telegram, each bot is a contact of its own.
 
 ## 0. Core or plugin
 
@@ -391,7 +391,7 @@ export type Gateways = {
   - Images go as images, and text, PDFs, and other files as documents.
   - A page is a line, since it shows only in fxbot: "Ada made a page, “Trip plan”. Open it in fxbot."
   - A file past the app's cap is a line too: "report.pdf is too big for Telegram. It's in Ada's library."
-- **Markdown goes to the app as the bot wrote it,** and each app's plugin turns it into what its app shows ([Telegram and Discord](../../phases/telegram-and-discord.md)).
+- **Markdown goes to the app as the bot wrote it,** and each app's plugin turns it into what its app shows ([Telegram and Discord](telegram-and-discord.md)).
 
 **Cards.** With permissions added, `on` brings each card.
 - **An open card goes to each app that shows its turn,** by `turn`, in its bot's place:
@@ -407,7 +407,7 @@ export type Gateways = {
 - `owners`, `places`, `origins`, and `cards` are tables. Codes are in memory, and lapse.
 - Each follower starts at its chat's newest line, so nothing is sent twice. What a turn writes after the restart goes in a new message.
 - Telegram hands out an update again until it's confirmed. A message sent again runs nothing new, by its `messageId`.
-- Discord's plugin catches up on what it missed ([Telegram and Discord](../../phases/telegram-and-discord.md)).
+- Discord's plugin catches up on what it missed ([Telegram and Discord](telegram-and-discord.md)).
 
 **The page,** a **Gateways** tab in Settings:
 - **For each chat app added:**
@@ -431,7 +431,7 @@ export type Gateways = {
 
 ### What the owner sees
 
-1. They add **Gateways**, then **Telegram**, from Plugins, and paste the token @BotFather gave them in Telegram's settings ([Telegram and Discord](../../phases/telegram-and-discord.md)).
+1. They add **Gateways**, then **Telegram**, from Plugins, and paste the token @BotFather gave them in Telegram's settings ([Telegram and Discord](telegram-and-discord.md)).
 2. **Settings › Gateways › Pair** shows a QR. They scan it with their phone, Telegram opens the bot, and they press **Start**. Telegram says "Paired with fxbot," and asks to make each bot's contact. They make Ada's and Cy's, and each is in their chat list with its own name and face.
 3. In Ada's chat in Telegram they write, "what's on my calendar tomorrow?" In fxbot, Ada's chat shows the question as theirs, "via Telegram", and Ada's answer.
 4. In Telegram, typing shows while Ada works. "Let me check." appears, then "Working… (2 tools)", and the answer arrives as a new message, with a **Stop** button until it's done.
@@ -446,7 +446,7 @@ export type Gateways = {
 - **`CHANGELOG.md` under `## Unreleased`:** the hooks, gateways, and the migration.
 - **The README's Phases:** this phase.
 - **`AGENTS.md`'s plugin list,** and `plugins-registry.json`'s entry for gateways, with a note that it's for chat apps' plugins.
-- **The how-tos** come with each app, in [Telegram and Discord](../../phases/telegram-and-discord.md).
+- **The how-tos** come with each app, in [Telegram and Discord](telegram-and-discord.md).
 
 ### Size
 
@@ -463,7 +463,7 @@ If gateways' server passes 600 lines, cut before going on. The first things to g
 
 ## 4. Checklist
 
-**The bound:** core's three hooks, permissions 0.2.0, and gateways 0.1.0, checked with a stand-in chat app. The real apps, and every check against them, are [Telegram and Discord](../../phases/telegram-and-discord.md)'s. Build this phase first. It's done when every box below is ticked, or says why not. Commit on the open release branch, in this order: core; permissions; gateways; docs.
+**The bound:** core's three hooks, permissions 0.2.0, and gateways 0.1.0, checked with a stand-in chat app. The real apps, and every check against them, are [Telegram and Discord](telegram-and-discord.md)'s. Build this phase first. It's done when every box below is ticked, or says why not. Commit on the open release branch, in this order: core; permissions; gateways; docs.
 
 **G1. Core**
 - [x] `fx.chats.send` takes `owner`, as [above](#core-three-hooks-0150), with migration `0023_sent_via.sql`. `stream` and `end` take no session for the own chat, and `stop` is the app's Stop.
@@ -525,7 +525,7 @@ If gateways' server passes 600 lines, cut before going on. The first things to g
     - A card answered in the app loses its buttons and says so.
     - The owner's message closes it.
   - **A restart:** after a restart of the server, a reply to a message sent before it still goes to its place.
-- [x] These checks are wiring only, with a stand-in. The real ones are [Telegram and Discord](../../phases/telegram-and-discord.md)'s.
+- [x] These checks are wiring only, with a stand-in. The real ones are [Telegram and Discord](telegram-and-discord.md)'s.
 
 **G4. Docs and checks**
 - [x] The docs in [Docs](#docs).
@@ -671,4 +671,4 @@ The checks:
     - The page sends each bot's face once for its look, as a 512-pixel PNG and a JPG, and a reload sends none again.
     - **Unpair** forgets the owner.
     - The page logs no errors.
-- **What only a person can check:** a real chat app, which is [Telegram and Discord](../../phases/telegram-and-discord.md)'s.
+- **What only a person can check:** a real chat app, which is [Telegram and Discord](telegram-and-discord.md)'s.

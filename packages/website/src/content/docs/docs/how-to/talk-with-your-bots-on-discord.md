@@ -1,0 +1,83 @@
+---
+title: "Talk with your bots on Discord"
+description: "Make an app in Discord's Developer Portal, paste its bot's token in fxbot, add it to a server of your own, and pair your account. Each of your bots gets a channel there, where it writes with its own name and face, and answers only you."
+---
+
+With the gateways and discord plugins, you talk with your bots in Discord. Your direct messages with your Discord app's bot are the main chat. Each of your fxbot bots gets a channel of its own in a server you own, where it writes with its own name and face. A message in a bot's channel goes to its chat in fxbot, the same one you see in the app, and the reply comes back to the channel.
+
+fxbot opens a connection to Discord and holds it, and Discord never connects to fxbot. Your messages, the bots' replies, and the files you send each other pass through Discord.
+
+1. Make an app in Discord, below.
+2. Add **gateways**, then **discord**, from **Plugins**, on **Browse**. They aren't in **Essentials**. They need fxbot 0.15.0 or newer.
+3. Paste the bot's token in **Settings** › **Plugins** › **discord**. **Settings** › **Gateways** then says Discord is connected, as your bot.
+4. Make a server, add the bot to it, and pair your account, below.
+
+## Make an app
+
+1. Open Discord's [Developer Portal](https://discord.com/developers/applications), and sign in with your Discord account.
+2. Press **New Application**, give it a name, such as "My fxbot", and create it.
+3. On its **Bot** page:
+   - Press **Reset Token**, and copy the token.
+   - Turn **Public Bot** off, so no one else can add the bot to a server.
+   - Under **Privileged Gateway Intents**, turn **Message Content Intent** on, so the bot can read what you write in its server. The plugin turns it on too, if Discord lets it.
+   - Save your changes.
+
+A token works in one place at a time. Give each fxbot an app of its own.
+
+## Pair your account
+
+In **Settings** › **Gateways**, press **Pair** beside Discord. It shows a code, good once for 10 minutes, and the steps:
+1. Make a server in Discord for your bots: **Add a Server** › **Create My Own**.
+2. Add the bot to it with **Add to server**, the link in the steps. It asks for the permissions the bot needs to make its channels and write in them.
+3. Find the bot in the server's member list, choose **Message**, and send it the code.
+
+The bot answers "Paired with fxbot." and lists your bots. From then on it answers only your Discord account. A message from anyone else gets no answer and never reaches a bot, and their press on a button says "This bot is private." The tab counts them.
+
+If the bot doesn't answer the code, turn on **Direct Messages** in the server's **Privacy Settings**.
+
+## Each bot's channel
+
+Once you've paired, the bot makes an **fxbot** category in the server, with a channel for each of your bots, such as `#ada`. Each channel is hidden from everyone in the server but you, as its owner, and the bot. Anyone you give **Administrator** sees them too.
+
+In `#ada`, Ada writes with her own name and face, through a webhook the plugin makes there. A rename in fxbot renames the channel, and a new look gives Ada the new face the next time the app is open. A channel you delete is made again at the bot's next message.
+
+Your bots go in the first server you own that the bot joined. Until the bot is in one, every bot is in the direct messages, under its name, and each gets its channel within a minute of the bot joining a server.
+
+To give only some bots a channel, open **Settings** › **Gateways**, and under **Bots** choose **Choose**, then switch on the ones you want.
+
+## The main chat
+
+The direct messages with your app's bot are the main chat. A reply there starts with its bot's name: "**Ada:** …".
+
+In the main chat, a message that starts with a bot's name, such as "Ada, what's on today?", goes to that bot, and anything else to your default bot.
+
+## What works in Discord
+
+- **A reply** shows typing until its first words. They come in one message that grows, at most every 1.2 seconds, with **Stop** until the turn ends. After tools run, the message ends "Working… (3 tools)", and the words after them come in a new one.
+- **Formatting:** Discord's own Markdown. A table comes as a code block, and a small heading as a bold line. A reply pings no one, and its links show no previews.
+- **Commands:** type `/stop`, `/bots`, `/help`, `/fresh`, or `/compact` as a message. "stop" alone stops the bot too.
+- **Files you send** go with your message, as in the [gateways README](https://github.com/iammrduncan/fxbot/tree/main/plugins/gateways#in-a-chat-app). Anything else becomes a line the bot reads.
+- **Files a bot saves** in the turn follow its reply, up to 20 MiB, Discord's limit. A bigger one comes as a line.
+- **Requests:** with [Permissions](/docs/how-to/choose-what-a-bot-can-do-alone/) on **Ask**, a bot's request to use a tool comes with **Allow once**, **Always allow**, and **Deny**. However you answer it, in Discord or in the app, its message loses its buttons and says how it ended. A press that changes nothing, such as one on a request already answered, says why, to you alone.
+- **A message you send while fxbot is off** comes when it's back, if it's from the last day.
+- **Your messages show in fxbot as yours,** "via Discord".
+
+These stay in the app:
+- A turn you start in fxbot.
+- A reply's steps, its thinking and tool calls.
+- Pages, which come as a line, since they open only in fxbot. The computer's screen, and calls.
+- A turn no person started, such as a routine's report, until you turn on **Send what bots do on their own** in **Settings** › **Plugins** › **gateways**.
+
+## Unpair, or use a new token
+
+- **Unpair**, in the Gateways tab, forgets your account. The bots stop answering in Discord until you pair again. The channels stay.
+- **A new token:** on the app's **Bot** page, press **Reset Token**. Paste the new one in **Settings** › **Plugins** › **discord**, and the plugin connects with it.
+
+## When it doesn't work
+
+The Gateways tab says what's wrong, beside Discord:
+- **"Discord doesn't accept this token":** reset it on the **Bot** page, and paste the new one.
+- **"Public Bot is on":** turn it off on the **Bot** page. If Discord says a private application can't have a default authorization link, set **Install Link** to **None** on the app's **Installation** page first.
+- **"Turn on Message Content Intent":** turn it on on the **Bot** page. Until then, only the direct messages work.
+- **"Add the bot to a server you own"** or **"None of the bot's servers is yours":** add it with the link in the message, to a server you made.
+- **"Your bots are in My bots, the first of your servers the bot joined":** the bot is in more than one of your servers. Remove it from the ones you don't want it in.

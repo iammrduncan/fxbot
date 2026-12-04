@@ -13,7 +13,7 @@ Status: built on 2026-11-10, for `main` after 0.9.0, as planned the same day, wi
 - how OpenClaw, Hermes Agent, Pi, eve, Grok's bot, Muse, Claude Duet, OpenAI's Dots, and Open WebUI introduce themselves
 - a panel of six readers, each playing a common kind of person, on four headlines and six words for plugins
 
-The chat apps people asked for are two stubs of their own: [Gateways](gateways.md) and [Telegram and Discord](../../phases/telegram-and-discord.md).
+The chat apps people asked for are two stubs of their own: [Gateways](gateways.md) and [Telegram and Discord](telegram-and-discord.md).
 
 ## What the owner asked
 
@@ -273,7 +273,7 @@ In this order:
 
 ### Not in this phase
 
-- **Telegram, Discord, and other chat apps.** Every consumer product people compare fxbot with leads with chat apps. They're stubs of their own, [Gateways](gateways.md) and [Telegram and Discord](../../phases/telegram-and-discord.md). Until one's built, the FAQ answers "Not yet."
+- **Telegram, Discord, and other chat apps.** Every consumer product people compare fxbot with leads with chat apps. They're stubs of their own, [Gateways](gateways.md) and [Telegram and Discord](telegram-and-discord.md). Until one's built, the FAQ answers "Not yet."
 - **Native installs on Windows, Linux, and Mac.** They're planned for 0.10.0 ([Distribution](../../phases/distribution.md), [Mac support](mac-support.md)). This phase names no platform on a first impression, so nothing in it changes when they land.
 - **Web pairing in Essentials.** The owner took it out in 0.9.0. The phone step names it instead.
 - **Renaming plugins,** which the panel kept, or any change in the app.
@@ -335,7 +335,7 @@ Only a person can check:
 All answered by the owner on 2026-11-10:
 1. **The line:** "whatever works best," with "built just the way you want it" over "local," and "on your own machine is obvious if you install it." The panel picked "AI assistants that do real work. Built your way."
 2. **The others:** yes, named in one FAQ entry: OpenClaw, Hermes Agent, Grok Bot, Muse, Claude Duet, and OpenAI's Dots. fxbot is "an open alternative to those, that is lighter weight, fully featured, and user experience first."
-3. **Telegram and Discord:** stubs, [Telegram and Discord](../../phases/telegram-and-discord.md), and [Gateways](gateways.md) for chat-app plugins in general.
+3. **Telegram and Discord:** stubs, [Telegram and Discord](telegram-and-discord.md), and [Gateways](gateways.md) for chat-app plugins in general.
 4. **Plugins:** the panel kept the word ([research](#the-words-on-a-panel-of-six)).
 5. **Release posts:** yes, a line saying what fxbot is.
 6. **Platforms:** none named on a first impression, and Windows works through WSL 2.

@@ -117,6 +117,22 @@
       "note": "For chat apps' own plugins, which add the apps: alone, it shows nothing.",
       "repo": "iammrduncan/fxbot",
       "path": "plugins/gateways"
+    },
+    {
+      "name": "telegram",
+      "description": "Talk with your bots in Telegram, each a contact of its own with its name and face, made by the one bot you make in @BotFather. fxbot asks Telegram for new messages, and nothing reaches fxbot.",
+      "note": "It needs the gateways plugin, added first, and a bot token from @BotFather.",
+      "repo": "iammrduncan/fxbot",
+      "path": "plugins/telegram",
+      "docs": "/docs/how-to/talk-with-your-bots-on-telegram/"
+    },
+    {
+      "name": "discord",
+      "description": "Talk with your bots in Discord, each in a channel of its own in your server, with its name and face, and in direct messages. fxbot holds a connection it opens to Discord, and nothing reaches fxbot.",
+      "note": "It needs the gateways plugin, added first, an app made in Discord's Developer Portal, and a server you own.",
+      "repo": "iammrduncan/fxbot",
+      "path": "plugins/discord",
+      "docs": "/docs/how-to/talk-with-your-bots-on-discord/"
     }
   ]
 }
