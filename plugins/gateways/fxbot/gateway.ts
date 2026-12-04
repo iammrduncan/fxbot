@@ -1,0 +1,49 @@
+// The contract between gateways and each chat app's plugin. A chat app's plugin names gateways under `needs` with
+// { "gateway": 1 }, offers a Gateway with fx.provide, and gets Gateways back with fx.need("gateways"), read at each use.
+
+/** What a chat app's plugin offers gateways. Everything about the conversation is gateways'; this is only the app. */
+export type Gateway = {
+  /** Its name in fxbot, such as "Telegram". */
+  label: string;
+  /** Its own settings still to fill in, by name. Empty when it's ready. */
+  missing(): string[];
+  /** Whether it's connected, as whom ("@fxbot_ada_bot"), or what's wrong, in words for the owner. */
+  status(): { connected: boolean; as?: string; problem?: string };
+  /** How the owner sends a pairing code here: a link that carries it, if the app has one, and the steps. */
+  pairing(code: string): { link?: string; steps: string };
+  /** The owner's account here once paired, and null after Unpair. Gateways calls it at start and on each change. The
+   * main chat is with them, and an app that must check an account itself, such as Telegram's for a new contact, checks
+   * against it. */
+  owner(account: string | null): void;
+  /** The most Markdown one message takes here, with room for what formatting adds. */
+  textMax: number;
+  /** The largest file it sends, in bytes. */
+  fileMax: number;
+  /** The bot's place: made, renamed, or found, and its id. "" is the main chat. A place that waits on the owner, such
+   * as a Telegram contact they confirm, answers its id at once, and the app shows its messages in its main chat until
+   * it's made. `avatar` is the bot's face: a PNG for Discord's webhooks, and a JPG for Telegram's photos. */
+  place(bot: { id: string; name: string; color: string; avatar?: { png: Buffer; jpg: Buffer } }): Promise<string>;
+  /** Shows a message, given whole each time: new under a new key, edited under one it has seen. The app keeps to its
+   * own pace, and the newest version of a message wins. `id` is the app's id for a message an earlier run showed. It
+   * answers the app's id once that version or a newer one shows, and throws an error with `gone: true` when the place
+   * is gone, such as a deleted channel. */
+  put(key: string, message: { place: string; text: string; buttons?: Button[]; id?: string }): Promise<string>;
+  /** Sends a file to the place, with a line to go with it. */
+  file(place: string, file: { name: string; type: string; bytes: Buffer }, caption?: string): Promise<void>;
+  /** Shows that the bot is working, for a few seconds. */
+  typing(place: string): void;
+};
+/** `id` is gateways', up to 32 letters, digits, and colons, so it fits each app's button data. */
+export type Button = { id: string; label: string; tone?: "yes" | "no" };
+/** A file the owner sent, fetched only when gateways takes it. */
+export type Got = { name: string; type: string; size: number; bytes(): Promise<Buffer> };
+
+/** What gateways offers each chat app's plugin. */
+export type Gateways = {
+  /** A message in a private chat, from anyone: gateways decides whether it pairs, runs, or is ignored. `id` is unique in
+   * the app, such as "<chat>.<message>", in letters, digits, ".", "_", and "-": a message handed over again with the
+   * same id runs nothing new. `at` is when it was sent, in milliseconds. */
+  heard(gateway: string, message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number }): Promise<void>;
+  /** A button pressed: what to say back, briefly, such as "Allowed". */
+  pressed(gateway: string, press: { from: string; button: string }): Promise<string>;
+};

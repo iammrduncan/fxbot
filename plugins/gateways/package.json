@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "The gateways plugin. Its page is page.jsx bundled with qrcode-generator, the app giving it React. See the README. fxbot reads only type, which makes its server code an ES module.",
+  "devDependencies": {
+    "qrcode-generator": "2.0.4"
+  }
+}

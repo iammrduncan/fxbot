@@ -1,0 +1,81 @@
+# gateways
+
+A plugin for [fxbot](https://fxbot.sh): talk with your bots from the chat apps you already use, such as Telegram and Discord. Each bot gets its own chat there. Its replies, the files it makes, its requests, and a **Stop** button come back to you, and only your account is answered.
+
+Gateways is the part every chat app shares. Add it with a chat app's own plugin, which connects to that app: gateways alone shows nothing. Add both from **Plugins**. They run inside fxbot: read their code there before you add them. It needs fxbot 0.15.0 or newer.
+
+## The Gateways tab
+
+In **Settings** › **Gateways**, for each chat app added:
+- Whether it's connected, and as whom, or what it still needs.
+- **Pair:** a code, good once for 10 minutes, with the app's link and its QR code. Send it to the app's bot from your own account, and that account becomes the only one answered. **Unpair** forgets it.
+- How many messages from anyone else were ignored. They never reach a bot, and aren't kept.
+- Each bot's chat there. Which bots get one is the tab's **Bots** choice: all of them, or those you pick.
+
+And **Send what bots do on their own**, which starts off: with it on, a turn no person started, such as a routine's report, a subagent's, or another bot's message, shows in its bot's chat there too.
+
+While the app is open, the page draws each bot's face once for each look, and sends it to the chat apps that show one.
+
+## In a chat app
+
+- **Each bot's own chat** answers as that bot. In the main chat, a message that starts with a bot's name ("Ada, …", "Ada: …", or "@Ada …") goes to that bot, and anything else to your default bot.
+- **Your message shows in fxbot as yours,** "via Telegram", and the bot reads it with that. A message the app kept while fxbot was off starts with when you sent it.
+- **Commands,** when they're the whole message: `/stop`, or only "stop", stops the bot. `/bots` lists your bots, and `/help` or `/start` says what works. Anything else goes to the bot as typed, so `/fresh`, `/compact`, and a skill's `/name` work as in the app.
+- **Files:** up to 8 images (PNG, JPEG, GIF, or WebP, up to 3.75 MB each and 6 MB in all), PDFs up to 8 MB, and text files up to 1 MB go with the message. Anything else becomes a line the bot reads, such as "[Not sent: song.mp3, audio, 4.1 MB. fxbot takes images, PDFs, and text.]".
+- **A reply:** typing shows until its first words, which come in one message that grows, with **Stop** until the turn ends. After tools run, the message ends "Working… (3 tools)", and the words after them come in a new message. Long text goes on in another message, split outside code blocks. The steps aren't sent.
+- **Files a bot saves** in the turn follow its reply. A page is a line, since it opens only in fxbot, and so is a file too big for the app.
+- **Requests,** with Permissions added: a bot's request to use a tool comes with **Allow once**, **Always allow**, and **Deny**. However it's answered, in the app or in the chat app, its message loses its buttons and says how it ended.
+
+A turn you start in fxbot stays in fxbot.
+
+## For a chat app's plugin
+
+A chat app's plugin gives only the app: its connection, how a message looks there, its buttons, and its files. It names gateways under `needs` with `{ "gateway": 1 }`, offers a `Gateway` with `fx.provide`, and reads `Gateways` with `fx.need("gateways")` at each use. The contract is in `fxbot/gateway.ts`:
+
+```ts
+type Gateway = {
+  label: string;                                     // "Telegram"
+  missing(): string[];                               // its settings still to fill in
+  status(): { connected: boolean; as?: string; problem?: string };
+  pairing(code: string): { link?: string; steps: string };
+  owner(account: string | null): void;               // the paired account, at start and on each change
+  textMax: number;                                   // the most Markdown one message takes
+  fileMax: number;                                   // the largest file it sends, in bytes
+  place(bot: { id: string; name: string; color: string; avatar?: { png: Buffer; jpg: Buffer } }): Promise<string>;  // "" is the main chat
+  put(key: string, message: { place: string; text: string; buttons?: Button[]; id?: string }): Promise<string>;
+  file(place: string, file: { name: string; type: string; bytes: Buffer }, caption?: string): Promise<void>;
+  typing(place: string): void;
+};
+type Gateways = {
+  heard(gateway: string, message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number }): Promise<void>;
+  pressed(gateway: string, press: { from: string; button: string }): Promise<string>;
+};
+```
+
+- **Hand gateways every private message,** from anyone, with `heard`. Gateways pairs, ignores, or sends it, so a plugin never decides who the owner is. `id` must be unique in the app, in letters, digits, `.`, `_`, and `-`, such as `<chat>.<message>`: a message handed over again with the same id runs nothing new.
+- **`put` gets each message whole, every time,** under its key: new under a new key, an edit under one it has seen. Keep to the app's own pace, and show the newest version. Throw an error with `gone: true` when the place is gone, and gateways makes it again.
+- **Markdown comes as the bot wrote it,** and the plugin turns it into what its app shows.
+- **A reply underway when fxbot restarts** is put again from its start, under the same keys. Keep the keys you've seen, with their messages, in a table of your own, and it comes as edits rather than new messages.
+- **A button's `id`** is up to 32 letters, digits, and colons. Hand a press to `pressed` with the presser's account, and show what it answers.
+
+A plugin that needs another version of the contract is listed in the tab as needing an update.
+
+## Tables
+
+In the plugin's own schema, `plugin_gateways`, from `fxbot/migrations/0001_gateways.sql`:
+- `owners`: each chat app's paired account, and how many messages from others it ignored
+- `places`: each bot's chat in each app
+- `origins`: where each message from a chat app came from, so its reply goes back there, kept 30 days
+- `follows`: how far each bot's chat has been followed, so a restart sends what it missed, and nothing twice
+- `cards`: the message showing each open request in each app, so it can be closed after a restart
+
+Pairing codes are kept in memory only, and lapse on a restart. Removing the plugin drops the schema.
+
+## Building
+
+`fxbot/page.js` is `fxbot/page.jsx` bundled with [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), whose license is in `fxbot/page-licenses.txt`. Run these in this folder, in a checkout of fxbot, which has rolldown, after changing `page.jsx`:
+
+```sh
+npm ci
+npx rolldown fxbot/page.jsx --format cjs -e react -e react/jsx-runtime -e @fxbot/app --file fxbot/page.js
+```

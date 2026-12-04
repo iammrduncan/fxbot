@@ -1,0 +1,8 @@
+/* What the Gateways tab draws that the app's own classes don't: the code, the QR code, a status dot, and the easel the
+   bots' faces are drawn on, out of sight. */
+.gw-code { font-size: 1.75rem; font-weight: 600; letter-spacing: 0.1em; font-variant-numeric: tabular-nums; text-align: center; margin: 0; }
+.gw-qr { width: 200px; max-width: 100%; justify-self: center; background: #fff; border-radius: 8px; padding: 4px; }
+.gw-qr svg { display: block; width: 100%; height: auto; }
+.gw-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--border, #ccc); }
+.gw-dot.gw-on { background: #16a34a; }
+.gw-easel { position: fixed; left: -10000px; top: 0; width: 512px; height: 512px; visibility: hidden; pointer-events: none; }
