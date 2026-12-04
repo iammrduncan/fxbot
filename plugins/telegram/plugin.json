@@ -1,0 +1,17 @@
+{
+  "name": "telegram",
+  "version": "0.1.0",
+  "description": "Telegram for gateways: talk with your bots in Telegram, each in a chat of its own with its name and face. Paste the token of a bot you made in @BotFather. fxbot connects out to Telegram, and nothing reaches fxbot.",
+  "license": "Apache-2.0",
+  "extensions": {
+    "sh.fxbot": {
+      "minFxbot": "0.15.0",
+      "needs": { "gateways": { "gateway": 1 } },
+      "server": "./fxbot/server.ts",
+      "migrations": "./fxbot/migrations",
+      "settings": [
+        { "name": "token", "description": "The token @BotFather gave your bot", "isSecret": true }
+      ]
+    }
+  }
+}
