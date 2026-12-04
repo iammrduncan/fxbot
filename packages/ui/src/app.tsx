@@ -1063,12 +1063,12 @@ const bubbles: Record<Color, string> = {
 
 // What the owner or a plugin said, as a turn's opening or where it joined one, in the bot's own color. Skills the
 // message starts with show as chips. A folded message, opened, isn't the owner's, so it sits on the other side, in grey.
-function Said({ text, files, from, color, skills, folded }: { text: string; files?: Upload[]; from?: string; color?: Color; skills: Set<string>; folded?: boolean }) {
+function Said({ text, files, from, via, color, skills, folded }: { text: string; files?: Upload[]; from?: string; via?: string; color?: Color; skills: Set<string>; folded?: boolean }) {
   const named = leadingSkills(text, skills);
   return (
     <Message align={folded ? "start" : "end"}>
       <MessageContent>
-        {from && <p className={`text-xs text-muted-foreground ${folded ? "" : "text-right"}`}>From {from}</p>}
+        {(from || via) && <p className={`text-xs text-muted-foreground ${folded ? "" : "text-right"}`}>{from ? `From ${from}` : `via ${via}`}</p>}
         {named.skills.length ? <SkillChips className="flex-wrap justify-end" names={named.skills} /> : null}
         {files?.length ? <Files className="flex-wrap justify-end" files={files} /> : null}
         {named.rest && (
@@ -1184,7 +1184,7 @@ function Thread({ turns, name, color, skills, retry, anchored }: { turns: Turn[]
             <Fold items={folded.flatMap((turn) => counted(turn, shown))} busy={folded.some((turn) => turn !== shown && !turn.done)}>
               {folded.map((turn) => (
                 <Fragment key={turn.messageId}>
-                  <Said text={turn.text} files={turn.files} from={turn.from} skills={skills} folded />
+                  <Said text={turn.text} files={turn.files} from={turn.from} via={turn.via} skills={skills} folded />
                   {turn !== shown && <TurnReply turn={turn} name={name} color={color} skills={skills} />}
                 </Fragment>
               ))}
@@ -1193,7 +1193,7 @@ function Thread({ turns, name, color, skills, retry, anchored }: { turns: Turn[]
         )}
         {!first && shown && (shown.text || shown.files?.length) ? (
           <MessageScrollerItem messageId={`${shown.messageId}-user`} scrollAnchor={anchored?.(shown.messageId) ?? false}>
-            <Said text={shown.text} files={shown.files} from={shown.from} color={color} skills={skills} />
+            <Said text={shown.text} files={shown.files} from={shown.from} via={shown.via} color={color} skills={skills} />
           </MessageScrollerItem>
         ) : null}
         {shown && (

@@ -4,6 +4,9 @@ Each release of fxbot, newest first. A release that adds migrations, bumps libfx
 
 ## Unreleased
 
+**Before upgrading.** Migration `0023_sent_via` adds a column to `sent`, for the messages you send from a chat app. Every chat carries on as it is.
+
+- **For plugins: the owner's messages from somewhere else.** `fx.chats.send` takes `owner`, for a message that's the owner's own, which a plugin brings from a chat app: the chat shows it as theirs, "via Telegram", it can start the chat over or join a running turn as theirs can, and the bot reads where it came from after the time. `fx.chats.stream` follows a bot's own chat when given no session, `fx.chats.end` says where a chat ends, and `fx.chats.stop` is the app's **Stop**. See the [Plugin API](https://fxbot.sh/sdk/reference/plugin-api/#turns).
 - **A bot's chat no longer gets stuck after a quiet day.** When a chat started over, by `/fresh`, `/compact`, compaction while idle, or a change of provider, and then had no message for a day, every message to it failed with "Invalid runId timestamp", and so did anything a plugin sent there, such as a subagent's report. The next message now moves such a chat to a new id first, keeping its messages, summary, and pills, and a chat that's stuck already comes back the same way.
 
 ## 0.14.0 (2026-12-02)

@@ -288,16 +288,17 @@ export type Client = ReturnType<typeof createClient>;
 // A step of a reply, in the order it happened: thinking, text, or a tool call. A tool call has its input when it
 // starts, or a preview of an input over 64 KiB, and its result when it ends.
 export type Part =
-  | { type: "user"; id?: string; text: string; files?: Upload[]; from?: string }
+  | { type: "user"; id?: string; text: string; files?: Upload[]; from?: string; via?: string }
   | { type: "reasoning"; text: string }
   | { type: "text"; text: string }
   | { type: "tool"; id: string; name: string; input?: unknown; inputPreview?: string; output?: string; error?: boolean; done: boolean };
 
 // One message and its reply. `parts` is the reply step by step; `reply` is its text alone, the parts' text joined, and
 // all a turn from an earlier chat has. `unsent` marks a message the server never took, which can be sent again.
-// `from` names the plugin that sent the message, when one did. `handled` is for a page: a plugin took the message.
+// `from` names the plugin that sent the message, when one did, and `via` the one the owner sent it through, such as a
+// chat app. `handled` is for a page: a plugin took the message.
 // `pill` makes the entry a plugin's pill, in the middle of the chat, with no message or reply of its own.
-export type Turn = { messageId: string; text: string; files?: Upload[]; reply: string; parts?: Part[]; done: boolean; note?: string; unsent?: boolean; from?: string; handled?: true; pill?: Pill };
+export type Turn = { messageId: string; text: string; files?: Upload[]; reply: string; parts?: Part[]; done: boolean; note?: string; unsent?: boolean; from?: string; via?: string; handled?: true; pill?: Pill };
 
 // Folds one stream line into a thread. Lines without a messageId, such as `idle`, change nothing.
 export function applyLine(turns: Turn[], line: StreamLine): Turn[] {
@@ -325,6 +326,7 @@ export function applyLine(turns: Turn[], line: StreamLine): Turn[] {
       text: typeof line.input === "string" ? line.input : turn.text,
       files: line.files ?? turn.files,
       ...(line.from ? { from: line.from } : {}),
+      ...(line.via ? { via: line.via } : {}),
       reply: "",
       parts: [],
       done: false,
@@ -337,7 +339,7 @@ export function applyLine(turns: Turn[], line: StreamLine): Turn[] {
   // A message that joined this turn shows in place among its steps, and the page's own copy of it goes.
   if (line.type === "user_message") {
     if (parts.some((p) => p.type === "user" && p.id === line.id)) return turns;
-    const part: Part = { type: "user", id: line.id, text: line.text ?? "", ...(line.files?.length ? { files: line.files } : {}), ...(line.from ? { from: line.from } : {}) };
+    const part: Part = { type: "user", id: line.id, text: line.text ?? "", ...(line.files?.length ? { files: line.files } : {}), ...(line.from ? { from: line.from } : {}), ...(line.via ? { via: line.via } : {}) };
     const placed = i < 0 ? [...turns, { ...turn, parts: [part] }] : turns.with(i, { ...turn, parts: [...parts, part] });
     return line.id ? placed.filter((t) => t.messageId !== line.id) : placed;
   }

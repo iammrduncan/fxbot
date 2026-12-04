@@ -258,15 +258,31 @@ export async function createFxbot(options: FxbotOptions) {
           return id;
         },
         ownerSaid: async (bot, limit) => (await get(bot), history.ownerSaid(bot, limit)),
-        send: async (plugin, bot, { text, shown, label, steer, files, session, messageId = crypto.randomUUID(), asked, effort }) =>
-          (started(), deliver(bot, { text, files, messageId }, { session, from: plugin, shown, label, steer, asked, effort })),
+        // With `owner`, the owner's own message, which the plugin brings from somewhere else, such as a chat app.
+        async send(plugin, bot, { text, shown, label, steer, files, session, messageId = crypto.randomUUID(), asked, effort, owner }) {
+          started();
+          if (owner === undefined || owner === false) return deliver(bot, { text, files, messageId }, { session, from: plugin, shown, label, steer, asked, effort });
+          if (owner !== true) fail(400, "owner must be true or false");
+          if ([session, shown, steer, asked, effort].some((value) => value !== undefined)) fail(400, "A message of the owner's takes only text, files, messageId, and label.");
+          if (label !== undefined && (typeof label !== "string" || !/^[^\]\n]{1,80}$/.test(label.trim()))) fail(400, "label must be 1 to 80 characters, on one line");
+          return deliver(bot, { text, files, messageId }, { via: { plugin, label: label?.trim() || plugin } });
+        },
+        // Without a session, the bot's own chat, as the page follows it.
         async stream(plugin, bot, session, cursor = 0) {
           started();
+          if (!session) return ownStream(bot, cursor);
           const profile = await get(bot);
           await pluginSession(plugin, profile, session);
           if (!Number.isInteger(cursor) || cursor < 0) fail(400, "cursor must be a whole number");
           return (await lines(profile, session, cursor)).pipeThrough(new TextEncoderStream());
         },
+        async end(plugin, bot, session) {
+          started();
+          if (!session) return ownEnd(bot);
+          await pluginSession(plugin, await get(bot), session);
+          return sessions.end(session);
+        },
+        stop: async (bot) => (started(), stopOwn(bot)),
         async cancel(plugin, bot, session) {
           started();
           const profile = await get(bot);
@@ -453,7 +469,7 @@ export async function createFxbot(options: FxbotOptions) {
   // bot and its chat. The record is saved before the prompt, so the stream finds it when the turn starts.
   // A message with files or named skills is blocks: its text, each skill's instructions, then each file. What it sent
   // is kept, since libfx's stream shows only a plain-text prompt.
-  async function attach(profile: StoredProfile, sessionId: string, text: string, messageId: string, files: Upload[], skilled: ReturnType<typeof skills.invoked>, plugin?: string, shown?: string, sender?: string): Promise<FxSessionPromptInput> {
+  async function attach(profile: StoredProfile, sessionId: string, text: string, messageId: string, files: Upload[], skilled: ReturnType<typeof skills.invoked>, plugin?: string, shown?: string, sender?: string, via?: string): Promise<FxSessionPromptInput> {
     const checked = await Promise.all(
       files.map(async ({ name, type, data }) => {
         if (typeof name !== "string" || typeof type !== "string" || typeof data !== "string") return fail(400, "each file needs a name, a type, and base64 data");
@@ -471,7 +487,7 @@ export async function createFxbot(options: FxbotOptions) {
       blocks.push(kind === "image" ? { type: "image", mimeType: type, data: bytes.toString("base64"), sourceRef: `library:${item.id}` } : { type: "text", text: type === pdf ? pdfBlock(name, content, item.id) : `File: ${name}\n${content}` });
       sent.push({ name, type, url: item.url });
     }
-    await saveSent(profile.id, messageId, { input: shown ?? text, files: sent, plugin }, sender);
+    await saveSent(profile.id, messageId, { input: shown ?? text, files: sent, plugin, via }, sender);
     return blocks;
   }
 
@@ -483,9 +499,10 @@ export async function createFxbot(options: FxbotOptions) {
       (row) => [`${row.profileId}:${row.messageId}`, row.sender] as const,
     ),
   );
-  async function saveSent(id: string, messageId: string, sent: { input: string; files: Upload[]; plugin?: string | null }, sender?: string) {
+  async function saveSent(id: string, messageId: string, sent: { input: string; files: Upload[]; plugin?: string | null; via?: string | null }, sender?: string) {
     await store.sent.save(id, messageId, sent);
     if (sent.plugin) byPlugin.add(`${id}:${messageId}`);
+    if (sent.via) viaSent.add(`${id}:${messageId}`);
     if (!sender) return;
     const [saved] = await store.sql<{ sender: string }[]>`update sent set sender = coalesce(sender, ${sender}) where profile_id = ${id} and message_id = ${messageId} returning sender`;
     if (saved?.sender) senders.set(`${id}:${messageId}`, saved.sender);
@@ -670,6 +687,10 @@ export async function createFxbot(options: FxbotOptions) {
       : `${label} rejected ${whose} key. Replace it in Settings › Providers.`;
   }
   const byPlugin = new Set((await store.sent.byPlugins()).map((row) => `${row.profileId}:${row.messageId}`));
+  // The owner's messages sent through a plugin, such as a chat app, whose lines say which.
+  const viaSent = new Set(
+    (await store.sql<{ profileId: string; messageId: string }[]>`select profile_id, message_id from sent where via is not null`).map((row) => `${row.profileId}:${row.messageId}`),
+  );
   // A message of the owner's that carried pills to the model stays the owner's, but its chat shows its own words too,
   // from `sent`, not what the model read.
   const carriedPills = new Set(
@@ -690,12 +711,13 @@ export async function createFxbot(options: FxbotOptions) {
       // The time a message starts with is the bot's: the page shows the message as it was written.
       if (line?.type === "user_message") {
         const joined = line.id ? await store.sent.get(id, line.id) : null;
-        return JSON.stringify(joined ? { ...line, text: joined.input, files: joined.files, ...(joined.plugin ? { from: joined.plugin } : {}) } : { ...line, text: unstamped(line.text ?? "") }) + "\n";
+        return JSON.stringify(joined ? { ...line, text: joined.input, files: joined.files, ...(joined.plugin ? { from: joined.plugin } : {}), ...(joined.via ? { via: joined.via } : {}) } : { ...line, text: unstamped(line.text ?? "") }) + "\n";
       }
-      const sent = line?.type === "turn_start" && (line.input === undefined || byPlugin.has(`${id}:${line.messageId}`) || carriedPills.has(`${id}:${line.messageId}`)) && (await store.sent.get(id, line.messageId!));
+      const key = `${id}:${line?.messageId}`;
+      const sent = line?.type === "turn_start" && (line.input === undefined || byPlugin.has(key) || carriedPills.has(key) || viaSent.has(key)) && (await store.sent.get(id, line.messageId!));
       if (!sent) return line?.type === "turn_start" && typeof line.input === "string" ? JSON.stringify({ ...line, input: unstamped(line.input) }) + "\n" : part + "\n";
-      const { plugin, ...saved } = sent;
-      return JSON.stringify({ ...line, ...saved, ...(plugin ? { from: plugin } : {}) }) + "\n";
+      const { plugin, via, ...saved } = sent;
+      return JSON.stringify({ ...line, ...saved, ...(plugin ? { from: plugin } : {}), ...(via ? { via } : {}) }) + "\n";
     };
     return new TransformStream<string, string>({
       async transform(chunk, out) {
@@ -1028,6 +1050,30 @@ export async function createFxbot(options: FxbotOptions) {
     });
   }
 
+  // Every line of the bot's chat from `cursor` on as NDJSON, staying open for new ones. Cancel it to stop.
+  // A bot with no session yet, or whose provider is gone, has nothing to replay, so its stream ends at once. When the
+  // chat starts over, the stream ends with a moved line naming the new session. `session` is the one `cursor` is
+  // in, and a chat that moved from it since answers that line alone. The page's, and since 0.15.0 a plugin's.
+  async function ownStream(id: string, cursor = 0, session?: string): Promise<ReadableStream<Uint8Array>> {
+    const profile = await get(id);
+    if (!Number.isInteger(cursor) || cursor < 0) fail(400, "cursor must be a whole number");
+    if (session && profile.sessionId && session !== profile.sessionId)
+      return new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode(JSON.stringify({ type: "moved", sessionId: profile.sessionId }) + "\n")), c.close()) });
+    if (!profile.sessionId || !providers.has(profile.provider)) return new ReadableStream({ start: (controller) => controller.close() });
+    return follow(id, (await lines(profile, profile.sessionId, cursor)).pipeThrough(new TextEncoderStream()));
+  }
+  // The cursor of the newest line in the bot's chat, 0 for none. A stream opened after asking replays up to it, then
+  // follows, so a page can show the replay at once.
+  async function ownEnd(id: string) {
+    const profile = await get(id);
+    return profile.sessionId && providers.has(profile.provider) ? sessions.end(profile.sessionId) : 0;
+  }
+  // Stops the turn running in the bot's own chat, whoever started it. A message that hadn't joined it runs next.
+  async function stopOwn(id: string) {
+    const profile = await get(id);
+    if (profile.sessionId) await (await open(profile, profile.sessionId)).cancel();
+  }
+
   // A plugin's session, which must be its own, for this bot, on the bot's provider now.
   async function pluginSession(plugin: string, profile: StoredProfile, session: string) {
     const [row] = await store.sql<{ provider: string; plugin: string }[]>`select provider, plugin from plugin_sessions where id = ${session} and profile_id = ${profile.id}`;
@@ -1037,8 +1083,9 @@ export async function createFxbot(options: FxbotOptions) {
 
   // A message to a bot's own chat, or to a plugin's session for it. Resolves once libfx has stored the prompt; the reply
   // arrives on the stream. libfx takes at most 8 images, 3.75 MiB each and 6 MiB together. A plugin's message names it,
-  // and can show other words and another name in the chat than the model gets, and the owner's words it carries on.
-  async function deliver(id: string, { text, messageId, files = [] }: Message, { session, from, shown, label, steer, asked, effort }: { session?: string; from?: string; shown?: string; label?: string; steer?: boolean; asked?: string; effort?: string } = {}) {
+  // and can show other words and another name in the chat than the model gets, and the owner's words it carries on. One
+  // the owner sent through a plugin, such as a chat app, is theirs, and `via` says which.
+  async function deliver(id: string, { text, messageId, files = [] }: Message, { session, from, shown, label, steer, asked, effort, via }: { session?: string; from?: string; shown?: string; label?: string; steer?: boolean; asked?: string; effort?: string; via?: { plugin: string; label: string } } = {}) {
     // A message to the bot's own chat calls off an idle compaction, and waits for any other start-over of it.
     if (!session) {
       compacting.get(id)?.abort();
@@ -1112,12 +1159,12 @@ export async function createFxbot(options: FxbotOptions) {
     if (!text.trim() && !files.length) return { messageId, sessionId, handled: true as const };
     // A skill named as $name, or /name at the start, goes with the message, so the bot has it without asking.
     const skilled = skills.invoked(id, text);
-    const input = files.length || skilled.length ? await attach(profile, sessionId, text, messageId, files, skilled, label ?? from, shown, from) : text;
-    if (from && input === text) await saveSent(id, messageId, { input: shown ?? text, files: [], plugin: label ?? from }, from);
+    const input = files.length || skilled.length ? await attach(profile, sessionId, text, messageId, files, skilled, label ?? from, shown, from ?? via?.plugin, via?.label) : text;
+    if ((from || via) && input === text) await saveSent(id, messageId, { input: shown ?? text, files: [], plugin: from && (label ?? from), via: via?.label }, from ?? via?.plugin);
     const names = files.length ? `\n[files: ${files.map((f) => f.name).join(", ")}]` : "";
     const sent: Sent = { text, ...by, steer };
     // What the bot reads starts with when it was sent. History, hooks, and the page keep the message as it was.
-    const at = sentLine(new Date(), zone());
+    const at = sentLine(new Date(), zone(), via?.label);
     const read: typeof input = typeof input === "string" ? `${at}\n${input}` : [{ type: "text", text: at }, ...input];
     try {
       // A message to a chat with a turn running joins it, when the turn takes messages and this one may: the owner's
@@ -1248,11 +1295,8 @@ export async function createFxbot(options: FxbotOptions) {
         await stopTurns((turn) => turn.bot === id);
         await store.profiles.remove(id);
       },
-      // Stops the turn running in the bot's own chat, whoever started it. A message that hadn't joined it runs next.
-      async stop(id: string) {
-        const profile = await get(id);
-        if (profile.sessionId) await (await open(profile, profile.sessionId)).cancel();
-      },
+      // Stops the turn running in the bot's own chat, whoever started it (stopOwn).
+      stop: (id: string) => stopOwn(id),
       // The bot's skills, for the $ and / picker in its chat.
       // Its skills, then its plugins' commands, for the $ and / list.
       // Then the commands: core's, then the plugins', leaving out one that has a core command's name.
@@ -1387,25 +1431,10 @@ export async function createFxbot(options: FxbotOptions) {
     // Resolves once libfx has stored the prompt; the reply arrives on the stream.
     send: (id: string, message: Message) => deliver(id, message),
 
-    // Every line of the bot's chat from `cursor` on as NDJSON, staying open for new ones. Cancel it to stop.
-    // A bot with no session yet, or whose provider is gone, has nothing to replay, so its stream ends at once. When the
-    // chat starts over, the stream ends with a moved line naming the new session. `session` is the one `cursor` is
-    // in, and a chat that moved from it since answers that line alone.
-    async stream(id: string, cursor = 0, session?: string): Promise<ReadableStream<Uint8Array>> {
-      const profile = await get(id);
-      if (!Number.isInteger(cursor) || cursor < 0) fail(400, "cursor must be a whole number");
-      if (session && profile.sessionId && session !== profile.sessionId)
-        return new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode(JSON.stringify({ type: "moved", sessionId: profile.sessionId }) + "\n")), c.close()) });
-      if (!profile.sessionId || !providers.has(profile.provider)) return new ReadableStream({ start: (controller) => controller.close() });
-      return follow(id, (await lines(profile, profile.sessionId, cursor)).pipeThrough(new TextEncoderStream()));
-    },
-
-    // The cursor of the newest line in the bot's chat, 0 for none. A stream opened after asking replays up to it, then
-    // follows, so a page can show the replay at once.
-    async streamEnd(id: string) {
-      const profile = await get(id);
-      return profile.sessionId && providers.has(profile.provider) ? sessions.end(profile.sessionId) : 0;
-    },
+    // Every line of the bot's chat from `cursor` on, then each new one (ownStream).
+    stream: (id: string, cursor = 0, session?: string) => ownStream(id, cursor, session),
+    // The cursor of the newest line in the bot's chat, 0 for none (ownEnd).
+    streamEnd: (id: string) => ownEnd(id),
 
     // Every bot's files in one place. `file` and `upload` (an image's URL from before the library) return the bytes,
     // or null bytes when `ifNoneMatch` already names them.

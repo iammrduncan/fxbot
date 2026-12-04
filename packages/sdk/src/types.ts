@@ -92,7 +92,7 @@ export type Upload = { name: string; type: string; url?: string; data?: string }
 // What a message sends. The same `messageId` again reaches the same turn and runs nothing new.
 export type Message = { text: string; messageId: string; files?: Upload[] };
 // libfx's stream leaves out a prompt that is not plain text, so fxbot keeps what such a message sent.
-export type Sent = { input: string; files: Upload[]; plugin?: string | null };
+export type Sent = { input: string; files: Upload[]; plugin?: string | null; via?: string | null };
 
 // The library keeps one copy of each file, by the SHA-256 of its bytes, tagged with every bot and chat that saved it.
 // `uploaded` came from the person, `generated` from a bot. Later phases add more kinds.
@@ -454,6 +454,9 @@ export type StreamLine = {
   epoch?: number;
   /** On `turn_start`: the plugin that sent the message, when one did. */
   from?: string;
+  /** On `turn_start` and `user_message`: the plugin the owner sent the message through, such as a chat app, when they
+   * used one. Since 0.15.0. */
+  via?: string;
   /** On `moved`, the stream's last line: the session the chat started over in. */
   sessionId?: string;
   /** On `pill`: an entry a plugin added in the middle of the chat. Since 0.12.0. */

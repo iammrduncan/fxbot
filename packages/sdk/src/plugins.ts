@@ -211,7 +211,9 @@ export type PluginHost = {
   chats: {
     newSession(plugin: string, bot: string, options?: { label?: string; effort?: string }): Promise<string>;
     send(plugin: string, bot: string, message: Parameters<PluginApi["chats"]["send"]>[1]): Promise<{ messageId: string; sessionId: string; joined?: string }>;
-    stream(plugin: string, bot: string, session: string, cursor?: number): Promise<ReadableStream<Uint8Array>>;
+    stream(plugin: string, bot: string, session?: string, cursor?: number): Promise<ReadableStream<Uint8Array>>;
+    end(plugin: string, bot: string, session?: string): Promise<number>;
+    stop(bot: string): Promise<void>;
     ownerSaid: PluginApi["chats"]["ownerSaid"];
     cancel(plugin: string, bot: string, session?: string): Promise<void>;
     pill(plugin: string, bot: string, pill: Parameters<PluginApi["chats"]["pill"]>[1]): Promise<{ id: number }>;
@@ -640,6 +642,8 @@ export async function createPlugins(options: {
         newSession: (bot, options) => host.chats.newSession(record.name, bot, options),
         send: (bot, message) => host.chats.send(record.name, bot, message),
         stream: (bot, session, cursor) => host.chats.stream(record.name, bot, session, cursor),
+        end: (bot, session) => host.chats.end(record.name, bot, session),
+        stop: host.chats.stop,
         ownerSaid: host.chats.ownerSaid,
         cancel: (bot, session) => host.chats.cancel(record.name, bot, session),
         pill: (bot, pill) => host.chats.pill(record.name, bot, pill),

@@ -73,9 +73,10 @@ export function when(at: Date, timeZone = "") {
   const part = Object.fromEntries(format.formatToParts(at).map((p) => [p.type, p.value]));
   return `${part.weekday}, ${part.month} ${part.day}, ${part.year}, ${part.hour}:${part.minute} ${part.dayPeriod} ${part.timeZoneName}`;
 }
-// The line before each message a bot reads, saying when it was sent, which the page leaves off what it shows.
-export const sentLine = (at: Date, timeZone = "") => `[${when(at, timeZone)}]`;
-export const unstamped = (text: string) => text.replace(/^\[[A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M [^\]\n]{1,16}\]\n/, "");
+// The line before each message a bot reads, saying when it was sent, and through which plugin, such as a chat app, when
+// the owner wrote from one: "[Wed, Dec 3, 2026, 2:04 PM PST, via Telegram]". The page leaves it off what it shows.
+export const sentLine = (at: Date, timeZone = "", via?: string) => `[${when(at, timeZone)}${via ? `, via ${via}` : ""}]`;
+export const unstamped = (text: string) => text.replace(/^\[[A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M [^\]\n]{1,16}(?:, via [^\]\n]{1,80})?\]\n/, "");
 // Messages read in full: up to 6 before the one asked for and 6 after it, each cut at 4,000 bytes, so all 13 fit.
 const side = 6;
 const messageBytes = 4_000;

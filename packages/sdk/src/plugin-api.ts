@@ -111,10 +111,22 @@ export type PluginApi = {
      * `asked` is the owner's own words this message carries on, which the plugin quotes from a chat of theirs, such as
      * what they asked the bot that sent it. Hooks get it with the message and its turn. Since 0.7.0.
      * `effort` is the thinking level of the turn the message starts, such as `low`, in place of the session's or the
-     * bot's; a turn it joins keeps its own. Since 0.12.0. */
-    send(bot: string, message: { text: string; shown?: string; label?: string; steer?: boolean; files?: Upload[]; session?: string; messageId?: string; asked?: string; effort?: string }): Promise<{ messageId: string; sessionId: string; joined?: string }>;
-    /** A session's lines as NDJSON, from `cursor` on, then each new one. */
-    stream(bot: string, session: string, cursor?: number): Promise<ReadableStream<Uint8Array>>;
+     * bot's; a turn it joins keeps its own. Since 0.12.0.
+     * With `owner`, the message is the owner's own, which the plugin brings from somewhere else, such as a chat app: it
+     * goes to the bot's own chat, shows as theirs with "via <label>", or the plugin's name without `label`, and hooks,
+     * /fresh, /compact, joining a running turn, and `ownerSaid` treat it as theirs. The bot reads the label after the
+     * time the message was sent. It takes only `text`, `files`, `messageId`, and `label`. Since 0.15.0. */
+    send(bot: string, message: { text: string; shown?: string; label?: string; steer?: boolean; files?: Upload[]; session?: string; messageId?: string; asked?: string; effort?: string; owner?: boolean }): Promise<{ messageId: string; sessionId: string; joined?: string }>;
+    /** A session's lines as NDJSON, from `cursor` on, then each new one. Without `session`, since 0.15.0, the bot's own
+     * chat, as the app follows it: it ends with a `moved` line when the chat starts over, and at once when the bot has
+     * no chat yet. */
+    stream(bot: string, session?: string, cursor?: number): Promise<ReadableStream<Uint8Array>>;
+    /** The cursor of the newest line in the bot's own chat, or in one of the plugin's sessions, 0 for none, so a stream
+     * can start after it. Since 0.15.0. */
+    end(bot: string, session?: string): Promise<number>;
+    /** The app's Stop: stops the turn running in the bot's own chat, whoever started it. A message that hadn't joined it
+     * runs next. Since 0.15.0. */
+    stop(bot: string): Promise<void>;
     /** A pill in the middle of the bot's own chat, or of one of the plugin's sessions, after its newest turn: `label`, up
      * to 80 characters, is its words, `text`, up to 8,000, what it holds, and `open` a path in the app it opens beside
      * the chat, such as `/phone/calls/14`. Without `open`, it unfolds to show its text. With `inContext`, the model gets
