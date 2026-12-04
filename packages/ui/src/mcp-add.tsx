@@ -33,8 +33,9 @@ const compact = (n: number) => new Intl.NumberFormat("en", { notation: "compact"
 const fromLabel: Record<RegistryFrom, string> = { fxbot: "fxbot", github: "GitHub registry", official: "Official registry" };
 const fromText: Record<RegistryFrom, string> = { fxbot: "fxbot's list", github: "GitHub's registry", official: "The official registry, unmoderated" };
 
-// The registry's search for the page's words, once typing stops. The official registry is asked once per search.
-export function useSearch(query: string, everything: boolean) {
+// The registry's search for the page's words, once typing stops. The official registry is asked once per search. A new
+// `again` asks again, as when unvetted plugins are turned on or off.
+export function useSearch(query: string, everything: boolean, again = 0) {
   const [result, setResult] = useState<McpSearch | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
@@ -50,7 +51,7 @@ export function useSearch(query: string, everything: boolean) {
       query ? 250 : 0,
     );
     return () => ((stopped = true), clearTimeout(wait));
-  }, [query, everything]);
+  }, [query, everything, again]);
   return { result, error, busy };
 }
 

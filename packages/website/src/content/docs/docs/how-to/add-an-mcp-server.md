@@ -29,7 +29,7 @@ A bot's **Edit** page lists the servers too, in its **Plugins** section. A serve
 
 ## When it goes differently
 
-- **Browse shows only fxbot's picks.** Turn on **Show unvetted plugins** in **Settings** › **Plugins**. fxbot doesn't vet what that shows.
+- **Browse shows only fxbot's picks.** Turn on **Show unvetted plugins**, below them. fxbot doesn't vet what that shows.
 - **The search doesn't find it.** Tick **Search everything** to look in the official MCP registry as well. Nobody reviews its entries, so check who published one before you add it.
 - **The page warns that the server isn't on the publisher's domain.** The registry checks who published an entry, not where its server runs. Add it only if you trust that host.
 - **The page says it runs on this machine.** That server is a program, not a remote server, and fxbot can't add it yet.

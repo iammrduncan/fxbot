@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { BrainIcon, InfoIcon, KeyRoundIcon, PuzzleIcon, SlidersHorizontalIcon } from "lucide-react";
+import { BrainIcon, InfoIcon, KeyRoundIcon, SlidersHorizontalIcon } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import type { Plugin, Profile, Provider, Settings } from "@fxbot/sdk/client";
@@ -18,12 +17,12 @@ import { install, standalone, useInstall } from "./pwa.ts";
 import { Version } from "./release.tsx";
 
 type Tab = { tab: string; label: string; Icon?: ComponentType; iconKey?: string };
-// The core's tabs. Each installed plugin gets one after Plugins, and About comes last.
+// The core's tabs. Each installed plugin gets one after them, under Plugins, in the order of their names, and About
+// comes last.
 const core: Tab[] = [
   { tab: "", label: "General", Icon: SlidersHorizontalIcon },
   { tab: "providers", label: "Providers", Icon: KeyRoundIcon },
   { tab: "memory", label: "Memory", Icon: BrainIcon },
-  { tab: "plugins", label: "Plugins", Icon: PuzzleIcon },
 ];
 const about: Tab = { tab: "about", label: "About", Icon: InfoIcon };
 const idleChoices: [number, string][] = [
@@ -69,10 +68,10 @@ export function SettingsScreen({ tab, profiles }: { tab: string; profiles: Profi
   const installed = useInstalled();
   const drawn = usePluginSettings();
   const plugins = (installed.addons ?? []).filter((addon) => !installed.owned.has(addon.id));
-  const tabs: Tab[] = [...core, ...plugins.map((addon) => ({ tab: pluginTab(addon), label: labelOf(addon), iconKey: addon.iconKey })), about];
+  const pluginTabs: Tab[] = plugins.map((addon) => ({ tab: pluginTab(addon), label: labelOf(addon), iconKey: addon.iconKey }));
 
-  // On a phone the tabs are a row that scrolls sideways, kept with the open one in view. Newer browsers' scrollIntoView
-  // returns a promise, which an effect must not.
+  // On a phone the tabs are a row that scrolls sideways, and on a wider screen a column that scrolls down, kept with the
+  // open one in view. Newer browsers' scrollIntoView returns a promise, which an effect must not.
   const nav = useRef<HTMLElement>(null);
   useEffect(() => void nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }), [tab, plugins.length]);
 
@@ -141,25 +140,6 @@ export function SettingsScreen({ tab, profiles }: { tab: string; profiles: Profi
         <MemorySearch />
       </>
     );
-  else if (tab === "plugins")
-    content = settings && (
-      <section className="grid gap-3" aria-label="Plugins">
-        <label className="flex items-center justify-between gap-3 text-sm font-medium">
-          Show unvetted plugins
-          <Switch checked={settings.unvetted} onCheckedChange={(unvetted) => save({ unvetted })} />
-        </label>
-        <p className="text-sm text-muted-foreground">
-          fxbot shows the plugins it vets, tagged fxbot. Turn this on to also browse GitHub's MCP registry and skills.sh, and to add any MCP server by its address or any plugin by its repository. fxbot doesn't vet those: read what each one does before you add it.
-        </p>
-        <p className="text-sm text-muted-foreground">
-          Add plugins in{" "}
-          <a href="/plugins" onClick={follow} className="text-foreground underline underline-offset-4">
-            Plugins
-          </a>
-          . Each one you add gets a tab here, with its settings.
-        </p>
-      </section>
-    );
   else if (tab === "about") content = <About />;
   else if (plugin)
     content = (
@@ -174,23 +154,29 @@ export function SettingsScreen({ tab, profiles }: { tab: string; profiles: Profi
       </PluginTab>
     );
 
+  // A tab's link: a pill in the row on a phone, and a line in the column on a wider screen.
+  const link = ({ tab: to, label, Icon, iconKey }: Tab) => (
+    <a
+      key={to}
+      href={to ? `/settings/${to}` : "/settings"}
+      onClick={follow}
+      aria-current={to === tab ? "page" : undefined}
+      className={buttonVariants({ variant: "ghost", size: "sm", className: "shrink-0 justify-start rounded-full text-muted-foreground aria-[current=page]:bg-accent aria-[current=page]:text-foreground lg:rounded-md" })}
+    >
+      {Icon ? <Icon /> : iconKey && <PluginIcon iconKey={iconKey} size={16} />}
+      {label}
+    </a>
+  );
+
   return (
     <>
       <Header title="Settings" />
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <nav ref={nav} aria-label="Settings" className="flex shrink-0 gap-1 overflow-x-auto border-b px-3 pb-2 [scrollbar-width:none] lg:w-48 lg:flex-col lg:overflow-visible lg:border-b-0 lg:py-6">
-          {tabs.map(({ tab: to, label, Icon, iconKey }) => (
-            <a
-              key={to}
-              href={to ? `/settings/${to}` : "/settings"}
-              onClick={follow}
-              aria-current={to === tab ? "page" : undefined}
-              className={buttonVariants({ variant: "ghost", size: "sm", className: "shrink-0 justify-start rounded-full text-muted-foreground aria-[current=page]:bg-accent aria-[current=page]:text-foreground lg:rounded-md" })}
-            >
-              {Icon ? <Icon /> : iconKey && <PluginIcon iconKey={iconKey} size={16} />}
-              {label}
-            </a>
-          ))}
+        <nav ref={nav} aria-label="Settings" className="flex shrink-0 gap-1 overflow-x-auto border-b px-3 pb-2 [scrollbar-width:none] lg:w-48 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:border-b-0 lg:py-6 lg:[scrollbar-width:thin]">
+          {core.map(link)}
+          {pluginTabs.length > 0 && <p className="hidden shrink-0 px-2.5 pt-3 pb-1 text-xs font-medium text-muted-foreground lg:block">Plugins</p>}
+          {pluginTabs.map(link)}
+          {link(about)}
         </nav>
         <main className="min-w-0 flex-1 overflow-y-auto px-4 py-6">
           <div className="mx-auto grid max-w-xl gap-5">

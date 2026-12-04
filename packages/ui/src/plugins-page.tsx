@@ -14,7 +14,7 @@ import { AddressDialog, bearer, EntryDialog, heading, hint, hostOf, Information,
 import { PluginIcon } from "./plugin-icon.tsx";
 import { Blob } from "./blob.tsx";
 import { client } from "./client.ts";
-import { follow, go } from "./nav.ts";
+import { go } from "./nav.ts";
 import { Essentials } from "./add-plugins.tsx";
 import { DocsLink, PluginDialog, PluginSettings, RepoForm, usePackageSearch, type PluginTarget } from "./packages.tsx";
 import { loadPlugins } from "./plugins.tsx";
@@ -63,12 +63,16 @@ const targetOf = (addon: PackagePlugin): PluginTarget => ({
 // A plugin's tab in Settings, after /settings/: a package's by its name, which is unique, and any other's by its id.
 export const pluginTab = (addon: Plugin) => `plugins/${addon.kind === "package" ? addon.name : addon.id}`;
 
-// The installed plugins, kept up to date, for the Plugins screen and Settings' tabs. `owned` maps each MCP server a
-// package brought to that package: it follows it, and shows in its tab rather than as a row or a tab of its own.
+// Plugins in the order of their names, wherever they're listed.
+const byName = (a: Plugin, b: Plugin) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+
+// The installed plugins, in the order of their names, kept up to date, for the Plugins screen and Settings' tabs.
+// `owned` maps each MCP server a package brought to that package: it follows it, and shows in its tab rather than as a
+// row or a tab of its own.
 export function useInstalled() {
   const [addons, setAddons] = useState<Plugin[] | null>(null);
   const [error, setError] = useState("");
-  const load = () => client.plugins.list().then((list) => (setAddons(list), setError("")), (e: Error) => setError(e.message));
+  const load = () => client.plugins.list().then((list) => (setAddons(list.sort(byName)), setError("")), (e: Error) => setError(e.message));
   useEffect(() => void load(), []);
   // A server's status changes by itself while it connects.
   useEffect(() => {
@@ -85,12 +89,13 @@ export function useInstalled() {
 }
 
 // One list of plugins. Installed has one row each: its name opens its page, as Browse shows one, with a switch, and
-// its settings are in its tab in Settings. Browse shows fxbot's picks, the plugins it vets, leaving out those added;
-// with unvetted plugins on in Settings, it also searches the public MCP registries and skills.sh, and adds a server by
-// address or a package from GitHub.
+// its settings are in its tab in Settings. Browse shows fxbot's picks, the plugins it vets, leaving out those added,
+// then the switch for unvetted plugins. With it on, Browse also searches the public MCP registries and skills.sh, and
+// adds a server by address or a package from GitHub.
 export function PluginsPage({ profiles }: { profiles: Profile[] | null }) {
   const { addons, setAddons, error, setError, load, replace, owned } = useInstalled();
   const [unvetted, setUnvetted] = useState(false);
+  const [asked, setAsked] = useState(0);
   const [query, setQuery] = useState("");
   const [everything, setEverything] = useState(false);
   const [chosen, setChosen] = useState<Tab | null>(null);
@@ -100,10 +105,16 @@ export function PluginsPage({ profiles }: { profiles: Profile[] | null }) {
   const [byAddress, setByAddress] = useState(false);
   const [infoId, setInfoId] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState<McpPlugin | null>(null);
-  const search = useSearch(query, everything);
-  const skillSearch = useSkillSearch(query);
+  const search = useSearch(query, everything, asked);
+  const skillSearch = useSkillSearch(query, asked);
   const packageSearch = usePackageSearch(query);
   useEffect(() => void client.settings.get().then((settings) => setUnvetted(settings.unvetted), () => {}), []);
+  // Unvetted plugins are a setting, for every search here. Once it's saved, the searches ask again.
+  const vet = (on: boolean) =>
+    void client.settings.update({ unvetted: on }).then(
+      (saved) => (setUnvetted(saved.unvetted), setAsked((n) => n + 1)),
+      (e: Error) => setError(e.message),
+    );
   const info = addons?.find((a) => a.id === infoId);
   const settingsOf = (addon: Plugin) => () => go(`/settings/${pluginTab(addon)}`);
   const servers = (addons ?? []).flatMap((a) => (a.kind === "mcp" ? [a] : []));
@@ -137,7 +148,7 @@ export function PluginsPage({ profiles }: { profiles: Profile[] | null }) {
     setSkill(null);
     setPlugin(null);
     setByAddress(false);
-    setAddons((all) => [...(all ?? []), addon]);
+    setAddons((all) => [...(all ?? []), addon].sort(byName));
     setError(error);
     setQuery("");
     setChosen("installed");
@@ -245,15 +256,15 @@ export function PluginsPage({ profiles }: { profiles: Profile[] | null }) {
                 {picks.length === 0 && (
                   <p className="text-sm text-muted-foreground">{words ? "None of fxbot's picks you haven't added match." : listed.length ? "You've added all of fxbot's picks." : "Loading fxbot's picks…"}</p>
                 )}
-                {!unvetted && (
-                  <p className="text-sm text-muted-foreground">
-                    These are the plugins fxbot vets. To browse public registries, and add any plugin by its address or repository, turn on{" "}
-                    <a href="/settings/plugins" onClick={follow} className="text-foreground underline underline-offset-4">
-                      unvetted plugins in Settings
-                    </a>
-                    .
-                  </p>
-                )}
+              </section>
+              <section className="grid gap-2">
+                <label className="flex items-center justify-between gap-3 text-sm font-medium">
+                  Show unvetted plugins
+                  <Switch checked={unvetted} onCheckedChange={vet} />
+                </label>
+                <p className="text-sm text-muted-foreground">
+                  fxbot shows the plugins it vets, tagged fxbot. Turn this on to also browse GitHub's MCP registry and skills.sh, and to add any MCP server by its address or any plugin by its repository. fxbot doesn't vet those: read what each one does before you add it.
+                </p>
               </section>
               {unvetted && (
                 <>
@@ -297,7 +308,7 @@ export function PluginsPage({ profiles }: { profiles: Profile[] | null }) {
 export function PluginTab({ addon, installed, profiles, children }: { addon: Plugin; installed: ReturnType<typeof useInstalled>; profiles: Profile[] | null; children?: ReactNode }) {
   const { addons, load, replace, owned, setError } = installed;
   const [signingIn, setSigningIn] = useState<McpPlugin | null>(null);
-  const removed = () => (go("/settings/plugins"), void load());
+  const removed = () => (go("/plugins"), void load());
   const description = addon.kind === "mcp" ? addon.info?.description : addon.description;
   const bots = <BotsChoice addon={addon} profiles={profiles} onChange={replace} />;
   const server = (one: McpPlugin) => <ServerSettings key={one.id} addon={one} owner={owned.get(one.id)} profiles={profiles} onChange={replace} onSignIn={() => setSigningIn(one)} onRemoved={removed} />;
@@ -620,7 +631,7 @@ function SignIn({ addon, onClose }: { addon: McpPlugin; onClose: () => void }) {
 export function BotPlugins({ profileId }: { profileId: string }) {
   const [all, setAll] = useState<Plugin[]>([]);
   const [error, setError] = useState("");
-  useEffect(() => void client.plugins.list().then(setAll, () => {}), []);
+  useEffect(() => void client.plugins.list().then((list) => setAll(list.sort(byName)), () => {}), []);
   const owned = new Set(all.flatMap((a) => (a.kind === "package" ? a.servers : [])));
   const addons = all.filter((a) => a.enabled && !owned.has(a.id));
   if (!addons.length) return null;

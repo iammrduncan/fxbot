@@ -22,8 +22,9 @@ const repoLink = (skill: string, commit: string) => {
   );
 };
 
-// fxbot's skills list, and skills.sh's search for the page's words, once typing stops.
-export function useSkillSearch(query: string) {
+// fxbot's skills list, and skills.sh's search for the page's words, once typing stops. A new `again` asks again, as
+// when unvetted plugins are turned on or off.
+export function useSkillSearch(query: string, again = 0) {
   const [result, setResult] = useState<SkillSearch | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
@@ -39,7 +40,7 @@ export function useSkillSearch(query: string) {
       query ? 250 : 0,
     );
     return () => ((stopped = true), clearTimeout(wait));
-  }, [query]);
+  }, [query, again]);
   return { result, error, busy };
 }
 
