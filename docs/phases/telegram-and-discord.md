@@ -1,6 +1,6 @@
 # Telegram and Discord: the first two gateways
 
-The owner talks to their bots from Telegram or Discord. Each chat app is a small plugin on [Gateways](gateways.md), which does what every chat app shares: pairing, which bot a message is for, following replies, cards, Stop, and files. The two plugins are only their apps.
+The owner talks to their bots from Telegram or Discord. Each chat app is a small plugin on [Gateways](../_completed/phases/gateways.md), which does what every chat app shares: pairing, which bot a message is for, following replies, cards, Stop, and files. The two plugins are only their apps.
 
 - **Telegram:**
   - **Setup:** the owner makes a bot with Telegram's @BotFather and pastes its token. Its chat is the main chat.
@@ -12,14 +12,14 @@ The owner talks to their bots from Telegram or Discord. Each chat app is a small
   - **Places:** each fxbot bot gets a channel in that server, where it writes with its own name and face. The direct messages with the Discord bot are the main chat.
 - **Both dial out, with no dependencies:** Telegram is plain `fetch`, and Discord is `fetch` with Node's own `WebSocket`.
 
-Status: planned on 2026-12-03 at the owner's word, not built. The owner answered its open questions on 2026-12-04. Build it after [Gateways](gateways.md). Researched on 2026-12-03:
+Status: planned on 2026-12-03 at the owner's word, not built. The owner answered its open questions on 2026-12-04. Build it after [Gateways](../_completed/phases/gateways.md). Researched on 2026-12-03:
 - **Telegram:** the Bot API at 10.5 (2026-11-22), from core.telegram.org's API, changelog, FAQ, and features pages. For errors and caps the docs don't spell out, the source of Telegram's own Bot API server (`tdlib/telegram-bot-api`). Managed bots, once the owner chose them, were read again on 2026-12-04, from the same pages and Telegram's pages on [managed bots](https://core.telegram.org/api/bots/managed-bots) and [links](https://core.telegram.org/api/links).
 - **Discord:** Discord's docs repository at `0a2391b` (2026-12-02), and Node 22's docs.
 - **How others connect these two apps:**
   - OpenClaw at `6d6b1a8fe`, Hermes Agent at `9394b567`, eve at `9a8da11`
   - the Chat SDK's Telegram and Discord adapters at 4.45.0
   - Pi p2 at `4fcd17e`
-- **The directive's other references** have nothing on these two apps ([Gateways](gateways.md#the-references)).
+- **The directive's other references** have nothing on these two apps ([Gateways](../_completed/phases/gateways.md#the-references)).
 - **Not run against Telegram or Discord.** No token was used, so what's below comes from the docs and the source. What only a real account can show is in the checklist's [first part](#4-checklist).
 
 ## What the owner asked
@@ -27,7 +27,7 @@ Status: planned on 2026-12-03 at the owner's word, not built. The owner answered
 The stub, kept whole:
 - "**Telegram:** the owner makes a bot with Telegram's @BotFather and pastes its token in the plugin's settings. 'Just a bot token,' as OpenClaw puts it, makes it the quickest to set up. The plugin long-polls Telegram's Bot API, so it needs only outgoing connections. A reply grows by editing its message, and a card that waits for the owner comes as inline buttons."
 - "**Discord:** the owner makes an application with a bot user in Discord's developer portal and pastes its token. The plugin holds Discord's gateway, an outgoing WebSocket. The owner talks to their bots in direct messages, or in a private server with a channel for each bot."
-- "**Pairing:** each pairs the owner's own account with a code from fxbot, and answers no one else, as [Gateways](gateways.md) sets out."
+- "**Pairing:** each pairs the owner's own account with a code from fxbot, and answers no one else, as [Gateways](../_completed/phases/gateways.md) sets out."
 
 Then, on 2026-12-03: "use @docs/research-directive.md and plan out @docs/phases/gateways.md and @docs/phases/telegram-and-discord.md in depth."
 
@@ -37,7 +37,7 @@ On 2026-12-04 the owner answered the open questions ([below](#5-open-questions))
 
 ## 0. Core or plugin
 
-**Plugins: `telegram` and `discord`. Each names `gateways` under `needs`, with `{ "gateway": 1 }`. Core gets nothing beyond [Gateways](gateways.md#core-three-hooks-0150)' hooks.**
+**Plugins: `telegram` and `discord`. Each names `gateways` under `needs`, with `{ "gateway": 1 }`. Core gets nothing beyond [Gateways](../_completed/phases/gateways.md#core-three-hooks-0150)' hooks.**
 - **Each is only its app:** the connection, the places, how a message looks there, buttons, and files. That's the split phone makes with its carriers: `phone-signalwire` is only the line.
 - **The token is a sealed setting of the plugin's own** (`isSecret`), as phone-signalwire's is, and a new token reconnects through the `settings` hook.
   - fxbot's providers, which keep keys too, put a key only in request headers (`fx.providers.fetch` and `socket`).
@@ -457,7 +457,7 @@ A plugin in `plugins/discord/`:
 | Discord: messages out, Markdown, and buttons | ~90 |
 | Discord: migration | ~10 |
 | **Discord in all** | **~660** |
-| **Both** | **~1,210**, and ~1,960 with [Gateways](gateways.md#size) |
+| **Both** | **~1,210**, and ~1,960 with [Gateways](../_completed/phases/gateways.md#size) |
 
 **Where to cut:**
 - If Telegram passes 650 lines, cut before going on. The first things to go are albums and the HTML's tables, which go as plain text.
@@ -465,7 +465,7 @@ A plugin in `plugins/discord/`:
 
 ## 4. Checklist
 
-**The bound:** `telegram` 0.1.0 and `discord` 0.1.0, on [Gateways](gateways.md) 0.1.0, which is built first, and their docs.
+**The bound:** `telegram` 0.1.0 and `discord` 0.1.0, on [Gateways](../_completed/phases/gateways.md) 0.1.0, which is built first, and their docs.
 - **Done:** when every box below is ticked, or says why not.
 - **Commits,** on the open release branch: Telegram, Discord, then the docs.
 - **On dev:** each plugin is written in a copy and landed in one write, with no call or subagent running on dev.

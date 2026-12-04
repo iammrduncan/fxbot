@@ -129,7 +129,7 @@ Handlers run in the order the plugins were added, and change the event's fields 
 | `turn.end` | When the turn ends | the same, with `reply`, `error` when it failed, as when the provider answered with an error, and `cancelled` when it was stopped, since 0.6.0 | Observe |
 | `library.removed` | An item left the library, for every bot. It reaches every running plugin, whichever bots it's on for. Since 0.7.0. | `id` | Observe |
 | `settings` | The owner changed its settings | `settings` | Observe |
-| `dependents` | A plugin that needs this one was added, updated, or removed | `dependents`, as `fx.dependents()` gives them | Observe |
+| `dependents` | A plugin that needs this one was added, updated, or removed. Not as fxbot starts, when one that needs this one can start after it: read `fx.dependents()` again for its `api` | `dependents`, as `fx.dependents()` gives them | Observe |
 
 - `message`, `instructions`, `tool.before`, and `tool.after` handlers get 5 seconds each. One that throws or runs late is logged and skipped, except `tool.before`, where it blocks the call.
 - `turn.start` and `turn.end` run beside the turn, and never hold it up.
@@ -205,7 +205,7 @@ fx.socket("/desktop/:bot", (socket, request, { bot }) => {
 
 ## Turns
 
-A plugin's turns run as the owner's do, with the same hooks, history, library, and `busy`.
+A plugin's turns run as the owner's do, with the same hooks, history, library, and `busy`. Every call here but `ownerSaid` refuses with "fxbot is still starting." until fxbot has started, which is after every plugin's setup, and so does `fx.models.ask`: a plugin that follows a chat from the start asks again until it can.
 
 | Call | What it does |
 | --- | --- |

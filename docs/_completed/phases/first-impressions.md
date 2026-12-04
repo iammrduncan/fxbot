@@ -13,7 +13,7 @@ Status: built on 2026-11-10, for `main` after 0.9.0, as planned the same day, wi
 - how OpenClaw, Hermes Agent, Pi, eve, Grok's bot, Muse, Claude Duet, OpenAI's Dots, and Open WebUI introduce themselves
 - a panel of six readers, each playing a common kind of person, on four headlines and six words for plugins
 
-The chat apps people asked for are two stubs of their own: [Gateways](../../phases/gateways.md) and [Telegram and Discord](../../phases/telegram-and-discord.md).
+The chat apps people asked for are two stubs of their own: [Gateways](gateways.md) and [Telegram and Discord](../../phases/telegram-and-discord.md).
 
 ## What the owner asked
 
@@ -225,7 +225,7 @@ In this order:
    - **Does it only work with local models?** No. Sign in with ChatGPT or Grok, use a key from Anthropic, Google, OpenAI, OpenRouter, or about 30 others, or run one locally. Each bot can use a different one.
    - **Does a bot use my computer?** No. With the computer plugin, each bot gets a computer of its own, in a container on your machine, with a desktop and a browser you watch and take over.
    - **Do I need Tailscale?** No. Web pairing opens your fxbot from your phone or any computer, at web.fxbot.sh, over a connection straight to it. Tailscale, SSH, and your own proxy also work.
-   - **Can I talk to it on Telegram or Discord?** Not yet ([Gateways](../../phases/gateways.md) is a stub). fxbot has its own app, which installs on your phone and shows everything a bot does: its pages, its computer, its subagents, and the cards where it asks you first.
+   - **Can I talk to it on Telegram or Discord?** Not yet ([Gateways](gateways.md) is a stub). fxbot has its own app, which installs on your phone and shows everything a bot does: its pages, its computer, its subagents, and the cards where it asks you first.
    - **Is there a hosted version, or an account?** No. It runs on your machine, and your bots, chats, files, and keys stay there.
    - **What does it cost?** fxbot is free and open source. You pay your model's provider, use a plan you already have, such as ChatGPT, or nothing with a local model.
 7. **What it does:** the feature list, with the computer, routines, and subagents in place of the library and releases, which move to "Who it's for."
@@ -273,7 +273,7 @@ In this order:
 
 ### Not in this phase
 
-- **Telegram, Discord, and other chat apps.** Every consumer product people compare fxbot with leads with chat apps. They're stubs of their own, [Gateways](../../phases/gateways.md) and [Telegram and Discord](../../phases/telegram-and-discord.md). Until one's built, the FAQ answers "Not yet."
+- **Telegram, Discord, and other chat apps.** Every consumer product people compare fxbot with leads with chat apps. They're stubs of their own, [Gateways](gateways.md) and [Telegram and Discord](../../phases/telegram-and-discord.md). Until one's built, the FAQ answers "Not yet."
 - **Native installs on Windows, Linux, and Mac.** They're planned for 0.10.0 ([Distribution](../../phases/distribution.md), [Mac support](mac-support.md)). This phase names no platform on a first impression, so nothing in it changes when they land.
 - **Web pairing in Essentials.** The owner took it out in 0.9.0. The phone step names it instead.
 - **Renaming plugins,** which the panel kept, or any change in the app.
@@ -335,7 +335,7 @@ Only a person can check:
 All answered by the owner on 2026-11-10:
 1. **The line:** "whatever works best," with "built just the way you want it" over "local," and "on your own machine is obvious if you install it." The panel picked "AI assistants that do real work. Built your way."
 2. **The others:** yes, named in one FAQ entry: OpenClaw, Hermes Agent, Grok Bot, Muse, Claude Duet, and OpenAI's Dots. fxbot is "an open alternative to those, that is lighter weight, fully featured, and user experience first."
-3. **Telegram and Discord:** stubs, [Telegram and Discord](../../phases/telegram-and-discord.md), and [Gateways](../../phases/gateways.md) for chat-app plugins in general.
+3. **Telegram and Discord:** stubs, [Telegram and Discord](../../phases/telegram-and-discord.md), and [Gateways](gateways.md) for chat-app plugins in general.
 4. **Plugins:** the panel kept the word ([research](#the-words-on-a-panel-of-six)).
 5. **Release posts:** yes, a line saying what fxbot is.
 6. **Platforms:** none named on a first impression, and Windows works through WSL 2.

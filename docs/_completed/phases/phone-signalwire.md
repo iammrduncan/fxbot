@@ -467,7 +467,7 @@ Plus the skill, the README, and a how-to. OpenClaw's voice-call plugin is about 
 - **A voice model in front,** GPT-Live or Grok Voice, for owners who want its speed and accept its words.
 - **Approvals by voice.** They stay on the screen.
 - **Voice in the app,** over web pairing, for the desk: the [Phone calls](../../phases/phone-calls.md) stub.
-- **Calling anyone else,** and texts: [Gateways](../../phases/gateways.md).
+- **Calling anyone else,** and texts: [Gateways](gateways.md).
 - **Recording.** What was said is in the chat.
 
 ### What changes

@@ -110,6 +110,13 @@
       "repo": "iammrduncan/fxbot",
       "path": "plugins/web-pairing",
       "docs": "/docs/how-to/reach-it-from-your-phone/"
+    },
+    {
+      "name": "gateways",
+      "description": "Talk with your bots from chat apps: your own account paired with a code, each bot's own chat there, replies, files, requests with buttons, and Stop.",
+      "note": "For chat apps' own plugins, which add the apps: alone, it shows nothing.",
+      "repo": "iammrduncan/fxbot",
+      "path": "plugins/gateways"
     }
   ]
 }
