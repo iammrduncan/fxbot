@@ -98,12 +98,25 @@ export default async function setup(fx: PluginApi) {
   // The calls waiting on a card, by its id. A card is in the table too, so it lasts when this doesn't.
   const held = new Map<number, (verdict: Verdict) => void>();
 
+  // Other plugins, such as a chat app's, hear each card as it opens and as it ends, in the words the app's card uses.
+  const shared = (row: Ask) => {
+    const input = row.input as { command?: unknown } | null;
+    const action = typeof input?.command === "string" && Object.keys(input).length <= 2 ? input.command : JSON.stringify(input, null, 2);
+    const always = isExact(row.tool) ? "Always allow this" : `Always allow ${row.tool}`;
+    return { id: row.id, bot: row.bot, session: row.session, turn: row.turn, tool: row.tool, action, always, reason: row.reason, background: row.background, state: row.state };
+  };
+  const listeners = new Set<(ask: ReturnType<typeof shared>) => unknown>();
+  const tell = (row: Ask) => {
+    for (const listener of listeners) void Promise.resolve().then(() => listener(shared(row))).catch((error) => fx.log(`A plugin listening for cards failed: ${error.message}`));
+  };
+
   // Ends open cards and frees their calls. A card's state and what the model hears go together.
   async function close(where: ReturnType<typeof fx.sql>, state: "expired" | "closed", block: (row: Ask) => string) {
     const rows = await fx.sql<Ask[]>`update asks set state = ${state}, ended_at = now() where state = 'open' and ${where} returning *`;
     for (const row of rows) {
       held.get(row.id)?.({ block: block(row) });
       held.delete(row.id);
+      tell(row);
     }
     return rows;
   }
@@ -156,9 +169,9 @@ export default async function setup(fx: PluginApi) {
     await fx.sql`delete from asks where at < now() - interval '30 days'`;
     const call = `${event.messageId}:${event.callId}`;
     const expires = turn.background ? new Date(Date.now() + limit("expires") * minute) : null;
-    await fx.sql`insert into asks (call, bot, session, turn, tool, input, reason, background, expires_at)
+    const [made] = await fx.sql`insert into asks (call, bot, session, turn, tool, input, reason, background, expires_at)
       values (${call}, ${event.bot}, ${event.session}, ${event.messageId}, ${event.tool}, ${fx.sql.json((input ?? {}) as never)}, ${reason}, ${turn.background}, ${expires})
-      on conflict (call) do nothing`;
+      on conflict (call) do nothing returning id`;
     const [row] = await fx.sql<Ask[]>`select * from asks where call = ${call}`;
     if (row.state === "allowed") return;
     if (row.state !== "open") return { block: row.state === "denied" ? said.no : said.gone };
@@ -167,7 +180,10 @@ export default async function setup(fx: PluginApi) {
       await close(fx.sql`id = ${row.id}`, "closed", () => said.gone);
       return { block: said.gone };
     }
-    return new Promise<Verdict>((done) => held.set(row.id, done));
+    return new Promise<Verdict>((done) => {
+      held.set(row.id, done);
+      if (made) tell(row);
+    });
   }
 
   async function decide(event: Event, mode: Mode, input: unknown, turn: Turn): Promise<Verdict> {
@@ -220,25 +236,25 @@ export default async function setup(fx: PluginApi) {
     return json(rows.map(view));
   });
 
-  fx.route("POST", "/asks/:id", async (request, { id }) => {
-    const { answer, note } = (await request.json().catch(() => ({}))) as { answer?: unknown; note?: unknown };
-    if (!["once", "always", "deny", "dismiss"].includes(String(answer))) return json({ error: "answer must be once, always, deny, or dismiss." }, 400);
-    const words = typeof note === "string" ? note.trim().slice(0, 500) : "";
+  // The owner's answer to a card: from its buttons in the app, or through another plugin, such as a chat app's.
+  async function respond(id: number, answer: string, note = ""): Promise<{ ok: true; saved?: true } | { error: string; status: number }> {
+    if (!["once", "always", "deny", "dismiss"].includes(answer)) return { error: "answer must be once, always, deny, or dismiss.", status: 400 };
+    if (!Number.isInteger(id)) return { error: "There's no such card.", status: 404 };
     if (answer === "dismiss") {
-      await fx.sql`update asks set state = 'closed' where id = ${Number(id)} and state = 'expired'`;
-      return json({ ok: true });
+      await fx.sql`update asks set state = 'closed' where id = ${id} and state = 'expired'`;
+      return { ok: true };
     }
     const state = answer === "deny" ? "denied" : "allowed";
-    const [row] = await fx.sql<Ask[]>`update asks set state = ${state}, note = ${words}, ended_at = now() where id = ${Number(id)} and state = 'open' returning *`;
+    const [row] = await fx.sql<Ask[]>`update asks set state = ${state}, note = ${note}, ended_at = now() where id = ${id} and state = 'open' returning *`;
     if (!row) {
       // Too late to run it, and not too late to allow it next time.
-      const [late] = await fx.sql<Ask[]>`select * from asks where id = ${Number(id)}`;
+      const [late] = await fx.sql<Ask[]>`select * from asks where id = ${id}`;
       if (late?.state === "expired" && answer === "always") {
         await saveRule(late);
         await fx.sql`update asks set state = 'closed' where id = ${late.id}`;
-        return json({ ok: true, saved: true });
+        return { ok: true, saved: true };
       }
-      return json({ error: "This card has closed, so that changed nothing." }, 409);
+      return { error: "This card has closed, so that changed nothing.", status: 409 };
     }
     if (answer === "always") await saveRule(row);
     if (answer === "deny") {
@@ -246,9 +262,32 @@ export default async function setup(fx: PluginApi) {
       turn.denied.add(keyOf(row.tool, row.input));
       turn.nos += 1;
     }
-    held.get(row.id)?.(answer === "deny" ? { block: words ? `${said.no} They said: ${JSON.stringify(words)}` : said.no } : undefined);
+    held.get(row.id)?.(answer === "deny" ? { block: note ? `${said.no} They said: ${JSON.stringify(note)}` : said.no } : undefined);
     held.delete(row.id);
-    return json({ ok: true });
+    tell(row);
+    return { ok: true };
+  }
+
+  fx.route("POST", "/asks/:id", async (request, { id }) => {
+    const { answer, note } = (await request.json().catch(() => ({}))) as { answer?: unknown; note?: unknown };
+    const done = await respond(Number(id), String(answer), typeof note === "string" ? note.trim().slice(0, 500) : "");
+    return "error" in done ? json({ error: done.error }, done.status) : json(done);
+  });
+
+  // For other plugins, such as a chat app's: the open cards, for one bot or all; the owner's answer, as the card's
+  // buttons give it, which answers null when it took, or why it didn't; and each card as it opens and as it ends, until
+  // the function `on` returns is called. Since 0.2.0.
+  fx.provide({
+    asks: async (bot?: string) => (await fx.sql<Ask[]>`select * from asks where state = 'open' and ${bot ? fx.sql`bot = ${bot}` : fx.sql`true`} order by id`).map(shared),
+    async answer(id: number, answer: string) {
+      if (!["once", "always", "deny"].includes(answer)) return "answer must be once, always, or deny.";
+      const done = await respond(id, answer);
+      return "error" in done ? done.error : null;
+    },
+    on(listener: (ask: ReturnType<typeof shared>) => unknown) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
   });
 
   fx.route("GET", "/bots/:bot", async (_request, { bot }) => {
@@ -285,5 +324,6 @@ export default async function setup(fx: PluginApi) {
     clearInterval(timer);
     for (const done of held.values()) done({ block: said.changed });
     held.clear();
+    listeners.clear();
   };
 }

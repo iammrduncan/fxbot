@@ -50,6 +50,25 @@ A card closes when the owner writes in that chat, when the turn ends, or when th
 
 A value outside its range means its default, with a line in the plugin's log.
 
+## For other plugins
+
+Since 0.2.0, permissions offers its cards to other plugins, such as a chat app's, which name it under `needs` and read it with `fx.need("permissions")`:
+
+```ts
+type Ask = {
+  id: number; bot: string; session: string; turn: string; tool: string;
+  action: string;  // what the card shows: the command, or the call's input
+  always: string;  // the words of Always: "Always allow this", or "Always allow computer_shell"
+  reason: string; background: boolean;
+  state: "open" | "allowed" | "denied" | "expired" | "closed";
+};
+asks(bot?: string): Promise<Ask[]>;  // the open cards, for one bot or all
+answer(id: number, answer: "once" | "always" | "deny"): Promise<string | null>;  // null when it took, or why not
+on(listener: (ask: Ask) => void): () => void;  // each card as it opens and as it ends
+```
+
+`answer` does exactly what the card's button in the app does, and the app's buttons tell `on` too. Read `fx.need("permissions")` at each use, and listen again when it's a new object, since a reload of permissions forgets its listeners.
+
 ## Tables
 
 In the plugin's own schema, `plugin_permissions`, from `fxbot/migrations/0001_permissions.sql`:
