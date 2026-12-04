@@ -4,11 +4,11 @@ The owner talks to their bots from a chat app, such as Telegram or Discord, in t
 
 - **Plugins.** `gateways` holds what every chat app needs: pairing, which bot a message is for, following replies, cards that wait for the owner, Stop, and files. Each chat app is a small plugin on top of it, `telegram` and `discord` first ([Telegram and Discord](telegram-and-discord.md)), as `phone-signalwire` is on `phone`.
 - **Only the owner gets in.** fxbot shows a code, the owner sends it from their account in the chat app, and from then on the gateway answers that account and no one else.
-- **A place for each bot.** Each bot gets its own place in the chat app, a topic in Telegram and a channel in Discord. The main chat goes to the bot the owner names, or to the default bot.
+- **A place for each bot.** Each bot gets its own place in the chat app: a contact of its own in Telegram, and a channel in Discord. The main chat goes to the bot the owner names, or to the default bot.
 - **Nothing connects in to fxbot.** Each chat app's plugin dials out, with Telegram's long polling or Discord's gateway WebSocket, and nothing on the machine opens to the internet.
 - **Three small hooks in core:** a plugin sends the owner's own message, marked with where it came from; it follows a bot's own chat; and it presses the app's Stop. Permissions offers its cards to other plugins.
 
-Status: planned on 2026-12-03 at the owner's word, not built. Researched the same day:
+Status: planned on 2026-12-03 at the owner's word, not built. The owner answered its open questions on 2026-12-04. Researched on 2026-12-03:
 - **fxbot:** release/0.15.0 at `2d8a60f`. The plugin API, the chat's stream, permissions, phone, messages, and web pairing.
 - **The products that lead with chat apps:**
   - OpenClaw at `6d6b1a8fe`
@@ -38,6 +38,8 @@ The stub's bar, which this plan keeps whole:
 The research changes two of the stub's guesses:
 - **A page's request doesn't wait on the server.** A page asks only while it's open in the app ([below](#fxbot-today)), so nothing waits in fxbot for a chat app to answer. Pages stay in the app. Permissions' cards are the one thing that waits on the server, and they come as buttons.
 - **Core needs three hooks, not one.** The stub's hook sends the owner's message. A plugin also can't follow the bot's own chat or press Stop today.
+
+On 2026-12-04 the owner answered the open questions ([below](#5-open-questions)). One answer changes this plan: **Send what bots do on their own** starts off. Another changes [Telegram and Discord](telegram-and-discord.md): in Telegram, each bot is a contact of its own.
 
 ## 0. Core or plugin
 
@@ -262,7 +264,7 @@ A plugin in `plugins/gateways/`:
 - `minFxbot` 0.15.0
 - `needs: { "permissions": { "optional": true } }`
 - a page and one migration
-- one setting: `own`, **Send what bots do on their own**, `on` by default
+- one setting: `own`, **Send what bots do on their own**, off by default, as the owner decided
 
 **The contract,** in `plugins/gateways/fxbot/gateway.ts`. A chat app's plugin names `gateways` with `{ "gateway": 1 }`, offers a `Gateway` with `fx.provide`, and gets `Gateways` back with `fx.need("gateways")`:
 
@@ -277,16 +279,22 @@ export type Gateway = {
   status(): { connected: boolean; as?: string; problem?: string };
   /** How the owner sends a pairing code here: a link that carries it, if the app has one, and the steps. */
   pairing(code: string): { link?: string; steps: string };
+  /** The owner's account here once paired, and null after Unpair. Gateways calls it at start and on each change. The
+   * main chat is with them, and an app that must check an account itself, such as Telegram's for a new contact, checks
+   * against it. */
+  owner(account: string | null): void;
   /** The most Markdown one message takes here, with room for what formatting adds. */
   textMax: number;
   /** The largest file it sends, in bytes. */
   fileMax: number;
-  /** The bot's place: made, renamed, or found, and its id. "" is the main chat. */
-  place(bot: { id: string; name: string; color: string; avatar?: Buffer }): Promise<string>;
+  /** The bot's place: made, renamed, or found, and its id. "" is the main chat. A place that waits on the owner, such
+   * as a Telegram contact they confirm, answers its id at once, and the app shows its messages in its main chat until
+   * it's made. `avatar` is the bot's face: a PNG for Discord's webhooks, and a JPG for Telegram's photos. */
+  place(bot: { id: string; name: string; color: string; avatar?: { png: Buffer; jpg: Buffer } }): Promise<string>;
   /** Shows a message, given whole each time: new under a new key, edited under one it has seen. The app keeps to its
    * own pace, and the newest version of a message wins. `id` is the app's id for a message an earlier run showed. It
    * answers the app's id once that version or a newer one shows, and throws an error with `gone: true` when the place
-   * is gone, such as a deleted topic. */
+   * is gone, such as a deleted channel. */
   put(key: string, message: { place: string; text: string; buttons?: Button[]; id?: string }): Promise<string>;
   /** Sends a file to the place, with a line to go with it. */
   file(place: string, file: { name: string; type: string; bytes: Buffer }, caption?: string): Promise<void>;
@@ -316,14 +324,14 @@ export type Gateways = {
   - It's spent on use, and at most 5 are made in 15 minutes.
 - **The page shows the code** with the chat app's `pairing(code)`: Telegram's link opens the bot with the code in it, and shows as a QR. Discord's steps say to send it in a DM.
 - **While a chat app has no owner,** a message whose text is the live code, in any case and with or without its dash, is compared in constant time. If it matches:
-  - its sender becomes the owner, kept in `owners`
+  - its sender becomes the owner, kept in `owners`, and the app learns it through `owner`
   - the code is spent
   - it gets "Paired with fxbot." and a list of the bots and their places, which are made then
 - **Every other message to an unpaired app is ignored,** and its text never reaches a bot.
 - **Once paired, only the owner's account is answered.**
   - Anyone else gets silence. Their messages aren't kept, and the page counts them.
   - Every button press checks the presser too.
-- **Unpair** forgets the owner. The places stay, quiet, until the owner pairs again.
+- **Unpair** forgets the owner, and tells the app `owner(null)`. The places stay, quiet, until the owner pairs again.
 
 **Places:**
 - **Each bot the plugin is on for** (**All bots**, or the ones picked in Plugins) gets a place in each paired app, from `place(bot)`, kept in `places`.
@@ -332,8 +340,8 @@ export type Gateways = {
   - A new bot gets a place.
   - A bot the plugin is off for keeps its place, which says how to turn it on if the owner writes there.
   - A place that's gone, which `put` says, is made again once, and the message is put there.
-  - A message from a place gateways doesn't know, such as a topic the owner made, is routed as the main chat's are.
-- **The main chat is `""`:** Telegram's General topic, or the DM with Discord's bot.
+  - A message from a place gateways doesn't know is routed as the main chat's are.
+- **The main chat is `""`:** the owner's chat with the Telegram bot whose token they pasted, or the DM with Discord's bot.
   - A message there that starts with a bot's name ("Ada, …", "Ada: …", or "@Ada …") goes to that bot.
   - Others go to the default bot.
   - A reply there starts with its bot's name in bold.
@@ -342,7 +350,7 @@ export type Gateways = {
 - **Commands, when they are the whole message:**
   - `/stop`, or only "stop", is `fx.chats.stop(bot)`, at once.
   - `/bots` answers each bot and its place.
-  - `/help` answers what works here.
+  - `/help` answers what works here, and so does `/start`, which Telegram sends when the owner first opens a chat.
   - Everything else goes to the bot as typed, so `/fresh`, `/compact`, and a skill's `/name` work as in the app.
 - **Files, up to 8,** each checked before it's fetched:
   - Images (PNG, JPEG, GIF, or WebP) up to 3.75 MiB each and 6 MiB in all, PDFs up to 8 MiB, and text files up to 1 MiB go as `files`.
@@ -410,10 +418,10 @@ export type Gateways = {
 - **Each bot's place in each app.** Which bots get one is the plugin's own bot choice, in Plugins.
 - **With no chat app added:** "Add Telegram or Discord from Plugins," with a link to the list.
 - **Avatars:**
-  - While the app is open, the page draws each bot with the app's `Blob` onto a canvas, as a 512-pixel PNG.
-  - It sends the PNG to `/avatars` once for each look.
-  - `place` gets it, for an app that shows one, such as Discord's webhooks.
-  - That's about 40 lines, and no new dependency.
+  - While the app is open, the page draws each bot with the app's `Blob` onto a canvas, as a 512-pixel PNG, and as a JPG on white, since Telegram takes only a JPG for a bot's photo.
+  - It sends both to `/avatars` once for each look.
+  - `place` gets them, for the apps that show a face: Discord's webhooks and Telegram's contacts.
+  - That's about 45 lines, and no new dependency.
 
 **Tables,** in `0001_gateways.sql`:
 - `owners (gateway, account, name, at)`
@@ -424,11 +432,11 @@ export type Gateways = {
 ### What the owner sees
 
 1. They add **Gateways**, then **Telegram**, from Plugins, and paste the token @BotFather gave them in Telegram's settings ([Telegram and Discord](telegram-and-discord.md)).
-2. **Settings › Gateways › Pair** shows a QR. They scan it with their phone, Telegram opens the bot, and they press **Start**. Telegram says "Paired with fxbot," and each bot has a topic.
-3. In Ada's topic they write, "what's on my calendar tomorrow?" In fxbot, Ada's chat shows the question as theirs, "via Telegram", and Ada's answer.
+2. **Settings › Gateways › Pair** shows a QR. They scan it with their phone, Telegram opens the bot, and they press **Start**. Telegram says "Paired with fxbot," and asks to make each bot's contact. They make Ada's and Bob's, and each is in their chat list with its own name and face.
+3. In Ada's chat in Telegram they write, "what's on my calendar tomorrow?" In fxbot, Ada's chat shows the question as theirs, "via Telegram", and Ada's answer.
 4. In Telegram, typing shows while Ada works. "Let me check." appears, then "Working… (2 tools)", and the answer arrives as a new message, with a **Stop** button until it's done.
 5. Ada wants to run a command. The card shows in Telegram with **Allow once**, **Always allow**, and **Deny**. They press **Allow once**, and the card says "Allowed", in the app too.
-6. That evening, Bob's routine runs. Its report comes to Bob's topic, since **Send what bots do on their own** is on.
+6. That evening, Bob's routine runs. They turned on **Send what bots do on their own**, which starts off, so its report comes to Bob's chat in Telegram.
 
 ### Docs
 
@@ -488,6 +496,7 @@ If gateways' server passes 600 lines, cut before going on. The first things to g
     - The code pairs from its sender, once, and is spent.
     - A wrong code, an expired one, and a message before pairing are ignored and reach no bot.
     - After pairing, a stranger's message and press get nothing, and are counted.
+    - The stand-in hears `owner` when the code pairs, again at start, and `null` on Unpair.
     - Unpair works.
   - **Places:**
     - Each bot gets a place, and a rename renames it.
@@ -497,6 +506,7 @@ If gateways' server passes 600 lines, cut before going on. The first things to g
     - The owner's message shows in fxbot as theirs, via the label.
     - `/stop` and "stop" stop a running turn, including one started in the app.
     - `/fresh` and `/compact` work, and a message handed in twice runs once.
+    - `/start` alone answers as `/help` does.
   - **Files in:**
     - An image, a PDF, and a text file go as files.
     - A ZIP and a voice note go as lines.
@@ -508,7 +518,7 @@ If gateways' server passes 600 lines, cut before going on. The first things to g
     - The end drops the button, and an error or a stop says so.
   - **Which turns:**
     - A turn started in the app isn't shown.
-    - A routine's is shown with `own` on, and not with it off.
+    - A routine's isn't shown while `own` is off, which is how it starts, and is shown once it's on.
   - **Files out:** a file a bot saves in a turn is sent, a page is a line, and a file past the cap is a line.
   - **Cards:**
     - In `ask` mode, a card comes with three buttons, and a press answers it.
@@ -524,10 +534,9 @@ If gateways' server passes 600 lines, cut before going on. The first things to g
 
 ## 5. Open questions
 
-Until the owner answers, build the recommendation.
-
-1. **What else goes to a chat app?** Besides replies to what was sent from it, the plan also sends what bots do on their own: a routine's report, a subagent's, another bot's message, and their cards. It's on by default, with one switch. Recommended: yes.
-2. **Should what the owner types in the app show in the chat app too?** The plan says no: the app shows what came from a chat app, but not the other way around, since the owner is looking at the app. Recommended: no.
-3. **Steps in a chat app:** hidden, with a "Working… (3 tools)" line, as OpenClaw and Hermes do by default. The other way is a folded list of the tools, which Telegram shows as an expandable quote. Recommended: hidden.
-4. **Chat rooms as places,** such as a Discord channel or a Telegram topic for each room, where the owner talks to all its bots. That would come in a later phase, through chat rooms' `post` and `on`. Recommended: later.
-5. **A page's request,** which the stub names with permissions' cards. A page asks only while it's open in the app, so nothing of it waits for a chat app to answer, and this plan sends cards only. For a page to ask in a chat app, pages would keep its question on the server, which is a change to pages. Recommended: not in this phase.
+**Decided by the owner on 2026-12-04:**
+- **What else goes to a chat app?** What bots do on their own goes too, behind the `own` setting, which starts off.
+- **Should what the owner types in the app show in the chat app too?** No. That conversation, and its cards, stay in the app.
+- **Steps in a chat app:** hidden, with the "Working… (3 tools)" line.
+- **Chat rooms as places:** in a later phase.
+- **A page's request:** not in this phase. Only permissions' cards go to chat apps.
