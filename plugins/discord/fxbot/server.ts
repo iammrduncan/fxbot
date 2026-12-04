@@ -1,0 +1,520 @@
+import type { PluginApi } from "@fxbot/sdk";
+import type { Button, Gateway, Gateways, Got } from "../../gateways/fxbot/gateway.ts";
+
+// discord: Discord for gateways (docs/_completed/phases/telegram-and-discord.md). It's only the app. The owner's direct
+// messages with the Discord bot are the main chat, and each fxbot bot gets a channel in the owner's server, where it
+// speaks through a webhook with its own name and face. Pairing, which bot a message is for, replies, cards, and Stop are
+// gateways'. Every connection goes out: Discord's gateway over a WebSocket, and its API.
+
+// Another address than Discord's, read once at start, for checks only. The gateway's address comes from it.
+const api = (process.env.FXBOT_DISCORD_API || "https://discord.com/api/v10").replace(/\/+$/, "");
+const second = 1000;
+const minute = 60 * second;
+const MiB = 1024 * 1024;
+// View Channels, Send Messages, Manage Channels, Manage Webhooks, Embed Links, Attach Files, and Read Message History.
+const permissions = "536988688";
+const view = "1024";
+// Servers, server messages, direct messages, and message content; or without message content.
+const intents = { all: 37377, direct: 4097 };
+const content = { on: 1 << 18, limited: 1 << 19 };
+const ephemeral = 64;
+const quiet = { allowed_mentions: { parse: [] }, flags: 4 };
+// Close codes that stop until the token changes.
+const stops: Record<number, string> = {
+  4004: "Discord doesn't accept this token. Reset it on the Bot page of the Developer Portal, and paste it in Settings › Plugins › discord.",
+  4010: "Discord refused the shard it was sent.",
+  4011: "Discord says this bot is in too many servers for one connection.",
+  4012: "Discord refused the gateway's version.",
+  4013: "Discord refused the intents it was sent.",
+};
+// What a press did, which its message shows, so it isn't said again.
+const shownByMessage = new Set(["Stopping.", "Allowed", "Always allowed", "Denied"]);
+
+type User = { id: string; username: string; global_name?: string | null; bot?: boolean };
+type Channel = { id: string; type: number; name?: string; parent_id?: string | null };
+type Guild = { id: string; name: string; owner_id: string; joined_at: string; channels: Map<string, Channel> };
+type Attachment = { filename: string; content_type?: string; size: number; url: string };
+type Message = { id: string; channel_id: string; guild_id?: string; author: User; content: string; timestamp: string; webhook_id?: string; attachments?: Attachment[] };
+type Interaction = { id: string; token: string; type: number; data?: { custom_id?: string }; user?: User; member?: { user: User } };
+type Application = { id: string; name: string; bot_public: boolean; flags: number };
+// A bot's channel, and the webhook it speaks through there.
+type Hook = { bot: string; channel: string; id: string; token: string };
+type Upload = { name: string; type: string; bytes: Buffer };
+
+class Refused extends Error {
+  status: number;
+  code: number;
+  constructor(what: string, status: number, code: number, words: string) {
+    super(`Discord refused ${what}: ${words}`);
+    [this.status, this.code] = [status, code];
+  }
+}
+const refused = (error: unknown, status: number, ...codes: number[]) => error instanceof Refused && error.status === status && (!codes.length || codes.includes(error.code));
+const gone = (message: string) => Object.assign(new Error(message), { gone: true });
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((done) => {
+    const timer = setTimeout(done, Math.max(0, ms));
+    signal?.addEventListener("abort", () => (clearTimeout(timer), done()), { once: true });
+  });
+
+export default async function setup(fx: PluginApi) {
+  const gateways = () => fx.need<Gateways>("gateways");
+  const token = () => (fx.settings.token ?? "").trim();
+  const hooks = new Map<string, Hook>();
+  for (const row of await fx.sql<{ bot: string; channel: string; id: string }[]>`select bot, channel, id from webhooks`) {
+    const secret = await fx.secrets.get(`webhook-${row.id}`);
+    if (secret) hooks.set(row.bot, { ...row, token: secret });
+  }
+  const seen = new Map((await fx.sql<{ channel: string; message_id: string }[]>`select channel, message_id from seen`).map((r) => [r.channel, r.message_id]));
+  let owner: string | null = null;
+  let dm: string | null = null;
+  // Tokens are in the addresses of webhooks and of answers to presses, so they're taken out of anything that could
+  // reach a log.
+  const scrub = (text: string) =>
+    [token(), ...[...hooks.values()].map((h) => h.token)].reduce<string>((out, secret) => (secret ? out.split(secret).join("<token>") : out), text).replace(/(\/(?:webhooks|interactions)\/\d+\/)[^/?\s]+/g, "$1<token>");
+  const log = (what: string) => (error: Error) => fx.log(scrub(`${what}: ${error.message}`));
+
+  // The API, as JSON, or as a form with a file. Rate limits are kept from Discord's headers, for a channel's or a
+  // webhook's messages together and for anything else by its route. A 429 waits as long as Discord says, and a request
+  // Discord can't be reached for goes again twice.
+  const limits = new Map<string, { left: number; reset: number }>();
+  const bucket = (path: string) => {
+    const p = path.split("?")[0];
+    return (/^\/channels\/(\d+)\/messages(?:\/\d+)?$/.exec(p) ?? /^\/webhooks\/(\d+)\/[^/]+(?:\/messages\/\d+)?$/.exec(p))?.[1] ?? p;
+  };
+  async function rest<T>(method: string, path: string, body?: unknown, opts: { file?: Upload; bot?: boolean } = {}): Promise<T> {
+    const what = scrub(`${method} ${path.split("?")[0]}`);
+    const route = bucket(path);
+    for (let tries = 0; ; tries++) {
+      const limit = limits.get(route);
+      if (limit && limit.left <= 0) await sleep(limit.reset - Date.now(), fx.signal);
+      let payload: string | FormData | undefined = body === undefined ? undefined : JSON.stringify(body);
+      if (opts.file) {
+        payload = new FormData();
+        payload.append("payload_json", JSON.stringify(body ?? {}));
+        payload.append("files[0]", new Blob([new Uint8Array(opts.file.bytes)], { type: opts.file.type }), opts.file.name);
+      }
+      const headers = { ...(opts.bot === false ? {} : { authorization: `Bot ${token()}` }), ...(typeof payload === "string" ? { "content-type": "application/json" } : {}) };
+      let res: Response;
+      try {
+        res = await fetch(api + path, { method, headers, body: payload, signal: AbortSignal.any([fx.signal, AbortSignal.timeout(opts.file ? 5 * minute : minute)]) });
+      } catch (error) {
+        if (tries < 2 && !fx.signal.aborted) {
+          await sleep(2 ** tries * 2 * second, fx.signal);
+          continue;
+        }
+        const why = (error as { cause?: { code?: string } }).cause?.code ?? (error as Error).message;
+        throw new Error(`Couldn't reach Discord for ${what}: ${scrub(why)}`);
+      }
+      const [left, after] = [res.headers.get("x-ratelimit-remaining"), res.headers.get("x-ratelimit-reset-after")];
+      if (left !== null && after !== null) limits.set(route, { left: Number(left), reset: Date.now() + Number(after) * second });
+      const answer = (res.status === 204 ? null : await res.json().catch(() => null)) as { code?: number; message?: string; retry_after?: number } | null;
+      if (res.ok) return answer as T;
+      if (res.status === 429 && tries < 5) {
+        await sleep((answer?.retry_after ?? 1) * second, fx.signal);
+        continue;
+      }
+      throw new Refused(what, res.status, answer?.code ?? 0, scrub(answer?.message ?? `HTTP ${res.status}`));
+    }
+  }
+
+  // The app, checked at start and when the token changes: Public Bot, and message content, turned on if it's off.
+  let app: Application | null = null;
+  let me: User | null = null;
+  let full = true;
+  let problem = "";
+  let generation = 0;
+  let ws: WebSocket | null = null;
+  async function connect() {
+    const mine = ++generation;
+    ws?.close(1000);
+    [ws, app, me, problem, full, session, ready, dm, pause, identified] = [null, null, null, "", true, null, false, null, second, 0];
+    guilds.clear();
+    if (!token()) return;
+    for (let wait = second; mine === generation && !fx.signal.aborted; wait = Math.min(wait * 2, 5 * minute)) {
+      try {
+        let got = await rest<Application>("GET", "/applications/@me");
+        if (!(got.flags & (content.on | content.limited)))
+          got = await rest<Application>("PATCH", "/applications/@me", { flags: got.flags | content.limited }).catch((error) => (log("Couldn't turn on message content")(error), got));
+        if (mine !== generation) return;
+        [app, full] = [got, Boolean(got.flags & (content.on | content.limited))];
+        return void open(mine);
+      } catch (error) {
+        if (refused(error, 401)) return void (problem = stops[4004]);
+        problem = `Couldn't connect to Discord: ${(error as Error).message}`;
+        await sleep(wait, fx.signal);
+      }
+    }
+  }
+  const install = () => `https://discord.com/oauth2/authorize?client_id=${app?.id ?? ""}&scope=bot+applications.commands&permissions=${permissions}&integration_type=0`;
+
+  // The gateway: one connection, resumed after a drop so Discord replays what was missed, and a new session only when
+  // Discord says so, paced so it never identifies in a loop.
+  let session: { id: string; url: string } | null = null;
+  let seq: number | null = null;
+  let ready = false;
+  let resumes = 0;
+  let pause = second;
+  let identified = 0;
+  const guilds = new Map<string, Guild>();
+  const pending = new Set<string>();
+  async function open(mine: number) {
+    if (mine !== generation || fx.signal.aborted) return;
+    let url = session?.url;
+    if (!url) {
+      // At most one new session in `pause`, which doubles while they come that fast, up to 5 minutes.
+      const since = Date.now() - identified;
+      if (since >= pause) pause = second;
+      else {
+        await sleep(pause - since, fx.signal);
+        pause = Math.min(pause * 2, 5 * minute);
+      }
+      identified = Date.now();
+      try {
+        const bot = await rest<{ url: string; session_start_limit: { remaining: number; reset_after: number } }>("GET", "/gateway/bot");
+        if (bot.session_start_limit.remaining <= 0) {
+          problem = "Discord's limit of new connections for today is reached. It connects again when the limit resets.";
+          await sleep(bot.session_start_limit.reset_after, fx.signal);
+        }
+        url = bot.url;
+      } catch (error) {
+        if (refused(error, 401)) return void (problem = stops[4004]);
+        problem = `Couldn't connect to Discord: ${(error as Error).message}`;
+        return void open(mine);
+      }
+      if (mine !== generation || fx.signal.aborted) return;
+    }
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(`${url.replace(/\/+$/, "")}/?v=10&encoding=json`);
+    } catch (error) {
+      [problem, session] = [`Couldn't connect to Discord: ${(error as Error).message}`, null];
+      return void open(mine);
+    }
+    ws = socket;
+    let beat: ReturnType<typeof setInterval> | undefined;
+    let first: ReturnType<typeof setTimeout> | undefined;
+    let acked = true;
+    const send = (op: number, d: unknown) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify({ op, d }));
+    const heartbeat = () => {
+      // No ACK since the last one: the connection is dead. 4000 keeps the session to resume.
+      if (!acked) return socket.close(4000);
+      acked = false;
+      send(1, seq);
+    };
+    socket.onmessage = (event) => {
+      let frame: { op: number; d: any; s?: number | null; t?: string };
+      try {
+        frame = JSON.parse(String(event.data));
+      } catch {
+        return;
+      }
+      const { op, d, s, t } = frame;
+      if (s != null) seq = s;
+      if (op === 10) {
+        first = setTimeout(() => (heartbeat(), (beat = setInterval(heartbeat, d.heartbeat_interval))), d.heartbeat_interval * Math.random());
+        if (session) send(6, { token: token(), session_id: session.id, seq });
+        else send(2, { token: token(), intents: full ? intents.all : intents.direct, properties: { os: process.platform, browser: "fxbot", device: "fxbot" } });
+      } else if (op === 11) acked = true;
+      else if (op === 1) send(1, seq);
+      else if (op === 7) socket.close(4000);
+      else if (op === 9) {
+        if (!d) [session, seq] = [null, null];
+        socket.close(4000);
+      } else if (op === 0 && t) void dispatch(t, d).catch(log(`Couldn't handle Discord's ${t}`));
+    };
+    socket.onclose = (event) => {
+      clearTimeout(first);
+      clearInterval(beat);
+      ready = false;
+      if (ws === socket) ws = null;
+      if (mine !== generation || fx.signal.aborted) return;
+      if (stops[event.code]) return void (problem = stops[event.code]);
+      if (event.code === 4014) {
+        if (!full) return void (problem = "Discord refused the intents it was sent, even without message content.");
+        full = false;
+      }
+      if ([4007, 4009, 4014].includes(event.code) || resumes >= 3) [session, seq] = [null, null];
+      if (session) resumes++;
+      // Discord asks for 1 to 5 seconds before a new session.
+      void sleep(session ? resumes * second : (1 + 4 * Math.random()) * second, fx.signal).then(() => open(mine));
+    };
+  }
+  fx.signal.addEventListener("abort", () => ws?.close(1000), { once: true });
+
+  async function dispatch(t: string, d: any) {
+    if (t === "READY") {
+      [me, session, ready, resumes, problem, until] = [d.user, { id: d.session_id, url: d.resume_gateway_url }, true, 0, "", 0];
+      guilds.clear();
+      pending.clear();
+      for (const g of d.guilds ?? []) pending.add(g.id);
+      // A new session: what came in while there was none is read from each place.
+      void (async () => {
+        for (let i = 0; pending.size && i < 100; i++) await sleep(100, fx.signal);
+        await catchUp();
+      })().catch(log("Couldn't read the messages missed"));
+    } else if (t === "RESUMED") [ready, resumes, problem, until] = [true, 0, "", 0];
+    else if (t === "GUILD_CREATE" || t === "GUILD_UPDATE") {
+      const known = guilds.get(d.id);
+      guilds.set(d.id, { id: d.id, name: d.name, owner_id: d.owner_id, joined_at: d.joined_at ?? known?.joined_at ?? "", channels: d.channels ? new Map(d.channels.map((c: Channel) => [c.id, c])) : (known?.channels ?? new Map()) });
+      pending.delete(d.id);
+    } else if (t === "GUILD_DELETE") {
+      if (!d.unavailable) guilds.delete(d.id);
+      pending.delete(d.id);
+    } else if (t === "CHANNEL_CREATE" || t === "CHANNEL_UPDATE") guilds.get(d.guild_id)?.channels.set(d.id, d);
+    else if (t === "CHANNEL_DELETE") guilds.get(d.guild_id)?.channels.delete(d.id);
+    else if (t === "MESSAGE_CREATE") await message(d);
+    else if (t === "INTERACTION_CREATE") await press(d);
+  }
+
+  // The server: the one the bot is in that the owner owns, the first it joined if there are several. Its servers come
+  // just after the gateway's READY.
+  const owned = () => [...guilds.values()].filter((g) => owner && g.owner_id === owner).sort((a, b) => a.joined_at.localeCompare(b.joined_at));
+  // While the gateway connects, a place waits for it, up to 15 seconds until it's ready again, so an outage doesn't
+  // hold up every bot's place. Undefined while it isn't connected.
+  let until = 0;
+  async function server() {
+    until ||= Date.now() + 15 * second;
+    while ((!ready || pending.size) && Date.now() < until && !fx.signal.aborted) await sleep(100, fx.signal);
+    return ready && me ? (owned()[0] ?? null) : undefined;
+  }
+  async function direct() {
+    if (!owner) throw new Error("Discord isn't paired.");
+    return (dm ??= (await rest<{ id: string }>("POST", "/users/@me/channels", { recipient_id: owner })).id);
+  }
+
+  // Places: a channel for each bot, in an fxbot category, hidden from everyone but the owner and the bot, and a webhook
+  // there with the bot's name and face. Without a server, every bot is in the direct messages, and gateways asks again
+  // each minute, so each gets its channel once the bot is in a server.
+  const channelName = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 90) || "bot";
+  // Discord refuses a webhook's name with "discord" or "clyde" in it.
+  const hookName = (name: string) => name.replace(/discord|clyde/gi, "").replace(/\s+/g, " ").trim().slice(0, 80) || "fxbot";
+  async function place(bot: { id: string; name: string; color: string; avatar?: { png: Buffer; jpg: Buffer } }) {
+    const guild = await server();
+    const hook = hooks.get(bot.id);
+    // While Discord isn't connected, a bot with a channel keeps it, and one without stays in the direct messages.
+    if (guild === undefined && hook) throw new Error("Discord isn't connected.");
+    if (!guild || !me) return "";
+    let channel = hook && guild.channels.get(hook.channel);
+    const topic = `${bot.name}, from fxbot`;
+    if (!channel) {
+      const category =
+        [...guild.channels.values()].find((c) => c.type === 4 && c.name?.toLowerCase() === "fxbot") ?? (await rest<Channel>("POST", `/guilds/${guild.id}/channels`, { name: "fxbot", type: 4 }));
+      guild.channels.set(category.id, category);
+      const overwrites = [
+        { id: guild.id, type: 0, deny: view },
+        { id: me.id, type: 1, allow: view },
+      ];
+      channel = await rest<Channel>("POST", `/guilds/${guild.id}/channels`, { name: channelName(bot.name), type: 0, parent_id: category.id, topic, permission_overwrites: overwrites });
+      guild.channels.set(channel.id, channel);
+    } else if (channel.name !== channelName(bot.name)) {
+      channel = await rest<Channel>("PATCH", `/channels/${channel.id}`, { name: channelName(bot.name), topic });
+      guild.channels.set(channel.id, channel);
+    }
+    const face = bot.avatar ? { avatar: `data:image/png;base64,${bot.avatar.png.toString("base64")}` } : {};
+    if (hook?.channel === channel.id) await rest("PATCH", `/webhooks/${hook.id}`, { name: hookName(bot.name), ...face });
+    else {
+      const made = await rest<{ id: string; token: string }>("POST", `/channels/${channel.id}/webhooks`, { name: hookName(bot.name), ...face });
+      await fx.secrets.set(`webhook-${made.id}`, made.token);
+      if (hook) await fx.secrets.set(`webhook-${hook.id}`, null);
+      await fx.sql`insert into webhooks (bot, channel, id) values (${bot.id}, ${channel.id}, ${made.id})
+        on conflict (bot) do update set channel = excluded.channel, id = excluded.id`;
+      hooks.set(bot.id, { bot: bot.id, channel: channel.id, id: made.id, token: made.token });
+    }
+    return channel.id;
+  }
+  const hookIn = (channel: string) => [...hooks.values()].find((h) => h.channel === channel);
+
+  // Messages in: the owner's direct messages and fxbot's channels, not a bot's or a webhook's, which is how the
+  // plugin's own come back.
+  async function message(m: Message) {
+    if (m.author.bot || m.webhook_id) return;
+    const place = m.guild_id ? (hookIn(m.channel_id) ? m.channel_id : null) : "";
+    if (place === null) return;
+    if (!m.guild_id && m.author.id === owner) dm = m.channel_id;
+    if ((m.guild_id || m.author.id === owner) && (!seen.has(m.channel_id) || BigInt(m.id) > BigInt(seen.get(m.channel_id)!))) {
+      seen.set(m.channel_id, m.id);
+      await fx.sql`insert into seen (channel, message_id) values (${m.channel_id}, ${m.id}) on conflict (channel) do update set message_id = excluded.message_id`;
+    }
+    const files: Got[] = (m.attachments ?? []).map((a) => ({
+      name: a.filename,
+      type: a.content_type?.split(";")[0] ?? "application/octet-stream",
+      size: a.size,
+      bytes: async () => {
+        const res = await fetch(a.url, { signal: AbortSignal.any([fx.signal, AbortSignal.timeout(2 * minute)]) }).catch(() => null);
+        if (!res?.ok) throw new Error(`Couldn't download it from Discord${res ? ` (HTTP ${res.status})` : ""}.`);
+        return Buffer.from(await res.arrayBuffer());
+      },
+    }));
+    await gateways()
+      ?.heard("discord", { from: m.author.id, name: m.author.global_name || m.author.username, place, id: m.id, text: m.content, files, at: Date.parse(m.timestamp) })
+      .catch(log("Couldn't hand a message to gateways"));
+  }
+  // After a new session, each place's messages since the last one seen: up to 50 from the last day, oldest first. A
+  // resume needs none of this, since Discord replays what it missed.
+  async function catchUp() {
+    const mine = owner ? await direct().catch(() => null) : null;
+    const places = [...new Set([mine, ...[...hooks.values()].map((h) => h.channel)])].filter((c): c is string => Boolean(c && seen.has(c)));
+    for (const channel of places) {
+      const missed = await rest<Message[]>("GET", `/channels/${channel}/messages?after=${seen.get(channel)}&limit=50`).catch((error) => (log("Couldn't read the messages missed")(error), []));
+      missed.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
+      for (const m of missed) if (Date.now() - Date.parse(m.timestamp) < 24 * 60 * minute) await message(m);
+    }
+  }
+
+  // A press: answered within Discord's 3 seconds, with nothing shown, since gateways changes its message. Anyone
+  // else's is told the bot is private.
+  async function press(i: Interaction) {
+    if (i.type !== 3) return;
+    const user = i.member?.user ?? i.user;
+    const answer = (body: unknown) => rest("POST", `/interactions/${i.id}/${i.token}/callback`, body, { bot: false }).catch(log("Couldn't answer a press"));
+    if (!user || user.id !== owner || !i.data?.custom_id?.startsWith("f1:")) {
+      await answer({ type: 4, data: { content: "This bot is private.", flags: ephemeral } });
+      if (user) await gateways()?.pressed("discord", { from: user.id, button: "" }).catch(() => "");
+      return;
+    }
+    await answer({ type: 6 });
+    const said = (await gateways()?.pressed("discord", { from: user.id, button: i.data.custom_id.slice(3) }).catch((error: Error) => error.message)) ?? "";
+    if (said && !shownByMessage.has(said) && app)
+      await rest("POST", `/webhooks/${app.id}/${i.token}`, { content: said.slice(0, 1900), flags: ephemeral }, { bot: false }).catch(log("Couldn't answer a press"));
+  }
+
+  // Messages out. Each channel's requests one after another, 1.2 seconds after the one before ended, through
+  // the bot's webhook in its channel, and as the Discord bot in the direct messages. An id from put is the channel's and
+  // the message's, so a later run edits it.
+  const queues = new Map<string, { queue: Promise<unknown>; last: number }>();
+  function paced<T>(channel: string, work: () => Promise<T>): Promise<T> {
+    const q = queues.get(channel) ?? { queue: Promise.resolve(), last: 0 };
+    queues.set(channel, q);
+    const run = q.queue.then(async () => {
+      await sleep(q.last + 1200 - Date.now(), fx.signal);
+      try {
+        return await work();
+      } finally {
+        q.last = Date.now();
+      }
+    });
+    q.queue = run.catch(() => {});
+    return run;
+  }
+  async function target(place: string) {
+    if (!place) return { channel: await direct() };
+    const hook = hookIn(place);
+    if (!hook) throw gone("That bot's channel is gone.");
+    return { channel: place, hook };
+  }
+  const row = (buttons?: Button[]) =>
+    buttons?.length ? [{ type: 1, components: buttons.slice(0, 5).map((b) => ({ type: 2, style: b.tone === "yes" ? 3 : b.tone === "no" ? 4 : 2, label: b.label.slice(0, 80), custom_id: `f1:${b.id}` })) }] : [];
+  const shown = new Map<string, { channel: string; message: string }>();
+  async function put(key: string, m: { place: string; text: string; buttons?: Button[]; id?: string }): Promise<string> {
+    const [channel0, message0] = (m.id ?? "").split(":");
+    const earlier = shown.get(key) ?? (message0 ? { channel: channel0, message: message0 } : undefined);
+    const { channel, hook } = await target(m.place);
+    const body = { content: toDiscord(m.text), ...quiet, components: row(m.buttons) };
+    const base = hook ? `/webhooks/${hook.id}/${hook.token}` : `/channels/${channel}`;
+    try {
+      const id = await paced(channel, async () => {
+        if (earlier?.channel === channel)
+          try {
+            await rest("PATCH", `${base}/messages/${earlier.message}${hook ? "?with_components=true" : ""}`, body, { bot: !hook });
+            return earlier.message;
+          } catch (error) {
+            // One the owner deleted is sent as new.
+            if (!refused(error, 404, 10008)) throw error;
+          }
+        return (await rest<{ id: string }>("POST", hook ? `${base}?wait=true&with_components=true` : `${base}/messages`, body, { bot: !hook })).id;
+      });
+      shown.set(key, { channel, message: id });
+      if (shown.size > 2000) shown.delete(shown.keys().next().value!);
+      return `${channel}:${id}`;
+    } catch (error) {
+      if (m.place && refused(error, 404, 10003, 10015)) throw gone("That bot's channel is gone.");
+      throw error;
+    }
+  }
+  async function file(place: string, f: Upload, caption?: string) {
+    const { channel, hook } = await target(place);
+    await paced(channel, () => rest("POST", hook ? `/webhooks/${hook.id}/${hook.token}?wait=true` : `/channels/${channel}/messages`, { ...(caption ? { content: caption.slice(0, 1900) } : {}), ...quiet }, { file: f, bot: !hook }));
+  }
+  const typed = new Map<string, number>();
+  function typing(place: string) {
+    void target(place)
+      .then(({ channel }) => {
+        if (Date.now() - (typed.get(channel) ?? 0) < 8 * second) return;
+        typed.set(channel, Date.now());
+        return rest("POST", `/channels/${channel}/typing`);
+      })
+      .catch(() => {});
+  }
+
+  function status() {
+    if (!app || !me || !ready) return { connected: false, problem: problem || "Connecting to Discord…" };
+    const servers = owned();
+    const notes = [
+      app.bot_public && "Public Bot is on, so anyone could add this bot to a server. Turn it off on the Bot page",
+      !full && "Turn on Message Content Intent on the Bot page. Until then, only direct messages work",
+      !guilds.size && `Add the bot to a server you own: ${install()}`,
+      owner && guilds.size && !servers.length && `None of the bot's servers is yours. Add it to one you own: ${install()}`,
+      servers.length > 1 && `Your bots are in ${servers[0].name}, the first of your servers the bot joined`,
+    ].filter(Boolean);
+    return { connected: true, as: `@${me.username}${servers[0] ? ` in ${servers[0].name}` : ""}`, ...(notes.length ? { problem: `${notes.join(". ")}.` } : {}) };
+  }
+
+  const gateway: Gateway = {
+    label: "Discord",
+    missing: () => (token() ? [] : ["token"]),
+    status,
+    pairing: () => ({
+      steps: [
+        "1. Make a server in Discord for your bots: **Add a Server › Create My Own**.",
+        `2. Add the bot to it: [Add to server](${install()}).`,
+        "3. Find the bot in the server's member list, choose **Message**, and send it this code.",
+        "4. If the bot doesn't answer, turn on **Direct Messages** in the server's **Privacy Settings**.",
+      ].join("\n"),
+    }),
+    owner: (account) => {
+      if (account !== owner) dm = null;
+      owner = account;
+    },
+    textMax: 1900,
+    fileMax: 20 * MiB,
+    place,
+    put,
+    file,
+    typing,
+  };
+  fx.provide(gateway);
+  let connected = token();
+  fx.on("settings", () => {
+    if (token() === connected) return;
+    connected = token();
+    void connect();
+  });
+  void connect();
+}
+
+// The bot's Markdown, which Discord shows most of, with what it doesn't: a table goes in a code block, a heading past
+// ### is a bold line, and a --- line is dropped. Code blocks are left as they are.
+export function toDiscord(markdown: string) {
+  const lines = markdown.split("\n");
+  const out: string[] = [];
+  let fence = "";
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const opens = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence) {
+      if (opens && line.trim().startsWith(fence)) fence = "";
+      out.push(line);
+    } else if (opens) {
+      fence = opens;
+      out.push(line);
+    } else if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1] ?? "")) {
+      const table: string[] = [];
+      for (; i < lines.length && /^\s*\|/.test(lines[i]); i++) table.push(lines[i]);
+      i--;
+      out.push("```", ...table, "```");
+    } else if (/^#{4,6}\s/.test(line)) out.push(`**${line.replace(/^#+\s+/, "")}**`);
+    else if (!/^\s*(?:[-*_]\s*){3,}$/.test(line)) out.push(line);
+  }
+  return out.join("\n");
+}

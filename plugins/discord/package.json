@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "fxbot reads only type, for the server code."
+}

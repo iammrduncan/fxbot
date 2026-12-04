@@ -1,0 +1,46 @@
+# discord
+
+A chat app for fxbot's [gateways](../gateways/) plugin: talk with your bots in [Discord](https://discord.com). Your direct messages with your Discord app's bot are the main chat. Each fxbot bot gets a channel of its own in a server you own, where it writes with its own name and face. Pairing, which bot a message goes to, replies, requests, and **Stop** are gateways'.
+
+**Every connection goes out.** fxbot holds Discord's gateway, a WebSocket it opens, and calls Discord's API. Discord never connects to fxbot. Your messages and the bots' replies pass through Discord.
+
+Add **gateways** and **discord** from **Plugins**. It needs fxbot 0.15.0 or newer. It runs inside fxbot: read its code there before you add it. See [Talk with your bots on Discord](https://fxbot.sh/docs/how-to/talk-with-your-bots-on-discord/).
+
+## Settings
+
+| Setting | What it is |
+| --- | --- |
+| `token` | The token of your Discord app's bot, from **Bot** › **Reset Token**, sealed |
+
+Make the app in Discord's [Developer Portal](https://discord.com/developers/applications). On its **Bot** page, copy the token with **Reset Token**, and turn **Public Bot** off: the Gateways tab warns while it's on. The plugin turns on **Message Content Intent** for you. If Discord refuses, the tab says to turn it on there, and until then only direct messages work.
+
+## The server
+
+**Pair**, in **Settings** › **Gateways**, shows the steps: make a server for your bots, add the bot to it with the link, and send the bot the code in a direct message. The link asks for View Channels, Send Messages, Manage Channels, Manage Webhooks, Embed Links, Attach Files, and Read Message History.
+
+In the first server you own that the bot joined, it makes an **fxbot** category, with a channel for each bot, such as `#ada`. Each channel is hidden from everyone but you and the bot. Its webhook, named after the bot and with its face, writes the bot's messages. Without a server, every bot is in the direct messages, under its name.
+
+A rename in fxbot renames the channel and the webhook, and a new look gives the webhook the new face. A channel you delete is made again at the bot's next message.
+
+## In Discord
+
+What works is gateways': see [its README](../gateways/). In Discord:
+- In the direct messages, each reply starts with its bot's name in bold.
+- Replies use Discord's Markdown. A table goes as a code block, a heading smaller than `###` as a bold line, and `---` is dropped. A reply pings no one, and its links show no previews.
+- Each channel gets at most one message or edit every 1.2 seconds, within Discord's rate limits.
+- **Stop**, and a request's **Allow once**, **Always allow**, and **Deny**, are Discord's buttons. A press that changes nothing says why, to you alone. Anyone else's press gets "This bot is private."
+- Gateways' commands, such as `/stop` and `/fresh`, are typed as messages.
+- A message sent while fxbot was off still comes, if it's from the last day, in order.
+- A bot's files go up to 20 MiB, Discord's limit.
+
+Not in 0.1.0: Discord's slash commands, threads, reactions, voice, and more than one server.
+
+## Files
+
+| File | What it is |
+| --- | --- |
+| `plugin.json` | Its name, version, its need of gateways, and its setting |
+| `fxbot/server.ts` | The gateway, the server's channels and webhooks, messages in and out, and Markdown for Discord |
+| `fxbot/migrations/` | `0001_discord.sql`: each bot's webhook, and the last message read in each channel |
+
+`FXBOT_DISCORD_API`, read when fxbot starts, points it at another address than Discord's, for checks.
