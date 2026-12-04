@@ -131,7 +131,7 @@ export default async function setup(fx: PluginApi) {
     [main, problem, manager, hooked] = [null, "", false, false];
     live.clear();
     const tok = token();
-    if (!tok) return;
+    if (!tok) return void (problem = "Make a bot with /newbot in @BotFather, and paste its token in Settings › Plugins › telegram.");
     if (!/^\d+:[\w-]+$/.test(tok) || tok.length > 80) return void (problem = "That isn't a bot token. @BotFather's look like 123456789:AAH… Paste it again in Settings › Plugins › telegram.");
     for (let wait = second; mine === session && !fx.signal.aborted; wait = Math.min(wait * 2, 5 * minute)) {
       try {

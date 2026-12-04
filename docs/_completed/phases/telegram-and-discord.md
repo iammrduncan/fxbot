@@ -629,6 +629,9 @@ Built on 2026-12-04 on `release/0.15.0`, in four commits: gateways' fixes, Teleg
 - **A file the app can't download becomes a line the bot reads,** "[Not sent: …]", with why, rather than failing the message.
 - **A bot in the main chat is asked for its place again each minute,** so an app can give it one later.
 
+**Found on dev, after the build:**
+- **With no token, the status says where to get one,** such as "Make a bot with /newbot in @BotFather, and paste its token in Settings › Plugins › telegram". Before, it said "Connecting to Telegram…" or "Connecting to Discord…", and stayed that way.
+
 **Sizes:**
 
 | Part | Built | Planned |

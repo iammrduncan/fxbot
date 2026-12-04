@@ -130,7 +130,7 @@ export default async function setup(fx: PluginApi) {
     ws?.close(1000);
     [ws, app, me, problem, full, session, ready, dm, pause, identified] = [null, null, null, "", true, null, false, null, second, 0];
     guilds.clear();
-    if (!token()) return;
+    if (!token()) return void (problem = "Make an app in Discord's Developer Portal, and paste its bot's token in Settings › Plugins › discord.");
     for (let wait = second; mine === generation && !fx.signal.aborted; wait = Math.min(wait * 2, 5 * minute)) {
       try {
         let got = await rest<Application>("GET", "/applications/@me");
