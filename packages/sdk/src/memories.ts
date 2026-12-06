@@ -152,13 +152,31 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
     return row ? row.profileId : undefined;
   }
 
+  // Each memory tool's description, as a bot with team memories reads it, or one with them off, which reads nothing of
+  // the team's (bot-tools.ts).
+  const describe = {
+    save: (team: boolean) =>
+      "Save one lasting fact to this bot's memory, in a sentence that stands on its own: what the owner prefers, facts about them and their work, " +
+      "decisions, and corrections. At most 1,000 characters. With replaces: a mem:<id>, its text becomes this text" +
+      (team ? ", and it stays where it is, the bot's own or the team's. With team: true, it's saved for all of the owner's bots." : ".") +
+      " Saving what's already saved answers with that memory.",
+    search: (team: boolean) =>
+      `Search this bot's memories${team ? " and the team's" : ""}, by words and by meaning. Returns the best matches first, each as mem:<id>, ${team ? "marked team for the team's, " : ""}` +
+      "the day it was saved or last changed, the msg:<id> of the turn it was saved in when there is one (read it with chat_history around), and its text. " +
+      "The newest memories are in your instructions already.",
+    forget: (team: boolean) => `Remove one of this bot's memories${team ? ", or a team memory," : ""} by its mem:<id>, when it's wrong or no longer true.`,
+  };
+  // What a bot with team memories off is sent of them: no `team` on memory_save.
+  const teamless = new Map([
+    ["memory_save", { description: describe.save(false), drop: ["team"] }],
+    ["memory_search", { description: describe.search(false), drop: [] }],
+    ["memory_forget", { description: describe.forget(false), drop: [] }],
+  ]);
+
   const tools: FxAgentTool[] = [
     {
       name: "memory_save",
-      description:
-        "Save one lasting fact to this bot's memory, in a sentence that stands on its own: what the owner prefers, facts about them and their work, " +
-        "decisions, and corrections. At most 1,000 characters. With replaces: a mem:<id>, its text becomes this text, and it stays where it is, " +
-        "the bot's own or the team's. With team: true, it's saved for all of the owner's bots. Saving what's already saved answers with that memory.",
+      description: describe.save(true),
       inputSchema: {
         type: "object",
         properties: {
@@ -192,10 +210,7 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
     },
     {
       name: "memory_search",
-      description:
-        "Search this bot's memories and the team's, by words and by meaning. Returns the best matches first, each as mem:<id>, marked team for the team's, " +
-        "the day it was saved or last changed, the msg:<id> of the turn it was saved in when there is one (read it with chat_history around), and its text. " +
-        "The newest memories are in your instructions already.",
+      description: describe.search(true),
       inputSchema: {
         type: "object",
         properties: { query: { type: "string", description: "What to look for" }, limit: { type: "integer", minimum: 1, maximum: 20 } },
@@ -215,7 +230,7 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
     },
     {
       name: "memory_forget",
-      description: "Remove one of this bot's memories, or a team memory, by its mem:<id>, when it's wrong or no longer true.",
+      description: describe.forget(true),
       inputSchema: { type: "object", properties: { id: { type: "string", description: "mem:<id>" } }, required: ["id"] },
       idempotent: true,
       async execute(input: { id?: unknown }, call) {
@@ -236,6 +251,8 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
 
   return {
     tools,
+    teamless,
+    teamFor,
     get,
     save,
     // The bot's memories for its instructions, newest first, within `budget` bytes of UTF-8: the header alone when there

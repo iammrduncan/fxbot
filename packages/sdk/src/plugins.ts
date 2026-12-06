@@ -946,6 +946,8 @@ export async function createPlugins(options: {
     libraryRemoved,
     wrap,
     tools: () => [...plugins.values()].flatMap(toolsOf),
+    // The tools of the plugins that are off for a bot, which its model isn't sent.
+    offFor: (bot: string) => [...plugins.values()].filter((p) => p.loaded && !applies(p, bot)).flatMap((p) => p.loaded!.tools.map((t) => `${p.record.name}_${t.name}`)),
     list: () => [...plugins.values()].map(view),
     log: (id: string) => get(id).log,
     async change(id: string, input: { enabled?: unknown; bots?: unknown }) {

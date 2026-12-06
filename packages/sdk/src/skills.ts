@@ -248,6 +248,8 @@ export async function createSkills(options: { store: Store; archives: Archives; 
   return {
     tool,
     any,
+    // The skill tool, for a bot with no skill to load: its model isn't sent it.
+    offFor: (bot: string) => (forBot(bot).length ? [] : [tool.name]),
     has: (id: string) => records.has(id),
     list: () => [...records.values()].map(view),
     preview: async (ref: SkillRef) => (await look(ref)).page,

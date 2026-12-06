@@ -1,5 +1,6 @@
 import type { FxAgentTool, FxResumeTurn, FxSessionPromptInput, FxTurn } from "libfx";
 import { createArchives } from "./archive.ts";
+import type { ToolView } from "./bot-tools.ts";
 import { createEmbeddings, type EmbeddingSettings } from "./embeddings.ts";
 import { compactAsk, compactCommand, createHistory, freshAsk, freshCommand, idleAsk, sentLine, summarize, switchAsk, unstamped, when } from "./history.ts";
 import { createLibrary, pdf } from "./library.ts";
@@ -351,7 +352,25 @@ export async function createFxbot(options: FxbotOptions) {
   // its own word, and a read can carry data out in its query.
   const toolsNow = async () =>
     [...[history.tool, ...memories.tools, ...library.tools, ...(skills.any() ? [skills.tool] : [])].map((tool) => packages.wrap(tool, true)), ...(await mcp.tools()).map((tool) => packages.wrap(tool)), ...packages.tools()].map(keepAnswer);
-  const providers = await createProviders({ store, secretKey: key, durability: sessions.durability, vercelClientId, hfClientId: options.hfClientId, catalog, fetch, tools: await toolsNow() });
+  // The bot each session is for, so its model is sent that bot's tools alone: each session is opened for its bot below,
+  // and one a restart left running is found by its row.
+  const sessionBots = new Map<string, string>();
+  async function botOf(sessionId: string) {
+    if (!sessionBots.has(sessionId)) {
+      const [row] = await store.sql<{ bot: string }[]>`select profile_id as bot from plugin_sessions where id = ${sessionId}
+        union all select id from profiles where session_id = ${sessionId} limit 1`;
+      if (row) sessionBots.set(sessionId, row.bot);
+    }
+    return sessionBots.get(sessionId);
+  }
+  // What a session's model is sent of the agents' tools: none of a plugin, MCP server, or skill that's off for its bot,
+  // and with team memories off, memory tools that say nothing of the team's.
+  async function toolsFor(sessionId: string): Promise<ToolView | undefined> {
+    const bot = await botOf(sessionId);
+    if (!bot) return undefined;
+    return { hidden: new Set([...packages.offFor(bot), ...mcp.offFor(bot), ...skills.offFor(bot)]), changed: (await memories.teamFor(bot)) ? new Map() : memories.teamless };
+  }
+  const providers = await createProviders({ store, secretKey: key, durability: sessions.durability, vercelClientId, hfClientId: options.hfClientId, catalog, fetch, tools: await toolsNow(), toolsFor });
   // Vectors that rows lack, from where Settings says, in the background.
   embeddings.nudge();
   let retooling = Promise.resolve();
@@ -446,6 +465,7 @@ export async function createFxbot(options: FxbotOptions) {
     if (Buffer.byteLength(instructions.join("\n\n")) > 64 * 1024) fail(400, "instructions are over 64 KiB");
     const session = await sessionOf(sessionId);
     const effort = await effortOf(profile, model, level ?? session.effort ?? profile.effort);
+    sessionBots.set(sessionId, profile.id);
     return agent.session(sessionId, { model: effort ? { id: model, effort } : model || undefined, instructions, context: { bot: profile.id, messageId, label: session.label } });
   }
 

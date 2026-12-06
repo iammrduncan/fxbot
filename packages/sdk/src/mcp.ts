@@ -348,6 +348,8 @@ export async function createMcp({ store, secretKey, fetch, localUrl, clientMetad
     }
   }
 
+  // The names each server's tools last went to the agents under.
+  const named = new Map<string, string[]>();
   // libfx adapts each server's allowed tools. Each call checks again that the tool is allowed, and that the server is
   // on for the bot, from the session's context.
   async function toolsOf(record: McpRecord): Promise<FxAgentHostTool[]> {
@@ -362,6 +364,7 @@ export async function createMcp({ store, secretKey, fetch, localUrl, clientMetad
       },
       { prefix: `${config.prefix}_`, serverName: record.name },
     );
+    named.set(record.id, adapter.tools.map((tool) => tool.name));
     return adapter.tools.map((tool, i) => {
       const { name, annotations: hints } = tools[i];
       return {
@@ -626,6 +629,8 @@ export async function createMcp({ store, secretKey, fetch, localUrl, clientMetad
 
   return {
     tools,
+    // The tools of the servers that are off for a bot, which its model isn't sent.
+    offFor: (bot: string) => [...records.values()].filter((r) => r.enabled && !switches.reaches(r.id, r.bots, bot)).flatMap((r) => named.get(r.id) ?? []),
     // The prefixes servers' tools take, which a plugin's name must not.
     prefixes: () => [...records.values()].map((r) => r.config.prefix),
     // Connects every enabled server, in the background.

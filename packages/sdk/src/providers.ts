@@ -2,6 +2,7 @@ import { createFxAgent, type FxAgent, type FxAgentEvent, type FxAgentTool, type 
 import * as chatgpt from "libfx/chatgpt";
 import type { Durability } from "libfx/durable-world";
 import * as grok from "libfx/grok";
+import { forBots, tagged, untag, type ToolView } from "./bot-tools.ts";
 import { fill, type ProviderCatalog } from "./catalog.ts";
 import type { Device } from "./device.ts";
 import type { EmbeddingsTarget } from "./embeddings.ts";
@@ -101,11 +102,9 @@ function oneId(body: ReadableStream<Uint8Array>) {
 function opencodeFetch(fetch: Fetch, name: string): Fetch {
   return async (input, init = {}) => {
     const headers = new Headers(init.headers);
-    const [, key, session] = /^Bearer (\S+) session=(\S+)$/.exec(headers.get("authorization") ?? "") ?? [];
-    if (key) {
-      headers.set("authorization", `Bearer ${key}`);
-      headers.set("x-opencode-session", session);
-    }
+    const { key, session } = untag(headers.get("authorization")) ?? {};
+    if (key) headers.set("authorization", `Bearer ${key}`);
+    if (session) headers.set("x-opencode-session", session);
     headers.set("user-agent", "fxbot");
     const broke = (where: string) => (error: unknown) => void (init.signal?.aborted || console.warn(`${name}: the ${where} broke: ${why(error)}`));
     let response: Response;
@@ -122,6 +121,21 @@ function opencodeFetch(fetch: Fetch, name: string): Fetch {
     return new Response(watched(stream ? oneId(response.body) : response.body, broke("reply")), { status: response.status, statusText: response.statusText, headers: answered });
   };
 }
+
+// Any other custom provider's requests, with the session taken out of the key libfx sent: the key alone, masked in
+// error bodies as OpenCode's is, or no key for a server that takes none.
+function keyAlone(fetch: Fetch): Fetch {
+  return async (input, init = {}) => {
+    const headers = new Headers(init.headers);
+    const { key } = untag(headers.get("authorization")) ?? {};
+    if (key === undefined) return fetch(input, init);
+    if (key) headers.set("authorization", `Bearer ${key}`);
+    else headers.delete("authorization");
+    return withoutSecrets(await fetch(input, { ...init, headers }), [key]);
+  };
+}
+// libfx's own fetch, for the requests it made with it before: the global one, read at each request.
+const libfxFetch: Fetch = (input, init) => globalThis.fetch(input, init);
 
 // An entry's own headers on every request to it, such as OpenRouter's attribution or Azure's `api-key`, where
 // `{apiKey}` is the provider's key, masked if an error body quotes it. None: libfx's own fetch.
@@ -172,11 +186,13 @@ export type ProvidersOptions = {
   catalog: ProviderCatalog;
   fetch: Fetch;
   tools: FxAgentTool[];
+  /** Which of `tools` a session's model is sent: its bot's alone (bot-tools.ts). */
+  toolsFor: (sessionId: string) => Promise<ToolView | undefined>;
 };
 
 // Every provider runs as its own libfx agent, because libfx gives an agent one provider and a session runs only on
 // the agent that started it. Keys and tokens live sealed in Postgres and reach libfx only through its callbacks.
-export async function createProviders({ store, secretKey, durability, vercelClientId, hfClientId, catalog, fetch, tools }: ProvidersOptions) {
+export async function createProviders({ store, secretKey, durability, vercelClientId, hfClientId, catalog, fetch, tools, toolsFor }: ProvidersOptions) {
   const secrets = createSecrets(store.sql, secretKey);
   const models = createModels(store.sql, fetch, catalog);
   const agents = new Map<string, { agent: FxAgent; models: Record<string, FxCustomProviderModel> | null }>();
@@ -273,31 +289,33 @@ export async function createProviders({ store, secretKey, durability, vercelClie
     return headers;
   }
 
-  // The libfx options that point an agent, or a throwaway engine, at a provider.
+  // The libfx options that point an agent, or a throwaway engine, at a provider. Each model request goes with its bot's
+  // tools alone (bot-tools.ts).
   async function options(record: ProviderRecord): Promise<Record<string, unknown>> {
+    const send = (via: Fetch) => forBots(via, toolsFor);
     if (record.kind === "chatgpt" || record.kind === "grok")
       return {
         provider: record.kind === "chatgpt" ? "codex" : "grok",
         credentials: async () => (await secrets.get<FxProviderCredentials>(record.id)) ?? fail(400, "Sign in to this provider again."),
         onCredentials: (next: FxProviderCredentials) => secrets.put(record.id, next),
         refreshLock: (_: unknown, refresh: () => Promise<void>) => locked(record.id, refresh),
+        fetch: send(libfxFetch),
       };
-    if (record.kind === "vercel") return { apiKey: "vercel-login", fetch: vercelFetch(record) };
+    if (record.kind === "vercel") return { apiKey: "vercel-login", fetch: send(vercelFetch(record)) };
     const held = await secrets.get<Held>(record.id);
-    if (record.kind === "gateway") return { apiKey: held?.apiKey ?? fail(400, "This provider has no key.") };
+    if (record.kind === "gateway") return { apiKey: held?.apiKey ?? fail(400, "This provider has no key."), fetch: send(libfxFetch) };
     const provider = { name: `p-${record.id}`, baseUrl: record.baseUrl!, models: {} };
     // Read at each request, so a key that's replaced or removed stops working at once, even for a turn already running.
     const key = async () => (await bearerOf(record)) ?? fail(400, "This provider has no key.");
-    if (record.kind !== "opencode" && record.kind !== "opencode-go") {
-      const own = entryFetch(fetch, models.entryOf(record), () => bearerOf(record));
-      return { provider, ...(held ? { credentials: async () => ({ apiKey: await key() }) } : {}), ...(own ? { fetch: own } : {}) };
-    }
-    // OpenCode routes each conversation by its `x-opencode-session` header, which Go requires. Only credentials() learns
-    // a request's session, so the key handed to libfx carries it, and opencodeFetch moves it into the header.
+    // Only credentials() learns a request's session, so the key handed to libfx carries it, and the fetch takes it out.
+    // OpenCode routes each conversation by its `x-opencode-session` header, which Go requires, so opencodeFetch moves it
+    // there. Any other server may take no key.
+    if (record.kind === "opencode" || record.kind === "opencode-go")
+      return { provider, credentials: async ({ sessionId }: { sessionId?: string }) => ({ apiKey: tagged(await key(), sessionId) }), fetch: send(opencodeFetch(fetch, record.name)) };
     return {
       provider,
-      credentials: async ({ sessionId }: { sessionId?: string }) => ({ apiKey: sessionId ? `${await key()} session=${sessionId}` : await key() }),
-      fetch: opencodeFetch(fetch, record.name),
+      credentials: async ({ sessionId }: { sessionId?: string }) => ({ apiKey: tagged(held ? await key() : undefined, sessionId) }),
+      fetch: send(keyAlone(entryFetch(fetch, models.entryOf(record), () => bearerOf(record)) ?? libfxFetch)),
     };
   }
 
