@@ -449,6 +449,12 @@ function ServerSettings({
   );
 }
 
+// A list of switches, one to a row, as Installed lists plugins. A row runs from its name to its switch and lights up
+// while the pointer is on any of it, or its switch has the keyboard, so a switch far from its name is plainly that
+// name's. A click anywhere on the row flips it.
+const switchList = "divide-y overflow-hidden rounded-xl border";
+const switchRow = "flex items-center gap-3 px-3 py-2 text-sm transition-colors hover:bg-muted has-focus-visible:bg-muted";
+
 // Which bots have a plugin: all of them but those switched off, or those switched on. Each bot's switch is the one in
 // its settings. Changes save as they are made.
 function BotsChoice({ addon, profiles, onChange }: { addon: Plugin; profiles: Profile[] | null; onChange: (addon: Plugin) => void }) {
@@ -476,13 +482,19 @@ function BotsChoice({ addon, profiles, onChange }: { addon: Plugin; profiles: Pr
       <p className="text-sm text-muted-foreground">
         {addon.bots === "all" ? "Every bot has it, new ones too, but those switched off here or in their settings." : "Only the bots switched on here or in their settings."}
       </p>
-      {profiles?.map((p) => (
-        <label key={p.id} className="flex items-center gap-3 text-sm">
-          <Blob {...p} size={24} />
-          <span className="min-w-0 flex-1 truncate">{p.name}</span>
-          <Switch checked={pluginReaches(addon, p.id)} onCheckedChange={(on) => forBot(p.id, on)} />
-        </label>
-      ))}
+      {profiles?.length ? (
+        <ul className={switchList}>
+          {profiles.map((p) => (
+            <li key={p.id}>
+              <label className={switchRow}>
+                <Blob {...p} size={24} />
+                <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                <Switch checked={pluginReaches(addon, p.id)} onCheckedChange={(on) => forBot(p.id, on)} />
+              </label>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </section>
   );
@@ -653,15 +665,19 @@ export function BotPlugins({ profileId }: { profileId: string }) {
     <fieldset className="grid gap-2">
       <legend className="mb-1.5 text-sm font-medium">Plugins</legend>
       <p className="text-sm text-muted-foreground">A switch here changes this bot alone.</p>
-      {addons.map((addon) => (
-        <div key={addon.id} className="grid gap-0.5">
-          <label className="flex items-center justify-between gap-3 text-sm">
-            {addon.name}
-            <Switch checked={reaches(addon)} onCheckedChange={(on) => set(addon, on)} />
-          </label>
-          {missing(addon).length > 0 && <p className="text-xs text-muted-foreground">Needs {missing(addon).join(" and ")} on this bot</p>}
-        </div>
-      ))}
+      <ul className={switchList}>
+        {addons.map((addon) => (
+          <li key={addon.id}>
+            <label className={switchRow}>
+              <span className="min-w-0 flex-1">
+                {addon.name}
+                {missing(addon).length > 0 && <span className="block text-xs text-muted-foreground">Needs {missing(addon).join(" and ")} on this bot</span>}
+              </span>
+              <Switch checked={reaches(addon)} onCheckedChange={(on) => set(addon, on)} />
+            </label>
+          </li>
+        ))}
+      </ul>
       {error && <p className="text-sm text-destructive">{error}</p>}
     </fieldset>
   );
