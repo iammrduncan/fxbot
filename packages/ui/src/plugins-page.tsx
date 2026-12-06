@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { Plugin, McpCard, PluginMark, McpPreview, McpPlugin, OAuthAttempt, OAuthStatus, PackagePlugin, Profile, SkillCard } from "@fxbot/sdk/client";
+import { pluginReaches, type Plugin, type McpCard, type PluginMark, type McpPreview, type McpPlugin, type OAuthAttempt, type OAuthStatus, type PackagePlugin, type Profile, type SkillCard } from "@fxbot/sdk/client";
 import { AddressDialog, bearer, EntryDialog, heading, hint, hostOf, Information, InstalledServer, label, Results, signsIn, useSearch } from "./mcp-add.tsx";
 import { PluginIcon } from "./plugin-icon.tsx";
 import { Blob } from "./blob.tsx";
@@ -36,8 +36,9 @@ function carries(plugin: Plugin) {
 function summary(plugin: Plugin, profiles: Profile[] | null) {
   if (!plugin.enabled) return `${carries(plugin)} · Off`;
   if (plugin.kind === "package" && (plugin.unsupported || plugin.error)) return `Off: ${plugin.unsupported || plugin.error}`;
-  const chosen = profiles?.filter((p) => plugin.on.includes(p.id)).length ?? plugin.on.length;
-  const bots = plugin.bots === "all" ? "All bots" : plural(chosen, "bot");
+  // A removed bot's switch doesn't count.
+  const count = (ids: string[]) => profiles?.filter((p) => ids.includes(p.id)).length ?? ids.length;
+  const bots = plugin.bots === "all" ? (count(plugin.off) ? `All bots but ${count(plugin.off)}` : "All bots") : plural(count(plugin.on), "bot");
   const tools = plugin.kind === "mcp" && plugin.tools.length ? `${plugin.tools.filter((t) => plugin.allowed.includes(t.name)).length} of ${plugin.tools.length} tools` : "";
   return [carries(plugin), plugin.kind === "mcp" ? plugin.status : "", tools, bots].filter(Boolean).join(" · ");
 }
@@ -448,11 +449,18 @@ function ServerSettings({
   );
 }
 
-// Which bots have a plugin: all of them, or those chosen here, each with a switch. Changes save as they are made.
+// Which bots have a plugin: all of them but those switched off, or those switched on. Each bot's switch is the one in
+// its settings. Changes save as they are made.
 function BotsChoice({ addon, profiles, onChange }: { addon: Plugin; profiles: Profile[] | null; onChange: (addon: Plugin) => void }) {
   const [error, setError] = useState("");
   const saved = (work: Promise<Plugin>) => (setError(""), work.then(onChange, (e: Error) => setError(e.message)));
-  const forBot = (id: string, on: boolean) => (onChange({ ...addon, on: on ? [...addon.on, id] : addon.on.filter((b) => b !== id) }), saved(client.plugins.forBot(id, addon.id, on)));
+  // A switch that says what All bots or Choose already does is kept as none, as fxbot keeps it.
+  const forBot = (id: string, on: boolean) => {
+    const all = addon.bots === "all";
+    const own = (ids: string[], kept: boolean) => [...ids.filter((b) => b !== id), ...(kept ? [id] : [])];
+    onChange({ ...addon, on: own(addon.on, on && !all), off: own(addon.off, !on && all) });
+    saved(client.plugins.forBot(id, addon.id, on));
+  };
   const choose = (bots: Plugin["bots"]) => (onChange({ ...addon, bots }), saved(client.plugins.change(addon.id, { bots })));
   return (
     <section className="grid gap-2">
@@ -465,14 +473,16 @@ function BotsChoice({ addon, profiles, onChange }: { addon: Plugin; profiles: Pr
           </TabsList>
         </Tabs>
       </div>
-      {addon.bots === "each" &&
-        profiles?.map((p) => (
-          <label key={p.id} className="flex items-center gap-3 text-sm">
-            <Blob {...p} size={24} />
-            <span className="min-w-0 flex-1 truncate">{p.name}</span>
-            <Switch checked={addon.on.includes(p.id)} onCheckedChange={(on) => forBot(p.id, on)} />
-          </label>
-        ))}
+      <p className="text-sm text-muted-foreground">
+        {addon.bots === "all" ? "Every bot has it, new ones too, but those switched off here or in their settings." : "Only the bots switched on here or in their settings."}
+      </p>
+      {profiles?.map((p) => (
+        <label key={p.id} className="flex items-center gap-3 text-sm">
+          <Blob {...p} size={24} />
+          <span className="min-w-0 flex-1 truncate">{p.name}</span>
+          <Switch checked={pluginReaches(addon, p.id)} onCheckedChange={(on) => forBot(p.id, on)} />
+        </label>
+      ))}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </section>
   );
@@ -625,9 +635,9 @@ function SignIn({ addon, onClose }: { addon: McpPlugin; onClose: () => void }) {
   );
 }
 
-// A bot's settings list the plugins that are on: those for every bot, and a switch for each one chosen bot by bot. A
-// package's servers follow the package, so they aren't listed. A plugin that reaches the bot while one it needs
-// doesn't says so.
+// A bot's settings list the plugins that are on, each with a switch for this bot alone, whether the plugin is for all
+// bots or chosen ones. A package's servers follow the package, so they aren't listed. A plugin that reaches the bot
+// while one it needs doesn't says so.
 export function BotPlugins({ profileId }: { profileId: string }) {
   const [all, setAll] = useState<Plugin[]>([]);
   const [error, setError] = useState("");
@@ -635,18 +645,19 @@ export function BotPlugins({ profileId }: { profileId: string }) {
   const owned = new Set(all.flatMap((a) => (a.kind === "package" ? a.servers : [])));
   const addons = all.filter((a) => a.enabled && !owned.has(a.id));
   if (!addons.length) return null;
-  const reaches = (addon?: Plugin) => Boolean(addon?.enabled && (addon.bots === "all" || addon.on.includes(profileId)));
+  const reaches = (addon?: Plugin) => Boolean(addon?.enabled && pluginReaches(addon, profileId));
   const missing = (addon: Plugin) => (addon.kind === "package" && reaches(addon) ? addon.needs.filter((name) => !reaches(all.find((a) => a.name === name))) : []);
   const set = (addon: Plugin, on: boolean) =>
     client.plugins.forBot(profileId, addon.id, on).then((next) => setAll((list) => list.map((a) => (a.id === next.id ? next : a))), (e: Error) => setError(e.message));
   return (
     <fieldset className="grid gap-2">
       <legend className="mb-1.5 text-sm font-medium">Plugins</legend>
+      <p className="text-sm text-muted-foreground">A switch here changes this bot alone.</p>
       {addons.map((addon) => (
         <div key={addon.id} className="grid gap-0.5">
           <label className="flex items-center justify-between gap-3 text-sm">
             {addon.name}
-            {addon.bots === "all" ? <span className="text-muted-foreground">All bots</span> : <Switch checked={addon.on.includes(profileId)} onCheckedChange={(on) => set(addon, on)} />}
+            <Switch checked={reaches(addon)} onCheckedChange={(on) => set(addon, on)} />
           </label>
           {missing(addon).length > 0 && <p className="text-xs text-muted-foreground">Needs {missing(addon).join(" and ")} on this bot</p>}
         </div>

@@ -20,7 +20,7 @@ import { colors, effortFor, effortKinds, faces, heads, maxPinned, moods, outfits
 
 export type * from "./types.ts";
 export type * from "./plugin-api.ts";
-export { colors, effortFor, effortKinds, effortLadder, embeddingKinds, faces, heads, itemKinds, kinds, maxPinned, moods, outfits, shapes, tints } from "./types.ts";
+export { colors, effortFor, effortKinds, effortLadder, embeddingKinds, faces, heads, itemKinds, kinds, maxPinned, moods, outfits, pluginReaches, shapes, tints } from "./types.ts";
 export { readKey, rotateSecrets } from "./secrets.ts";
 export { compareVersions, isStable, isVersion, releasesUrlFor } from "./releases.ts";
 
@@ -384,10 +384,10 @@ export async function createFxbot(options: FxbotOptions) {
   }
 
   // libfx keeps no model or instructions for a session, so every open passes them, and the bot for its tools. After the
-  // bot's own instructions come its memories, in 2% of the model's context window, then the team's, in 1%, and its
-  // skills, in 1%, at 4 characters a token, or 8,000 characters each when the window is unknown (4,000 for the team's).
-  // libfx takes at most 64 KiB in all, so the memories get no more than what the rest leaves. They change only when a
-  // memory does, so the prompt cache holds.
+  // bot's own instructions come its memories, in 2% of the model's context window, then the team's, in 1%, unless
+  // they're off for the bot, and its skills, in 1%, at 4 characters a token, or 8,000 characters each when the window is
+  // unknown (4,000 for the team's). libfx takes at most 64 KiB in all, so the memories get no more than what the rest
+  // leaves. They change only when a memory does, so the prompt cache holds.
   // Plugins' instructions hooks change the list last.
   // A plugin session's label, which each of its tool calls gets: read once, and null for a bot's own chat.
   // And its thinking level, which takes the bot's place there, or null for the bot's.
@@ -433,7 +433,7 @@ export async function createFxbot(options: FxbotOptions) {
     let memory = await memories.section(profile.id, Math.max(0, Math.min(share(0.02), room - 2)));
     if (memory && size(memory) > room) memory = "";
     if (memory) room -= size(memory);
-    let team = await memories.teamSection(Math.max(0, Math.min(window ? share(0.01) : 4000, room - 2)));
+    let team = profile.teamMemories ? await memories.teamSection(Math.max(0, Math.min(window ? share(0.01) : 4000, room - 2))) : "";
     if (team && size(team) > room) team = "";
     if (memory) instructions.push(memory);
     if (team) instructions.push(team);
@@ -1275,7 +1275,8 @@ export async function createFxbot(options: FxbotOptions) {
           if (typeof input.pinned !== "boolean") fail(400, "pinned must be true or false");
           if (!(await store.profiles.pin(id, input.pinned))) fail(400, `Up to ${maxPinned} bots can be pinned. Unpin one first.`);
         }
-        const { provider: next, ...values } = fields(input, false);
+        if (input.teamMemories !== undefined && typeof input.teamMemories !== "boolean") fail(400, "teamMemories must be true or false");
+        const { provider: next, ...values } = { ...fields(input, false), ...(input.teamMemories === undefined ? {} : { teamMemories: input.teamMemories }) };
         if (next === undefined || next === profile.provider) return withBusy((await store.profiles.update(id, values))!);
         await provider(next);
         if (!next && profile.sessionId) fail(400, "A bot with a chat needs a provider. Pick another one instead.");
@@ -1477,7 +1478,7 @@ export async function createFxbot(options: FxbotOptions) {
         packages.has(id) ? packages.change(id, input) : skills.has(id) ? skills.change(id, input) : mcp.change(id, input),
       remove: (id: string) => (packages.has(id) ? packages.remove(id) : skills.has(id) ? skills.remove(id) : mcp.remove(id)),
       setSecrets: (id: string, input: PluginSecrets) => mcp.setSecrets(id, input),
-      // A bot's switch, read when the plugin is chosen bot by bot.
+      // A bot's own switch, which wins over the plugin's `bots`: on for a plugin for chosen bots, or off for one for all.
       async forBot(profileId: string, pluginId: string, enabled: boolean) {
         await get(profileId);
         return packages.has(pluginId) ? packages.forBot(profileId, pluginId, enabled) : skills.has(pluginId) ? skills.forBot(profileId, pluginId, enabled) : mcp.forBot(profileId, pluginId, enabled);

@@ -634,7 +634,7 @@ function ProfileForm({ id, onSaved }: { id: string; onSaved: () => void }) {
             <h2 id="memories" className="font-medium">
               Memories
             </h2>
-            <BotMemories profile={bot} version={0} />
+            <BotMemories profile={bot} version={0} onChange={(saved) => (setBot(saved), onSaved())} />
           </section>
         )}
       </main>

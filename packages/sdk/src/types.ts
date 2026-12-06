@@ -35,9 +35,11 @@ export type Tint = (typeof tints)[number];
 export type Fields = { name: string; instructions: string; model: string; provider: string; effort: string; shape: Shape; color: Color; mood: Mood; head: Head; face: Face; outfit: Outfit; tint: Tint };
 // `preview` is the start of the latest reply, for a list of bots. `handoff` is the summary a start-over carried over,
 // which the current chat starts from: one bot read alone has it, and since 0.11.1 a list of bots over HTTP leaves it out. `busy` is true while a turn runs, and `waiting` while a plugin holds one of its calls. Pinned bots head the list.
-export type Profile = Fields & { id: string; sessionId: string | null; preview: string | null; handoff?: string | null; busy: boolean; waiting: boolean; pinned: boolean; isDefault: boolean };
-// An update takes any field, and `pinned`. The first bot starts pinned, and at most `maxPinned` are.
-export type ProfileUpdate = Partial<Fields> & { pinned?: boolean };
+// `teamMemories`, since 0.15.0, is whether the bot reads and saves the team's memories, as every bot does until it's
+// switched off.
+export type Profile = Fields & { id: string; sessionId: string | null; preview: string | null; handoff?: string | null; busy: boolean; waiting: boolean; pinned: boolean; isDefault: boolean; teamMemories: boolean };
+// An update takes any field, `pinned`, and `teamMemories`. The first bot starts pinned, and at most `maxPinned` are.
+export type ProfileUpdate = Partial<Fields> & { pinned?: boolean; teamMemories?: boolean };
 export const maxPinned = 3;
 // New bots start on `defaultProvider`. Memory search's vectors come from `embedder`: the machine's local embedder, a
 // provider's /embeddings (`embeddingProvider` and `embeddingModel`), or none. `messageVectors` is how many characters of
@@ -251,10 +253,14 @@ export type Team = { id: string; name: string };
 export type SignIn = { id: string; way: "device" | "redirect" | "paste"; verificationUrl?: string; userCode?: string; url?: string; expiresAt: number };
 export type SignInStatus = { status: "waiting" | "done" | "failed"; provider?: string; error?: string };
 
-// A plugin gives bots more to use: a remote MCP server, or a skill. `bots` is "all", or "each" for only the bots in
-// `on`. `status` says what it waits for, if anything. A mark is what the hourly check found.
+// A plugin gives bots more to use: a remote MCP server, or a skill. `bots` is "all", or "each" for chosen bots. A bot's
+// own switch wins: `on` lists the bots switched on, and `off`, since 0.15.0, those switched off, so "all" reaches every
+// bot but those in `off`, and "each" only those in `on` (`pluginReaches`). `status` says what it waits for, if anything.
+// A mark is what the hourly check found.
 // `iconKey` is who made it and its name, `creator/name`, which a page draws with `pluginIcon` (plugin-icon.ts).
-type PluginCommon = { id: string; name: string; iconKey: string; enabled: boolean; bots: "all" | "each"; on: string[]; status: string; mark?: PluginMark };
+type PluginCommon = { id: string; name: string; iconKey: string; enabled: boolean; bots: "all" | "each"; on: string[]; off: string[]; status: string; mark?: PluginMark };
+// Whether a plugin is for a bot, from its `bots` and the bot's own switch. Whether it's on at all is its `enabled`.
+export const pluginReaches = (plugin: Pick<PluginCommon, "bots" | "on" | "off">, bot: string) => (plugin.bots === "all" ? !plugin.off.includes(bot) : plugin.on.includes(bot));
 // A remote MCP server. `auth` is how it signs in: not at all, with headers whose values fxbot keeps sealed, or with
 // OAuth. `signedIn` says it has its token or header values. Bots get only the tools in `allowed`, which are the
 // read-only ones until the person picks. Its `status` says "Connected" once it is.
@@ -374,7 +380,7 @@ export type SkillRef = { skill: string; from?: SkillSource["from"] };
 // The plugin page: what probing the server found, and for a registry entry, what the registry says about it. Add sends
 // `hash` back, and fails if the server changed since. `local` is an entry that runs only on this machine, which can't
 // be added before plugins.
-export type McpPreview = Omit<McpPlugin, "id" | "kind" | "headers" | "enabled" | "bots" | "on" | "allowed" | "status" | "tools" | "signedIn" | "ownClient" | "source" | "mark"> & {
+export type McpPreview = Omit<McpPlugin, "id" | "kind" | "headers" | "enabled" | "bots" | "on" | "off" | "allowed" | "status" | "tools" | "signedIn" | "ownClient" | "source" | "mark"> & {
   hash: string;
   headers: { name: string; secret: boolean; description?: string }[];
   tools: McpTool[] | null;

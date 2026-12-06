@@ -48,7 +48,7 @@ export async function createStore({ databaseUrl, dataDir, backupsDir }: MigrateO
   const one = <T>(rows: readonly T[]) => rows[0] ?? null;
   const profile = (rows: readonly StoredProfile[]) => one(rows);
   const columns = sql`id, name, instructions, coalesce(provider, '') as provider, model, effort, shape, color, mood, head, face, outfit, tint, session_id, handoff, preview, pinned_at is not null as pinned,
-    exists (select 1 from settings where default_profile = profiles.id) as is_default`;
+    exists (select 1 from settings where default_profile = profiles.id) as is_default, team_memories`;
 
   return {
     sql,
@@ -64,7 +64,7 @@ export async function createStore({ databaseUrl, dataDir, backupsDir }: MigrateO
           values (${newId()}, ${fields.name}, ${fields.instructions}, ${fields.provider || null}, ${fields.model}, ${fields.effort}, ${fields.shape}, ${fields.color}, ${fields.mood}, ${fields.head}, ${fields.face}, ${fields.outfit}, ${fields.tint},
             case when exists (select 1 from profiles) then null else now() end)
           returning ${columns}`)!,
-      update: async (id: string, fields: Partial<Fields & { sessionId: string | null; handoff: string | null; preview: string }>) => {
+      update: async (id: string, fields: Partial<Fields & { sessionId: string | null; handoff: string | null; preview: string; teamMemories: boolean }>) => {
         const values = { ...fields, ...(fields.provider === undefined ? {} : { provider: fields.provider || null }) };
         // A body with nothing fxbot reads changes nothing.
         if (!Object.keys(values).length) return profile(await sql<StoredProfile[]>`select ${columns} from profiles where id = ${id}`);
@@ -154,11 +154,14 @@ export async function createStore({ databaseUrl, dataDir, backupsDir }: MigrateO
         if (Object.keys(values).length) await sql`update plugins set ${sql(values)} where id = ${id}`;
       },
       remove: async (id: string) => void (await sql`delete from plugins where id = ${id}`),
-      // The bots each plugin is switched on for. Only a plugin chosen bot by bot reads them.
-      on: async () => sql<{ profileId: string; pluginId: string }[]>`select profile_id, plugin_id from profile_plugins where enabled`,
-      forBot: async (profileId: string, pluginId: string, enabled: boolean) =>
-        void (await sql`insert into profile_plugins values (${profileId}, ${pluginId}, ${enabled})
-          on conflict (profile_id, plugin_id) do update set enabled = excluded.enabled`),
+      // Each bot's own switch for a plugin, on or off (botSwitches).
+      switches: async () => sql<{ profileId: string; pluginId: string; enabled: boolean }[]>`select profile_id, plugin_id, enabled from profile_plugins`,
+      // A bot's switch, or with null none, so the bot follows the plugin's `bots`.
+      forBot: async (profileId: string, pluginId: string, enabled: boolean | null) =>
+        void (enabled === null
+          ? await sql`delete from profile_plugins where profile_id = ${profileId} and plugin_id = ${pluginId}`
+          : await sql`insert into profile_plugins values (${profileId}, ${pluginId}, ${enabled})
+              on conflict (profile_id, plugin_id) do update set enabled = excluded.enabled`),
     },
     sent: {
       get: async (id: string, messageId: string): Promise<Sent | null> =>
@@ -174,3 +177,26 @@ export async function createStore({ databaseUrl, dataDir, backupsDir }: MigrateO
 }
 
 export type Store = Awaited<ReturnType<typeof createStore>>;
+
+// Each bot's own switch for each plugin, read once and kept as it changes. A bot without one follows the plugin's
+// `bots`: "all" reaches it, and "each" doesn't. A switch that says the same as `bots` is dropped, so going from "all" to
+// "each" and back keeps both the bots switched off from all and those switched on for each. Packages, servers, and skills
+// each keep their own.
+export async function botSwitches(store: Store) {
+  const by = new Map<string, Map<string, boolean>>();
+  const of = (pluginId: string) => by.get(pluginId) ?? by.set(pluginId, new Map()).get(pluginId)!;
+  for (const { profileId, pluginId, enabled } of await store.plugins.switches()) of(pluginId).set(profileId, enabled);
+  const switched = (pluginId: string, on: boolean) => [...(by.get(pluginId) ?? [])].flatMap(([bot, value]) => (value === on ? [bot] : []));
+  return {
+    reaches: (pluginId: string, bots: "all" | "each", bot: string) => by.get(pluginId)?.get(bot) ?? bots === "all",
+    on: (pluginId: string) => switched(pluginId, true),
+    off: (pluginId: string) => switched(pluginId, false),
+    async set(profileId: string, pluginId: string, bots: "all" | "each", enabled: boolean) {
+      const own = enabled === (bots === "all") ? null : enabled;
+      await store.plugins.forBot(profileId, pluginId, own);
+      if (own === null) by.get(pluginId)?.delete(profileId);
+      else of(pluginId).set(profileId, own);
+    },
+    forget: (pluginId: string) => void by.delete(pluginId),
+  };
+}

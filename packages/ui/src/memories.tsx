@@ -3,6 +3,7 @@ import { PencilIcon, SearchIcon, Trash2Icon, UsersIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import type { Memory, Profile } from "@fxbot/sdk/client";
 import { client } from "./client.ts";
@@ -106,11 +107,46 @@ function MemoryList({ calls, words, version, keyed }: { calls: Calls; words: Wor
   );
 }
 
-// A bot's memories, on its edit screen, with a way to share each with every bot, and a line about the team's.
-export function BotMemories({ profile, version }: { profile: Profile; version: number }) {
+// A bot's memories, on its edit screen: its switch for the team's, then its own, with a way to share each with every
+// bot while it reads the team's. The switch saves as it's pressed.
+export function BotMemories({ profile, version, onChange }: { profile: Profile; version: number; onChange?: (profile: Profile) => void }) {
   const id = profile.id;
+  const [team, setTeam] = useState(profile.teamMemories);
+  const [error, setError] = useState("");
+  const switchTeam = (on: boolean) => {
+    setTeam(on);
+    setError("");
+    client.profiles.update(id, { teamMemories: on }).then(onChange, (e: Error) => (setTeam(!on), setError(e.message)));
+  };
+  const memoryPage = (
+    <a href="/settings/memory" onClick={follow} className="text-foreground underline underline-offset-4">
+      Settings › Memory
+    </a>
+  );
   return (
     <>
+      <div className="grid gap-1">
+        <label className="flex items-center justify-between gap-3 text-sm font-medium">
+          Team memories
+          <Switch checked={team} onCheckedChange={switchTeam} />
+        </label>
+        <p className="text-sm text-muted-foreground">
+          {team ? (
+            <>
+              {profile.name} reads the team's memories, in {memoryPage}, and saves one when you ask it to remember something for every bot.
+            </>
+          ) : (
+            <>
+              {profile.name} doesn't read or save the team's memories, in {memoryPage}. Its own are below.
+            </>
+          )}
+        </p>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
       <MemoryList
         keyed={id}
         version={version}
@@ -119,7 +155,8 @@ export function BotMemories({ profile, version }: { profile: Profile; version: n
           add: (text) => client.profiles.memories.add(id, text),
           update: (memoryId, text) => client.profiles.memories.update(id, memoryId, text),
           remove: (memoryId) => client.profiles.memories.remove(id, memoryId),
-          share: (memoryId) => client.profiles.memories.share(id, memoryId),
+          // A bot without the team's would lose one it shared.
+          ...(team ? { share: (memoryId: string) => client.profiles.memories.share(id, memoryId) } : {}),
         }}
         words={{
           placeholder: `Something ${profile.name} should remember`,
@@ -129,26 +166,21 @@ export function BotMemories({ profile, version }: { profile: Profile; version: n
           by: (memory) => (memory.savedBy === "bot" ? `Saved by ${profile.name}` : "Added by you"),
         }}
       />
-      <p className="text-sm text-muted-foreground">
-        {profile.name} also reads the team's memories, in{" "}
-        <a href="/settings/memory" onClick={follow} className="text-foreground underline underline-offset-4">
-          Settings › Memory
-        </a>
-        .
-      </p>
     </>
   );
 }
 
-// The team's memories, in Settings › Memory: what every bot reads, and who saved each one.
+// The team's memories, in Settings › Memory: what every bot reads, but those with them off, and who saved each one.
 export function TeamMemories({ profiles }: { profiles: Profile[] | null }) {
   const name = (id: string | null) => (id && profiles?.find((p) => p.id === id)?.name) || "a removed bot";
+  const without = profiles?.filter((p) => !p.teamMemories).map((p) => p.name) ?? [];
+  const but = without.length ? `, but ${new Intl.ListFormat("en", { type: "conjunction" }).format(without)}, with them off in ${without.length === 1 ? "its" : "their"} settings` : "";
   return (
     <section className="grid gap-1" aria-labelledby="team-memories">
       <h2 id="team-memories" className="font-medium">
         Team memories
       </h2>
-      <p className="text-sm text-muted-foreground">Every bot reads these. Add what all of them should know.</p>
+      <p className="text-sm text-muted-foreground">Every bot reads these{but}. Add what all of them should know.</p>
       <MemoryList
         keyed="team"
         version={0}

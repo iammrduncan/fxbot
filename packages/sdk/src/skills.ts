@@ -4,7 +4,7 @@ import { createSkillsAdapter } from "libfx/skills";
 import { parse } from "yaml";
 import type { RepoFiles } from "./archive.ts";
 import { cutBytes } from "./history.ts";
-import { newId, type PluginRecord, type Store } from "./store.ts";
+import { botSwitches, newId, type PluginRecord, type Store } from "./store.ts";
 import type { PluginMark, SkillPlugin, SkillFile, SkillPreview, SkillRef, SkillSource } from "./types.ts";
 
 const fail = (status: number, message: string): never => {
@@ -85,8 +85,7 @@ export async function createSkills(options: { store: Store; archives: Archives; 
   const { sql } = store;
   const records = new Map((await store.plugins.list()).filter((r) => r.kind === "skill").map((r) => [r.id, r as SkillRecord]));
   const rows = new Map((await sql<Row[]>`select plugin_id, name, description, instructions, resources, manual from skills`).map((r) => [r.pluginId, r]));
-  const on = new Map<string, Set<string>>();
-  for (const { profileId, pluginId } of await store.plugins.on()) if (records.has(pluginId)) on.set(pluginId, (on.get(pluginId) ?? new Set()).add(profileId));
+  const switches = await botSwitches(store);
   const marks = new Map<string, PluginMark>();
   // A commit the hourly check found the skill unchanged at, so it isn't read again.
   const same = new Map<string, string>();
@@ -102,7 +101,8 @@ export async function createSkills(options: { store: Store; archives: Archives; 
       iconKey: `${record.source.skill.split("/")[0]}/${record.source.skill.split("/").at(-1)}`,
       enabled: record.enabled,
       bots: record.bots,
-      on: [...(on.get(record.id) ?? [])],
+      on: switches.on(record.id),
+      off: switches.off(record.id),
       status: "",
       source: record.source,
       description: row?.description ?? "",
@@ -181,7 +181,7 @@ export async function createSkills(options: { store: Store; archives: Archives; 
     const all = [
       ...[...records.values()].flatMap((r) => {
         const row = rows.get(r.id);
-        return row ? [{ row, id: r.source.skill, on: r.enabled && (r.bots === "all" || Boolean(on.get(r.id)?.has(bot))) }] : [];
+        return row ? [{ row, id: r.source.skill, on: r.enabled && switches.reaches(r.id, r.bots, bot) }] : [];
       }),
       ...carried().map(({ id, row, applies }) => ({ row, id, on: applies(bot) })),
     ]
@@ -334,18 +334,15 @@ export async function createSkills(options: { store: Store; archives: Archives; 
     async forBot(profileId: string, pluginId: string, enabled: unknown) {
       const record = get(pluginId);
       if (typeof enabled !== "boolean") fail(400, "enabled must be true or false");
-      await store.plugins.forBot(profileId, pluginId, enabled as boolean);
-      const bots = on.get(pluginId) ?? new Set<string>();
-      if (enabled) bots.add(profileId);
-      else bots.delete(profileId);
-      on.set(pluginId, bots);
+      await switches.set(profileId, pluginId, record.bots, enabled as boolean);
       return view(record);
     },
     async remove(id: string) {
       get(id);
       const before = any();
       await store.plugins.remove(id);
-      for (const map of [records, rows, on, marks, same]) map.delete(id);
+      for (const map of [records, rows, marks, same]) map.delete(id);
+      switches.forget(id);
       if (any() !== before) onChange();
     },
     // One of an installed skill's files, for its page. SKILL.md comes back as its frontmatter's name and description,

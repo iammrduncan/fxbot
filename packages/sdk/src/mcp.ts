@@ -25,7 +25,7 @@ import { lookup as lookupCallback } from "node:dns";
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { createSecrets } from "./secrets.ts";
-import { newId, type PluginRecord, type Store } from "./store.ts";
+import { botSwitches, newId, type PluginRecord, type Store } from "./store.ts";
 import type { RegistryFrom, McpPreview, PluginRef, PluginSecrets, McpPlugin as Plugin, OAuthAttempt, OAuthStatus, RepoRef, SkillRef, Transport } from "./types.ts";
 
 const fail = (status: number, message: string): never => {
@@ -180,8 +180,7 @@ export async function createMcp({ store, secretKey, fetch, localUrl, clientMetad
   const secrets = createSecrets(store.sql, secretKey, "plugin_secrets");
   const records = new Map((await store.plugins.list()).filter((r) => r.kind === "mcp").map((r) => [r.id, r as McpRecord] as [string, McpRecord]));
   const pendingPrefixes = new Set<string>();
-  const on = new Map<string, Set<string>>();
-  for (const { profileId, pluginId } of await store.plugins.on()) on.set(pluginId, (on.get(pluginId) ?? new Set()).add(profileId));
+  const switches = await botSwitches(store);
   // The tools bots get: the ones the person picked, or else the read-only ones.
   const allowedOf = (record: McpRecord) => record.allowed ?? record.config.tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
 
@@ -372,7 +371,7 @@ export async function createMcp({ store, secretKey, fetch, localUrl, clientMetad
           const bot = (context.context as { bot?: string } | undefined)?.bot;
           const now = records.get(record.id);
           if (!now?.enabled) throw new Error(`${record.name} is no longer in Plugins.`);
-          if (now.bots === "each" && !(bot && on.get(record.id)?.has(bot))) throw new Error("This tool is off for this bot.");
+          if (bot ? !switches.reaches(record.id, now.bots, bot) : now.bots === "each") throw new Error("This tool is off for this bot.");
           if (!allowedOf(now).includes(name)) throw new Error(`${name} is not allowed in Plugins.`);
           return tool.execute(input, context);
         },
@@ -395,7 +394,8 @@ export async function createMcp({ store, secretKey, fetch, localUrl, clientMetad
       allowLocal,
       enabled: record.enabled,
       bots: record.bots,
-      on: [...(on.get(record.id) ?? [])],
+      on: switches.on(record.id),
+      off: switches.off(record.id),
       allowed: allowedOf(record),
       status: record.status ?? "",
       tools: tools.map(toolView),
@@ -698,7 +698,7 @@ export async function createMcp({ store, secretKey, fetch, localUrl, clientMetad
       await disconnect(id);
       live.delete(id);
       records.delete(id);
-      on.delete(id);
+      switches.forget(id);
       await store.plugins.remove(id);
       secrets.forget(id);
       onChange();
@@ -724,11 +724,7 @@ export async function createMcp({ store, secretKey, fetch, localUrl, clientMetad
     async forBot(profileId: string, pluginId: string, enabled: unknown) {
       const record = get(pluginId);
       if (typeof enabled !== "boolean") fail(400, "enabled must be true or false");
-      await store.plugins.forBot(profileId, pluginId, enabled as boolean);
-      const bots = on.get(pluginId) ?? new Set<string>();
-      if (enabled) bots.add(profileId);
-      else bots.delete(profileId);
-      on.set(pluginId, bots);
+      await switches.set(profileId, pluginId, record.bots, enabled as boolean);
       return view(record);
     },
 

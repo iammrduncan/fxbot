@@ -10,7 +10,7 @@ import type { RepoFiles } from "./archive.ts";
 import { fitSaid, unfit, type PluginBreak } from "./plugin-fit.ts";
 import { createSecrets } from "./secrets.ts";
 import { parseSkill, skillProblem, type CarriedSkill, type Row } from "./skills.ts";
-import { newId, type PluginRecord, type Store } from "./store.ts";
+import { botSwitches, newId, type PluginRecord, type Store } from "./store.ts";
 import type { PluginMark, PackagePlugin, PluginPage, PackagePreview, RepoRef, PluginSetting, PackageSource, SkillFile } from "./types.ts";
 
 const fail = (status: 400 | 404 | 409 | 502, message: string): never => {
@@ -256,8 +256,7 @@ export async function createPlugins(options: {
   const add = (record: PackageRecord) => plugins.set(record.id, { record, log: [], saved: {}, own: {}, settings: {}, skills: [], given: new Map() }).get(record.id)!;
   const anyGiven = () => [...plugins.values()].some((plugin) => plugin.given.size > 0);
   for (const record of await store.plugins.list()) if (record.kind === "package") add(record as PackageRecord);
-  const on = new Map<string, Set<string>>();
-  for (const { profileId, pluginId } of await store.plugins.on()) if (plugins.has(pluginId)) on.set(pluginId, (on.get(pluginId) ?? new Set()).add(profileId));
+  const switches = await botSwitches(store);
   const get = (id: string) => plugins.get(id) ?? fail(404, "plugin not found");
   const folders = new Set(dirs.map((dir) => resolve(dir)));
   // A local plugin runs from its folder; one from GitHub from its commit's files, in FXBOT_DATA/plugins/<name>/.
@@ -273,8 +272,9 @@ export async function createPlugins(options: {
   }
   const report = (plugin: Package, what: string, error: unknown) => write(plugin, `${what} failed: ${said(error)}`);
 
-  // A plugin's hooks and tools reach a bot when it runs, is on, and is for that bot.
-  const applies = (plugin: Package, bot: string) => Boolean(plugin.loaded && plugin.record.enabled && (plugin.record.bots === "all" || on.get(plugin.record.id)?.has(bot)));
+  // A plugin's hooks and tools reach a bot when it runs, is on, and is for that bot: for all bots but those switched
+  // off, or for those switched on.
+  const applies = (plugin: Package, bot: string) => Boolean(plugin.loaded && plugin.record.enabled && switches.reaches(plugin.record.id, plugin.record.bots, bot));
   const hooked = (event: keyof HookEvents) => [...plugins.values()].some((p) => p.loaded?.hooks.get(event)?.length);
   const named = (name: string) => [...plugins.values()].find((p) => p.record.name === name);
   // A manifest stored before needs existed has none. A need marked optional lets the plugin load and run without the
@@ -802,7 +802,8 @@ export async function createPlugins(options: {
       iconKey: iconKeyOf(record),
       enabled: record.enabled,
       bots: record.bots,
-      on: [...(on.get(record.id) ?? [])],
+      on: switches.on(record.id),
+      off: switches.off(record.id),
       status: "",
       source: record.source,
       version: record.config.version,
@@ -963,11 +964,7 @@ export async function createPlugins(options: {
     async forBot(profileId: string, pluginId: string, enabled: unknown) {
       const plugin = get(pluginId);
       if (typeof enabled !== "boolean") fail(400, "enabled must be true or false");
-      await store.plugins.forBot(profileId, pluginId, enabled as boolean);
-      const bots = on.get(pluginId) ?? new Set<string>();
-      if (enabled) bots.add(profileId);
-      else bots.delete(profileId);
-      on.set(pluginId, bots);
+      await switches.set(profileId, pluginId, plugin.record.bots, enabled as boolean);
       for (const server of plugin.record.config.servers ?? []) await host.serverForBot(profileId, server, enabled as boolean).catch((error) => report(plugin, "Choosing bots for its MCP server", error));
       return view(plugin);
     },
@@ -978,7 +975,7 @@ export async function createPlugins(options: {
       if (needing.length) fail(409, `${needing.join(" and ")} ${needing.length > 1 ? "need" : "needs"} ${plugin.record.name}. Remove ${needing.length > 1 ? "them" : "it"} first.`);
       await unload(plugin);
       plugins.delete(id);
-      on.delete(id);
+      switches.forget(id);
       marks.delete(id);
       await store.sql.unsafe(`drop schema if exists "${schemaOf(plugin.record.name)}" cascade`);
       await store.sql`delete from plugin_sessions where plugin = ${plugin.record.name}`;

@@ -8,7 +8,7 @@ import type { Memory } from "./types.ts";
 // its tools or by the owner in its panel. The team's are every bot's: the owner keeps them in Settings › Memory, and a
 // bot saves one when the owner asks it to remember something for all the bots. The newest of a bot's own, then of the
 // team's, are in its instructions on every turn, each within a budget, and memory_search finds the rest by words and,
-// with an embedder, by meaning.
+// with an embedder, by meaning. A bot with team memories off, in its settings, neither reads nor saves the team's.
 
 const most = 1_000;
 const fail = (status: 400 | 404, message: string): never => {
@@ -143,10 +143,12 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
   const turnMessage = async (who: string, sessionId: string) =>
     (await sql<{ id: string | null }[]>`select max(id) as id from messages where profile_id = ${who} and session_id = ${sessionId} and role = 'user'`)[0]?.id ?? null;
   const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
+  // Whether the bot reads and saves the team's memories, as it does unless they're off in its settings.
+  const teamFor = async (who: string) => (await sql<{ teamMemories: boolean }[]>`select team_memories from profiles where id = ${who}`)[0]?.teamMemories !== false;
   // Which set holds a memory the bot reaches: its own (its id), the team's (null), or neither (undefined).
   async function setOf(who: string, id: unknown) {
     const which = ref(id);
-    const [row] = which ? await sql<{ profileId: string | null }[]>`select profile_id from memories where ${scope(sql, who, true)} and id = ${which}` : [];
+    const [row] = which ? await sql<{ profileId: string | null }[]>`select profile_id from memories where ${scope(sql, who, await teamFor(who))} and id = ${which}` : [];
     return row ? row.profileId : undefined;
   }
 
@@ -179,6 +181,7 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
             return merged ? `mem:${memory.id} already said that, so ${replacing} merged into it.` : `Saved mem:${memory.id}.`;
           }
           const team = input.team === true || input.team === "true";
+          if (team && !(await teamFor(who))) return "Team memories are off for this bot, in its settings. Save this as its own memory, without team.";
           const { memory, existed } = await add(team ? null : who, input.text, "bot", await turnMessage(who, call.sessionId), team ? who : null);
           const where = team ? " for every bot" : "";
           return existed ? `Already saved${where} as mem:${memory.id}.` : `Saved mem:${memory.id}${where}.`;
@@ -204,7 +207,7 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
         if (!who) return "memory_search is unavailable in this chat.";
         const query = String(input.query ?? "").trim();
         if (!query) return "Give something to look for in query.";
-        const rows = await search(who, query, Math.min(Math.max(Math.trunc(Number(input.limit) || 8), 1), 20), true);
+        const rows = await search(who, query, Math.min(Math.max(Math.trunc(Number(input.limit) || 8), 1), 20), await teamFor(who));
         // A team memory's message is in the chat of the bot that saved it, which only that bot reads.
         const from = (r: Row) => (r.messageId && (!r.team || r.savedByBot === who) ? `, from msg:${r.messageId}` : "");
         return rows.length ? rows.map((r) => `mem:${r.id} (${r.team ? "team, " : ""}${day(r.updatedAt)}${from(r)}): ${r.text.replace(/\s+/g, " ")}`).join("\n") : "No memories match.";
