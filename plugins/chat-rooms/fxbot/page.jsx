@@ -45,20 +45,19 @@ async function call(path, method, body) {
   return answer;
 }
 
-// The bots chat rooms is on for: only they get a room's instructions and skills. Read when a dialog opens.
+// The bots chat rooms is on for: only they get a room's instructions and skills. Read when a dialog opens. It's for
+// every bot but those switched off, which fxbot lists in `off` since 0.15.0, or for those switched on.
 function useRoomBots() {
   const bots = useBots() ?? [];
-  const [on, setOn] = useState(null);
+  const [mine, setMine] = useState(null);
   useEffect(() => {
     client.plugins.list().then(
-      (list) => {
-        const mine = list.find((p) => p.name === "chat-rooms");
-        setOn(mine && mine.bots !== "all" ? new Set(mine.on ?? []) : null);
-      },
+      (list) => setMine(list.find((p) => p.name === "chat-rooms") ?? null),
       () => {},
     );
   }, []);
-  return on ? bots.filter((bot) => on.has(bot.id)) : bots;
+  if (!mine) return bots;
+  return bots.filter((bot) => (mine.bots === "all" ? !mine.off?.includes(bot.id) : mine.on?.includes(bot.id)));
 }
 
 const Plus = () => (

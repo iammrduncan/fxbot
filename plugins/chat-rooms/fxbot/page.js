@@ -379,14 +379,12 @@ async function call(path, method, body) {
 }
 function useRoomBots() {
 	const bots = (0, _fxbot_app.useBots)() ?? [];
-	const [on, setOn] = (0, react.useState)(null);
+	const [mine, setMine] = (0, react.useState)(null);
 	(0, react.useEffect)(() => {
-		_fxbot_app.client.plugins.list().then((list) => {
-			const mine = list.find((p) => p.name === "chat-rooms");
-			setOn(mine && mine.bots !== "all" ? new Set(mine.on ?? []) : null);
-		}, () => {});
+		_fxbot_app.client.plugins.list().then((list) => setMine(list.find((p) => p.name === "chat-rooms") ?? null), () => {});
 	}, []);
-	return on ? bots.filter((bot) => on.has(bot.id)) : bots;
+	if (!mine) return bots;
+	return bots.filter((bot) => mine.bots === "all" ? !mine.off?.includes(bot.id) : mine.on?.includes(bot.id));
 }
 const Plus = () => (0, react_jsx_runtime.jsx)("svg", {
 	viewBox: "0 0 24 24",

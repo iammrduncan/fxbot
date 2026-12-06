@@ -498,13 +498,14 @@ function DesktopCall({ call }) {
   );
 }
 
-// Whether the computer is on for a bot, from the list of plugins, read once a page load.
+// Whether the computer is on for a bot, from the list of plugins, read once a page load: for every bot but those
+// switched off, which fxbot lists in `off` since 0.15.0, or for those switched on.
 let plugins;
 async function onFor(bot) {
   for (;;) {
     try {
       const mine = (await (plugins ??= client.plugins.list())).find((p) => p.name === "computer");
-      return Boolean(mine?.enabled && (mine.bots === "all" || mine.on?.includes(bot)));
+      return Boolean(mine?.enabled && (mine.bots === "all" ? !mine.off?.includes(bot) : mine.on?.includes(bot)));
     } catch {
       // It fails while fxbot restarts. Kept, that would hide the computer here until a reload.
       plugins = undefined;
