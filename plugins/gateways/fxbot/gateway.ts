@@ -21,6 +21,13 @@ export type Gateway = {
   textMax: number;
   /** The largest file it sends, in bytes. */
   fileMax: number;
+  /** Whether the app's plugin is on for the bot, as its fx.bots.on says. A bot it's off for gets no place in the app,
+   * and the main chat doesn't answer as it. Without this, every bot gateways is on for. */
+  on?(bot: string): boolean;
+  /** The bot the main chat answers as when a message names none, or null when none does, given at each sync. `avatar`
+   * is its face once the page has drawn it, and `look` names that face. An app whose own account shows a face, such as
+   * Discord's bot, can wear it. */
+  main?(bot: { id: string; name: string; look?: string; avatar?: { png: Buffer; jpg: Buffer } } | null): void;
   /** The bot's place: made, renamed, or found, and its id. "" is the main chat, and a bot there is asked again each
    * minute, so it can get a place of its own later. A place that waits on the owner, such as a Telegram contact they
    * confirm, answers its id at once, and the app shows its messages in its main chat until it's made. `avatar` is the

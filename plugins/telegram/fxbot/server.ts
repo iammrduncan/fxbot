@@ -463,6 +463,7 @@ export default async function setup(fx: PluginApi) {
       [owner, ownerAt] = [account, Date.now()];
       settle();
     },
+    on: (bot) => fx.bots.on(bot),
     textMax: 4000,
     fileMax: 50 * MB,
     place,

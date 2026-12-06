@@ -3,8 +3,9 @@ import type { Button, Gateway, Gateways, Got } from "../../gateways/fxbot/gatewa
 
 // discord: Discord for gateways (docs/_completed/phases/telegram-and-discord.md). It's only the app. The owner's direct
 // messages with the Discord bot are the main chat, and each fxbot bot gets a channel in the owner's server, where it
-// speaks through a webhook with its own name and face. Pairing, which bot a message is for, replies, cards, and Stop are
-// gateways'. Every connection goes out: Discord's gateway over a WebSocket, and its API.
+// speaks through a webhook with its own name and face. The Discord bot wears the face of the bot the direct messages
+// answer as. Pairing, which bot a message is for, replies, cards, and Stop are gateways'. Every connection goes out:
+// Discord's gateway over a WebSocket, and its API.
 
 // Another address than Discord's, read once at start, for checks only. The gateway's address comes from it.
 const api = (process.env.FXBOT_DISCORD_API || "https://discord.com/api/v10").replace(/\/+$/, "");
@@ -48,6 +49,13 @@ class Refused extends Error {
     super(`Discord refused ${what}: ${words}`);
     [this.status, this.code] = [status, code];
   }
+}
+// Discord's "Invalid Form Body" says what's wrong under `errors`, field by field, such as "You are changing your avatar
+// too fast. Try again later."
+function fieldError(errors: unknown): string | undefined {
+  if (!errors || typeof errors !== "object") return undefined;
+  const own = (errors as { _errors?: { message?: string }[] })._errors?.[0]?.message;
+  return own ?? Object.values(errors).map(fieldError).find(Boolean);
 }
 const refused = (error: unknown, status: number, ...codes: number[]) => error instanceof Refused && error.status === status && (!codes.length || codes.includes(error.code));
 const gone = (message: string) => Object.assign(new Error(message), { gone: true });
@@ -108,13 +116,14 @@ export default async function setup(fx: PluginApi) {
       }
       const [left, after] = [res.headers.get("x-ratelimit-remaining"), res.headers.get("x-ratelimit-reset-after")];
       if (left !== null && after !== null) limits.set(route, { left: Number(left), reset: Date.now() + Number(after) * second });
-      const answer = (res.status === 204 ? null : await res.json().catch(() => null)) as { code?: number; message?: string; retry_after?: number } | null;
+      const answer = (res.status === 204 ? null : await res.json().catch(() => null)) as { code?: number; message?: string; retry_after?: number; errors?: unknown } | null;
       if (res.ok) return answer as T;
       if (res.status === 429 && tries < 5) {
         await sleep((answer?.retry_after ?? 1) * second, fx.signal);
         continue;
       }
-      throw new Refused(what, res.status, answer?.code ?? 0, scrub(answer?.message ?? `HTTP ${res.status}`));
+      const field = fieldError(answer?.errors);
+      throw new Refused(what, res.status, answer?.code ?? 0, scrub(`${answer?.message ?? `HTTP ${res.status}`}${field ? `: ${field}` : ""}`));
     }
   }
 
@@ -325,6 +334,30 @@ export default async function setup(fx: PluginApi) {
   }
   const hookIn = (channel: string) => [...hooks.values()].find((h) => h.channel === channel);
 
+  // The Discord bot's own face: that of the bot the direct messages answer as, which gateways gives each minute. It's
+  // sent once for each new look, and again for another bot's token. Discord refuses an avatar changed too often, so a
+  // refused one goes again ten minutes on, with whatever look is newest then.
+  let wanted: { look: string; png: Buffer } | null = null;
+  let wearing = false;
+  let retry = 0;
+  async function wear() {
+    const face = wanted;
+    const account = me?.id;
+    if (!face || !account || !ready || wearing || Date.now() < retry) return;
+    wearing = true;
+    try {
+      const [worn] = await fx.sql<{ look: string }[]>`select look from faces where account = ${account}`;
+      if (worn?.look === face.look) return;
+      await rest("PATCH", "/users/@me", { avatar: `data:image/png;base64,${face.png.toString("base64")}` });
+      await fx.sql`insert into faces (account, look) values (${account}, ${face.look}) on conflict (account) do update set look = excluded.look`;
+    } catch (error) {
+      retry = Date.now() + 10 * minute;
+      log("Couldn't give the Discord bot its face, so it tries again in 10 minutes")(error as Error);
+    } finally {
+      wearing = false;
+    }
+  }
+
   // Messages in: the owner's direct messages and fxbot's channels, not a bot's or a webhook's, which is how the
   // plugin's own come back.
   async function message(m: Message) {
@@ -475,6 +508,11 @@ export default async function setup(fx: PluginApi) {
     owner: (account) => {
       if (account !== owner) dm = null;
       owner = account;
+    },
+    on: (bot) => fx.bots.on(bot),
+    main: (bot) => {
+      wanted = bot?.look && bot.avatar ? { look: bot.look, png: bot.avatar.png } : null;
+      void wear();
     },
     textMax: 1900,
     fileMax: 20 * MiB,

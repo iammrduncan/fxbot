@@ -47,6 +47,14 @@ export default async function setup(fx: PluginApi) {
   const apps = () => fx.dependents().filter((d) => d.needs.gateway !== undefined);
   const running = () => new Map(apps().filter((d) => d.needs.gateway === 1 && typeof (d.api as Partial<Gateway> | null)?.put === "function").map((d) => [d.name, d.api as unknown as Gateway]));
   const say = async (g: Gateway, place: string, text: string) => void (await g.put(`note:${randomUUID()}`, { place, text }).catch((error) => fx.log(`${g.label} couldn't show a message: ${error.message}`)));
+  // The bots an app answers as: those gateways is on for, and the app's own plugin too.
+  const reaches = (g: Gateway, bot: string) => fx.bots.on(bot) && safe(() => g.on?.(bot) ?? true, true);
+  // The bot an app's main chat answers as when a message names none: the default bot, or else the first one there.
+  const mainOf = (g: Gateway, bots: Profile[]) => {
+    const here = bots.filter((b) => reaches(g, b.id));
+    return here.find((b) => b.isDefault) ?? here[0];
+  };
+  const noBot = (g: Gateway) => `No bot answers here yet: in fxbot, turn on Gateways and ${g.label} for a bot, under Plugins in its settings.`;
 
   // Each app's owner, once paired. An app hears its owner when it starts, and on each change.
   const owners = new Map((await fx.sql<{ gateway: string; account: string }[]>`select gateway, account from owners`).map((row) => [row.gateway, row.account]));
@@ -85,7 +93,7 @@ export default async function setup(fx: PluginApi) {
       tell();
       await say(g, m.place, "Paired with fxbot.");
       await sync();
-      return say(g, m.place, await listed(gateway));
+      return say(g, m.place, await listed(gateway, g));
     }
     if (m.from !== account) return void (await fx.sql`update owners set ignored = ignored + 1 where gateway = ${gateway}`);
 
@@ -96,15 +104,17 @@ export default async function setup(fx: PluginApi) {
     let bot = row && bots.find((b) => b.id === row.bot);
     let text = m.text;
     if (bot && !fx.bots.on(bot.id)) return say(g, m.place, `Gateways is off for ${bot.name}. Turn it on for ${bot.name} in fxbot's Settings › Gateways.`);
+    if (bot && !reaches(g, bot.id)) return say(g, m.place, `${g.label} is off for ${bot.name}. Turn it on under Plugins in ${bot.name}'s settings in fxbot.`);
+    const main = mainOf(g, bots);
     if (!bot) {
-      const on = bots.filter((b) => fx.bots.on(b.id));
+      const on = bots.filter((b) => reaches(g, b.id));
       for (const each of [...on].sort((a, b) => b.name.length - a.name.length)) {
         const name = new RegExp(`^\\s*(?:@${escaped(each.name)}\\s+|${escaped(each.name)}\\s*[,:]\\s*)`, "i").exec(text);
         if (name) [bot, text] = [each, text.slice(name[0].length)];
         if (name) break;
       }
-      bot ??= on.find((b) => b.isDefault) ?? on[0];
-      if (!bot) return say(g, m.place, "No bot answers here yet: turn Gateways on for one in fxbot's Settings › Gateways.");
+      bot ??= main;
+      if (!bot) return say(g, m.place, noBot(g));
     }
 
     // Commands, when they're the whole message. Everything else goes as typed, so /fresh and a skill's /name work.
@@ -113,8 +123,8 @@ export default async function setup(fx: PluginApi) {
       if ((await fx.bots.get(bot.id)).busy) return fx.chats.stop(bot.id);
       return say(g, m.place, `${bot.name} isn't working on anything.`);
     }
-    if (command === "/bots") return say(g, m.place, await listed(gateway));
-    if (command === "/help" || /^\/start(\s|$)/.test(command)) return say(g, m.place, help(bot));
+    if (command === "/bots") return say(g, m.place, await listed(gateway, g));
+    if (command === "/help" || /^\/start(\s|$)/.test(command)) return say(g, m.place, help(bot, main ?? bot));
 
     // Files fxbot takes go along, each checked before it's fetched. Anything else is a line, so the bot sees it too.
     const files: Upload[] = [];
@@ -173,16 +183,18 @@ export default async function setup(fx: PluginApi) {
     const time = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(at);
     return day(at) === day(Date.now()) ? time : `${time} on ${day(at)}`;
   }
-  async function listed(gateway: string) {
-    const bots = (await fx.bots.list()).filter((b) => fx.bots.on(b.id));
-    if (!bots.length) return "No bot answers here yet: turn Gateways on for one in fxbot's Settings › Gateways.";
+  async function listed(gateway: string, g: Gateway) {
+    const all = await fx.bots.list();
+    const bots = all.filter((b) => reaches(g, b.id));
+    if (!bots.length) return noBot(g);
+    const main = mainOf(g, all);
     const placed = new Map((await fx.sql<Place[]>`select * from places where gateway = ${gateway}`).map((p) => [p.bot, p.place]));
-    return ["Your bots here:", ...bots.map((b) => `- ${b.name}${b.isDefault ? ", the default" : ""}: ${placed.get(b.id) ? "in its own chat" : `here, when a message starts "${b.name}, …"`}`)].join("\n");
+    return ["Your bots here:", ...bots.map((b) => `- ${b.name}${b.id === main?.id ? ", the default" : ""}: ${placed.get(b.id) ? "in its own chat" : `here, when a message starts "${b.name}, …"`}`)].join("\n");
   }
-  const help = (bot: Profile) =>
+  const help = (bot: Profile, main: Profile) =>
     [
       `You're writing to ${bot.name} through fxbot.`,
-      `In the main chat, a message that starts with a bot's name, such as "${bot.name}, …", goes to that bot, and anything else to your default bot.`,
+      `In the main chat, a message that starts with a bot's name, such as "${bot.name}, …", goes to that bot, and anything else to ${main.name}.`,
       "/stop, or stop alone, stops the bot. /fresh starts its chat over, and /compact sums it up and goes on. /bots lists your bots.",
       "Images, PDFs, and text files go with a message. Replies, the files a bot makes, and its requests come back here.",
     ].join("\n");
@@ -205,9 +217,9 @@ export default async function setup(fx: PluginApi) {
     return { once: "Allowed", always: "Always allowed", deny: "Denied" }[answer] ?? "";
   }
 
-  // Places. Each bot the plugin is on for gets one in each paired app, and a renamed bot's is renamed, checked every
-  // minute and after a pairing from fx.bots.list(), which costs no request. A face from the page goes to the places of
-  // its look.
+  // Places. Each bot a paired app answers as gets one there, and a renamed bot's is renamed, checked every minute and
+  // after a pairing from fx.bots.list(), which costs no request. A face from the page goes to the places of its look,
+  // and each app hears which bot its main chat answers as, with that bot's face.
   // One sync at a time, each after the one before, so a pairing's always sees its owner.
   const faces = new Map<string, Face>();
   let syncs = Promise.resolve();
@@ -219,13 +231,16 @@ export default async function setup(fx: PluginApi) {
     for (const [name, g] of running()) {
       if (!owners.has(name)) continue;
       const rows = new Map((await fx.sql<Place[]>`select * from places where gateway = ${name}`).map((row) => [row.bot, row]));
-      for (const bot of bots.filter((b) => fx.bots.on(b.id))) {
+      for (const bot of bots.filter((b) => reaches(g, b.id))) {
         const row = rows.get(bot.id);
         const face = faces.get(bot.id)?.look === lookOf(bot) ? faces.get(bot.id) : undefined;
         // A bot in the main chat is asked again, since the app may have a place for it now, such as a Discord server.
         if (row?.place && row.name === bot.name && (!face || row.look === face.look)) continue;
         await make(name, g, bot, face).catch((error) => fx.log(`${g.label} couldn't make ${bot.name}'s place: ${error.message}`));
       }
+      const main = mainOf(g, bots);
+      const worn = main && faces.get(main.id)?.look === lookOf(main) ? faces.get(main.id) : undefined;
+      safe(() => g.main?.(main ? { id: main.id, name: main.name, ...(worn ? { look: worn.look, avatar: { png: worn.png, jpg: worn.jpg } } : {}) } : null), undefined);
     }
   }
   async function make(gateway: string, g: Gateway, bot: Profile, face?: Face) {
@@ -377,7 +392,8 @@ export default async function setup(fx: PluginApi) {
     if (origin) return running().has(origin.gateway) ? [await view(origin.gateway, origin.place, bot, turn, origin.at.getTime())] : [];
     if (catching || line.type !== "turn_start" || !line.from || !own()) return [];
     const rows = await fx.sql<Place[]>`select * from places where bot = ${bot}`;
-    return Promise.all(rows.filter((row) => owners.has(row.gateway) && running().has(row.gateway)).map((row) => view(row.gateway, row.place, bot, turn)));
+    const live = running();
+    return Promise.all(rows.filter((row) => owners.has(row.gateway) && live.has(row.gateway) && reaches(live.get(row.gateway)!, bot)).map((row) => view(row.gateway, row.place, bot, turn)));
   }
   // `since` is when the turn began, for its files: when its message was recorded, or else now.
   async function view(gateway: string, place: string, bot: string, turn: string, since = Date.now()): Promise<View> {
@@ -550,7 +566,7 @@ export default async function setup(fx: PluginApi) {
         status: g ? safe(() => g.status(), { connected: false, problem: "It couldn't say how it is." }) : { connected: false },
         owner: owner ? { name: owner.name, at: owner.at, ignored: owner.ignored } : null,
         code: shown,
-        places: places.filter((p) => p.gateway === d.name).map((p) => ({ bot: p.bot, name: p.name, main: p.place === "" })),
+        places: places.filter((p) => p.gateway === d.name && (!g || reaches(g, p.bot))).map((p) => ({ bot: p.bot, name: p.name, main: p.place === "" })),
       };
     });
     return json({ own: own(), permissions: Boolean(perms), faces: Object.fromEntries([...faces].map(([bot, face]) => [bot, face.look])), apps: list });
