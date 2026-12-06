@@ -10,7 +10,7 @@ In **Settings** › **Gateways**, for each chat app added:
 - Whether it's connected, and as whom, or what it still needs.
 - **Pair:** a code, good once for 10 minutes, with the app's link and its QR code. Send it to the app's bot from your own account, and that account becomes the only one answered. **Unpair** forgets it.
 - How many messages from anyone else were ignored. They never reach a bot, and aren't kept.
-- Each bot's chat there. Which bots get one is the tab's **Bots** choice: all of them, or those you pick.
+- Each bot's chat there. Which bots get one is the tab's **Bots** choice, all of them or those you pick, and each chat app's own switch, under **Plugins** in a bot's settings.
 
 And **Send what bots do on their own**, which starts off: with it on, a turn no person started, such as a routine's report, a subagent's, or another bot's message, shows in its bot's chat there too.
 
@@ -18,7 +18,7 @@ While the app is open, the page draws each bot's face once for each look, and se
 
 ## In a chat app
 
-- **Each bot's own chat** answers as that bot. In the main chat, a message that starts with a bot's name ("Ada, …", "Ada: …", or "@Ada …") goes to that bot, and anything else to your default bot.
+- **Each bot's own chat** answers as that bot. In the main chat, a message that starts with a bot's name ("Ada, …", "Ada: …", or "@Ada …") goes to that bot, and anything else to your default bot, or, when the app is off for it, the first bot in your sidebar the app is on for.
 - **Your message shows in fxbot as yours,** "via Telegram", and the bot reads it with that. A message the app kept while fxbot was off starts with when you sent it.
 - **Commands,** when they're the whole message: `/stop`, or only "stop", stops the bot. `/bots` lists your bots, and `/help` or `/start` says what works. Anything else goes to the bot as typed, so `/fresh`, `/compact`, and a skill's `/name` work as in the app.
 - **Files:** up to 8 images (PNG, JPEG, GIF, or WebP, up to 3.75 MB each and 6 MB in all), PDFs up to 8 MB, and text files up to 1 MB go with the message. Anything else becomes a line the bot reads, such as "[Not sent: song.mp3, audio, 4.1 MB. fxbot takes images, PDFs, and text.]".
@@ -39,6 +39,8 @@ type Gateway = {
   status(): { connected: boolean; as?: string; problem?: string };
   pairing(code: string): { link?: string; steps: string };
   owner(account: string | null): void;               // the paired account, at start and on each change
+  on?(bot: string): boolean;                         // whether the app's plugin is on for the bot
+  main?(bot: { id: string; name: string; look?: string; avatar?: { png: Buffer; jpg: Buffer } } | null): void;  // whom the main chat answers as
   textMax: number;                                   // the most Markdown one message takes
   fileMax: number;                                   // the largest file it sends, in bytes
   place(bot: { id: string; name: string; color: string; avatar?: { png: Buffer; jpg: Buffer } }): Promise<string>;  // "" is the main chat
@@ -54,6 +56,8 @@ type Gateways = {
 
 - **Hand gateways every private message,** from anyone, with `heard`. Gateways pairs, ignores, or sends it, so a plugin never decides who the owner is. `id` must be unique in the app, in letters, digits, `.`, `_`, and `-`, such as `<chat>.<message>`: a message handed over again with the same id runs nothing new.
 - **`put` gets each message whole, every time,** under its key: new under a new key, an edit under one it has seen. Keep to the app's own pace, and show the newest version. Throw an error with `gone: true` when the place is gone, and gateways makes it again.
+- **`on`, if the plugin offers it, is its own `fx.bots.on`.** Gateways gives a place, and the main chat, only to the bots both plugins are on for. A message in the place of a bot the app is off for gets how to turn it on.
+- **`main`, if offered, hears at each sync which bot the main chat answers as when a message names none,** or null for none, with that bot's face and its `look` once the page has drawn it. Discord's bot wears that face.
 - **`place` answers `""` for a bot with no place of its own,** whose messages then go to the main chat. Gateways asks such a bot's place again each minute, so the app can give it one later, as Discord does once its bot is in a server.
 - **Markdown comes as the bot wrote it,** and the plugin turns it into what its app shows.
 - **A reply underway when fxbot restarts** is put again from its start, under the same keys. Keep the keys you've seen, with their messages, in a table of your own, and it comes as edits rather than new messages.

@@ -42,13 +42,13 @@ The contacts are Telegram's managed bots. Your main bot makes them, and you own 
 
 Telegram caps how many bots one account owns, your main bot and the contacts among them. Past the cap, Telegram's window refuses, and the rest of your bots stay in the main chat.
 
-To give only some bots a contact, open **Settings** › **Gateways**, and under **Bots** choose **Choose**, then switch on the ones you want.
+To keep a bot out of Telegram, switch **telegram** off under **Plugins** in its settings. It gets no contact, and the main chat doesn't answer as it. A contact it already had stays, and says how to turn telegram back on if you write there. To keep a bot out of every chat app at once, switch **gateways** off for it instead.
 
 ## The main chat
 
 Until a bot's contact is made, or until you press **Start** in it, its messages come in the main chat, under its name: "**Ada:** …".
 
-In the main chat, a message that starts with a bot's name, such as "Ada, what's on today?", goes to that bot, and anything else to your default bot.
+In the main chat, a message that starts with a bot's name, such as "Ada, what's on today?", goes to that bot, and anything else to your default bot. If Telegram is off for your default bot, it goes to the first bot in your sidebar that Telegram is on for.
 
 ## What works in Telegram
 

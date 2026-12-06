@@ -672,3 +672,5 @@ The checks:
     - **Unpair** forgets the owner.
     - The page logs no errors.
 - **What only a person can check:** a real chat app, which is [Telegram and Discord](telegram-and-discord.md)'s.
+
+**Later, 2026-12-06:** the contract's optional `on` and `main`, so a chat app's own switch keeps a bot out of it, and Discord's bot wears the face of the bot its main chat answers as. See [Telegram and Discord](telegram-and-discord.md#what-the-build-changed).

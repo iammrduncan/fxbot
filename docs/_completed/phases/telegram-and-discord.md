@@ -743,3 +743,15 @@ The checks:
     - **Files:** a file goes through the webhook with `payload_json`, and one of 21 MiB comes as a line.
 
 **What only a person can check:** everything with a real account. That's T0, and what the human runs, above.
+
+**Later: each app's own switch, and the Discord bot's face** (2026-12-06):
+- **A bot an app is off for stays out of it.** Since 0.15.0 a bot's settings switch every plugin, telegram and discord too, but gateways asked only its own switch. So a bot with discord off still got a channel, and the direct messages answered as the default bot. It came up while the owner set up one bot alone on Discord, with discord off for their other six.
+  - Each app now offers `on(bot)`, its own `fx.bots.on`. Gateways gives places and the main chat only to bots both are on for, and a message in the place of a bot the app is off for says how to turn it on.
+  - The main chat answers as the default bot, or, when the app is off for it, the first bot in the sidebar the app is on for. `/bots` and `/help` name that one.
+- **The Discord bot wears the face of the bot its direct messages answer as.** The owner asked: "is it possible for the bot to use it's bot avatar as the avatar for its discord bot? Any changes to the bots avatar automatically updates the avatar on discord?" (2026-12-06). Each channel's webhook already had its bot's face.
+  - Gateways gives each app, at each sync, the bot its main chat answers as, with that bot's face once the page has drawn it (`main`). Discord sets it with `PATCH /users/@me`, once for each look. `faces` (`0002_faces.sql`) keeps the look set on each bot user, so a restart sends nothing, and another token's bot gets the face too.
+  - Discord documents no limit on avatar changes. People report about one every 5 to 10 minutes, past which Discord refuses with 50035, "You are changing your avatar too fast", so a refused change goes again 10 minutes later. A refusal's log line now carries the field's own words.
+  - Telegram's main bot keeps the photo the owner gave it in @BotFather: `main` is optional, and telegram doesn't offer it.
+- **Checked** on a throwaway fxbot against the stand-in Discord, 20 checks. With discord off for the default bot and one other, only the third gets a channel and the direct messages, and a message there naming one of the others goes to it as written. `/bots` and `/help` name the one that answers. Its face goes on the Discord bot with the page's first drawing, and again only for a new look, not after a restart. A switch's change shows at the next sync, and a refusal as too fast is logged and waits.
+  - The chat apps' suites from their build pass again on the change: T1's 85 checks, T2's 62, and gateways' 88.
+  - Not checked with a real Discord account, and Discord's real limit on avatar changes wasn't measured.

@@ -43,13 +43,15 @@ In `#ada`, Ada writes with her own name and face, through a webhook the plugin m
 
 Your bots go in the first server you own that the bot joined. Until the bot is in one, every bot is in the direct messages, under its name, and each gets its channel within a minute of the bot joining a server.
 
-To give only some bots a channel, open **Settings** › **Gateways**, and under **Bots** choose **Choose**, then switch on the ones you want.
+To keep a bot out of Discord, switch **discord** off under **Plugins** in its settings. It gets no channel, and the main chat doesn't answer as it. A channel it already had stays, and says how to turn discord back on if you write there. To keep a bot out of every chat app at once, switch **gateways** off for it instead.
 
 ## The main chat
 
 The direct messages with your app's bot are the main chat. A reply there starts with its bot's name: "**Ada:** …".
 
-In the main chat, a message that starts with a bot's name, such as "Ada, what's on today?", goes to that bot, and anything else to your default bot.
+In the main chat, a message that starts with a bot's name, such as "Ada, what's on today?", goes to that bot, and anything else to your default bot. If Discord is off for your default bot, it goes to the first bot in your sidebar that Discord is on for.
+
+Your app's bot wears the face of that bot, the one that answers a message that names none, in place of the avatar you gave the app in the Developer Portal. A new look changes it the next time the app is open. Discord limits how often a bot's avatar changes, so a change it refuses goes again 10 minutes later.
 
 ## What works in Discord
 

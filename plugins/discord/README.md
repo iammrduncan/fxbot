@@ -1,6 +1,6 @@
 # discord
 
-A chat app for fxbot's [gateways](../gateways/) plugin: talk with your bots in [Discord](https://discord.com). Your direct messages with your Discord app's bot are the main chat. Each fxbot bot gets a channel of its own in a server you own, where it writes with its own name and face. Pairing, which bot a message goes to, replies, requests, and **Stop** are gateways'.
+A chat app for fxbot's [gateways](../gateways/) plugin: talk with your bots in [Discord](https://discord.com). Your direct messages with your Discord app's bot are the main chat, and the app's bot wears the face of the bot that answers there. Each fxbot bot gets a channel of its own in a server you own, where it writes with its own name and face. Pairing, which bot a message goes to, replies, requests, and **Stop** are gateways'.
 
 **Every connection goes out.** fxbot holds Discord's gateway, a WebSocket it opens, and calls Discord's API. Discord never connects to fxbot. Your messages and the bots' replies pass through Discord.
 
@@ -22,6 +22,10 @@ In the first server you own that the bot joined, it makes an **fxbot** category,
 
 A rename in fxbot renames the channel and the webhook, and a new look gives the webhook the new face. A channel you delete is made again at the bot's next message.
 
+A bot with **discord** switched off under **Plugins** in its settings gets no channel, and the direct messages don't answer as it. A channel it already had stays, and says how to turn it on if you write there.
+
+The app's own bot wears the face of the bot the direct messages answer as when a message names none: your default bot, or, when discord is off for it, the first bot in your sidebar that it's on for. It's set with `PATCH /users/@me` once for each look, in place of the avatar you gave the app in the Developer Portal, and again for another bot's token. Discord documents no limit on avatar changes and refuses those it finds too fast, so a refused one goes again 10 minutes later.
+
 ## In Discord
 
 What works is gateways': see [its README](../gateways/). In Discord:
@@ -41,6 +45,6 @@ Not in 0.1.0: Discord's slash commands, threads, reactions, voice, and more than
 | --- | --- |
 | `plugin.json` | Its name, version, its need of gateways, and its setting |
 | `fxbot/server.ts` | The gateway, the server's channels and webhooks, messages in and out, and Markdown for Discord |
-| `fxbot/migrations/` | `0001_discord.sql`: each bot's webhook, and the last message read in each channel |
+| `fxbot/migrations/` | `0001_discord.sql`: each bot's webhook, and the last message read in each channel. `0002_faces.sql`: the face the app's bot wears |
 
 `FXBOT_DISCORD_API`, read when fxbot starts, points it at another address than Discord's, for checks.

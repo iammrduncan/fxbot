@@ -27,6 +27,8 @@ Until a bot's contact is made, or until you press **Start** in it, its messages 
 
 A rename in fxbot renames the contact, and a new look gives it the new face.
 
+A bot with **telegram** switched off under **Plugins** in its settings gets no contact, and the main chat doesn't answer as it. A contact it already had stays, and says how to turn it on if you write there.
+
 ## In Telegram
 
 What works is gateways': see [its README](../gateways/). In Telegram:
