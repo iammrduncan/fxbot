@@ -14,7 +14,7 @@ Every call returns a promise, unless its row says it is synchronous. A call that
 | `profiles.list()` | Every bot: the pinned ones first, then the rest, each in the owner's order, and after it, in the order they were pinned, or by name. Each has `isDefault`, true for the bot a launch at `/` opens (Settings' `defaultProfile`). | `Profile[]` |
 | `profiles.get(id)` | One bot | `Profile` |
 | `profiles.create(fields)` | A new bot. Only `name` is required. `provider` defaults to Settings' `defaultProvider`. The first bot starts pinned. | `Profile` |
-| `profiles.update(id, update)` | Changes any of the fields, and `pinned` | `Profile` |
+| `profiles.update(id, update)` | Changes any of the fields, `pinned`, and since 0.15.0 `teamMemories` | `Profile` |
 | `profiles.order(ids)` | Sets the owner's order for the bots given, such as the sidebar's list after a drag. The others keep theirs, and ids it doesn't know change nothing. A bot that's pinned or unpinned goes to the end of its group. Since 0.7.0. | `Profile[]`, the whole list in its new order |
 | `profiles.stop(id)` | Stops the turn running in the bot's own chat, whoever started it. A message it hadn't read runs next. Since 0.6.0. | nothing |
 | `profiles.remove(id)` | Removes the bot, its messages, and its memories. Its library items stay, with `null` for the bot. Its libfx session stays in the database. | nothing |
@@ -38,9 +38,10 @@ The fields of a bot:
 | `outfit` | One of `outfits` | `none` |
 | `tint` | One of `tints`: what the bot wears is its `own` color, `black`, or `white` | `own` |
 
-Other keys are ignored. An update also takes `pinned`:
+Other keys are ignored. An update also takes `pinned` and `teamMemories`:
 
 - `pinned: true` fails with 400 when `maxPinned` (3) bots are pinned already.
+- `teamMemories: false` keeps the bot out of the team's memories: they leave its instructions, `memory_search` finds only its own, and `memory_save` with `team`, `replaces`, and `memory_forget` can't reach the team's. A new bot has them on. Since 0.15.0.
 - A new `provider` without a new `model` sets `model` to `""`.
 - A new provider for a bot with a chat compacts the chat. The old provider summarizes it, or, when it can't, the new one summarizes the stored messages. The bot starts a new chat from that summary, its `handoff`, and the old chat moves to `earlier`. This fails with 400 when the old provider can't summarize and the new one has no model, and with 502 when neither provider could summarize.
 - `provider: ""` fails with 400 for a bot with a chat.
@@ -188,7 +189,7 @@ Until Settings' `unvetted` is true, search answers only from fxbot's own lists a
 | `plugins.change(id, input)` | Sets `enabled`, `bots` (`"all"`, or `"each"` for chosen bots), and for a server, `allowed`: the names of the tools bots get. A package's servers follow its `enabled` and `bots`. | `Plugin` |
 | `plugins.remove(id)` | Removes the plugin | nothing |
 | `plugins.setSecrets(id, secrets)` | A server's header values, or the owner's own OAuth `clientId` and `clientSecret`. Write-only. | `Plugin` |
-| `plugins.forBot(profileId, pluginId, enabled)` | Turns a plugin on or off for one bot. It counts when the plugin's `bots` is `"each"`, and a package's servers follow. | `Plugin` |
+| `plugins.forBot(profileId, pluginId, enabled)` | Turns a plugin on or off for one bot. The bot's own switch wins over the plugin's `bots`: on for one for chosen bots, or since 0.15.0 off for one for all bots. A switch that says what `bots` does is dropped, so `bots` can go to `"each"` and back to `"all"` and keep both. A package's servers follow. | `Plugin` |
 | `plugins.readSkill(id, file?)` | Synchronous. One of an installed skill's files, `SKILL.md` by default. | `string` |
 | `plugins.check()` | Runs the hourly check of the skills' and packages' repositories now | nothing |
 | `plugins.wontRun(next)` | The running packages from GitHub that wouldn't run on fxbot `next`, by name, from their `minFxbot` and what that release broke. Since 0.7.0. | `Promise<string[]>` |
@@ -239,9 +240,9 @@ Every agent has these tools. Each one acts for the bot whose chat runs it.
 | Tool | What it does |
 | --- | --- |
 | `chat_history` | Searches the bot's history in all of its chats: messages, thinking, and tool calls with their results, since 0.6.0, by words, and messages by meaning too when message vectors are on. Since 0.10.0, a match from another chat says where it's from: "(earlier chat)", "(your own chat)" from a plugin's session, or "(in <plugin>)", such as "(in chat-rooms)". With `around`, a `msg:<id>`, it reads that message and up to 6 on each side, in full. |
-| `memory_save` | Saves one fact, up to 1,000 characters. With `replaces`, a `mem:<id>`, it changes that memory instead, the bot's own or a team memory. With `team: true`, since 0.10.0, it saves a team memory, with the bot as `savedByBot`. |
-| `memory_search` | Searches the bot's memories and, since 0.10.0, the team's, marked `team`, by words and, with an embedder, by meaning: up to 20 |
-| `memory_forget` | Removes one of the bot's memories, or since 0.10.0 a team memory, by its `mem:<id>` |
+| `memory_save` | Saves one fact, up to 1,000 characters. With `replaces`, a `mem:<id>`, it changes that memory instead, the bot's own or a team memory. With `team: true`, since 0.10.0, it saves a team memory, with the bot as `savedByBot`. A bot with `teamMemories` off, since 0.15.0, reaches only its own. |
+| `memory_search` | Searches the bot's memories and, since 0.10.0, the team's, marked `team`, unless its `teamMemories` is off, by words and, with an embedder, by meaning: up to 20 |
+| `memory_forget` | Removes one of the bot's memories, or since 0.10.0 a team memory, unless its `teamMemories` is off, by its `mem:<id>` |
 | `library_search` | Searches the items tagged with the bot, by name and document text. An empty query lists the newest. |
 | `library_read` | Opens a `library:<id>`: a document's text, up to 60,000 bytes, or an image. A PDF is its text. Since 0.10.0, `from` reads on from a character |
 | `library_save` | Saves a document the bot wrote. The name ends in `.md`, `.txt`, `.csv`, or `.json`, and the text is up to 1 MiB. |
@@ -261,6 +262,7 @@ From `@fxbot/sdk`, besides `createFxbot`:
 | `compareVersions(a, b)` | `number` | Below zero when `a` is older than `b`. A prerelease comes before its release. It throws for a string that isn't a version. |
 | `isVersion(version)` | `boolean` | Whether it is `x.y.z`, with an optional `v` before it and an optional prerelease after a dash, such as `0.4.0-rc.1` |
 | `isStable(version)` | `boolean` | Whether it is a version with no prerelease |
+| `pluginReaches(plugin, bot)` | `boolean` | Whether a plugin is for a bot, from its `bots` and the bot's own switch: for all bots, every bot not in its `off`, or for chosen ones, those in its `on`. Whether it's on at all is its `enabled`. Since 0.15.0. |
 | `effortFor(level, efforts)` | `string` or `undefined` | The level a model runs a bot's `effort` at: the level itself when `efforts`, the model's levels, has it, else the nearest lower one there, never `none`. `undefined` for `""`, for a model that lists no levels, or when none is lower: the model's own default, which sends nothing. Since 0.10.0. |
 | `releasesUrlFor(repository)` | `string` or `undefined` | GitHub's `releases/latest` API address for a `https://github.com/<owner>/<repo>` URL |
 
@@ -292,6 +294,7 @@ type Profile = Fields & {
   waiting: boolean; // a plugin's `wait` holds one of its calls
   pinned: boolean;
   isDefault: boolean; // Settings' defaultProfile is this bot
+  teamMemories: boolean; // since 0.15.0: it reads and saves the team's memories
 };
 
 type Message = { text: string; messageId: string; files?: Upload[] };

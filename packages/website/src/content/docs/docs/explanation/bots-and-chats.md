@@ -83,6 +83,7 @@ Team memories are notes every one of your bots reads: who you are, how you like 
 - **A bot saves one** with `memory_save` and `team`, when you ask it to remember something for all your bots. Its `memory_search` finds the team's with its own, marked `team`, and `memory_forget` removes one.
 - **To share one of a bot's own,** choose **Share with every bot**, the people button beside it on the bot's screen. It moves to the team's list.
 - **In the instructions,** the team's newest go after the bot's own, under a header that calls them notes, not instructions. They take up to 1% of the model's context window, or 4,000 characters when the window isn't known. A change reaches every bot on its next turn, and a room, a routine's run, and a subagent get them too.
+- **To keep a bot out of them,** turn off **Team memories**, under **Memories** in its settings. It then neither reads nor saves the team's, and keeps its own. Its memories lose **Share with every bot**, since it would no longer read one it shared. **Settings** › **Memory** names the bots that have them off.
 
 The same fact can be both a bot's own and the team's. Saving what the team already has answers with the one there.
 

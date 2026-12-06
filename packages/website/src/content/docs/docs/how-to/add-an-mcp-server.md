@@ -13,7 +13,7 @@ Give your bots the tools of a remote MCP server: a plugin that carries one serve
 4. For a server that needs a key, paste it into the field the page names.
 5. Choose the **Add** button, which names the server. fxbot shows it under **Installed**.
 6. For a server that signs in with OAuth, choose **Sign in** and approve fxbot on the page that opens.
-7. Open its tab in **Settings**. Under **Bots**, keep **All bots**, or choose **Choose** and switch it on for each bot that should have it.
+7. Open its tab in **Settings**. Under **Bots**, keep **All bots**, or choose **Choose** and switch it on for each bot that should have it. To keep it from one bot, switch that bot off there, or under **Plugins** in the bot's settings.
 8. Under **Tools**, allow the ones bots may call. Only the read-only tools are allowed at first.
 
 ## By its address

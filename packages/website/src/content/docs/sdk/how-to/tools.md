@@ -131,7 +131,7 @@ Each bot's instructions now list its skills, and the `skill` tool reads one when
 await fxbot.send(bot.id, { text: "/frontend-design A page for a bakery", messageId: crypto.randomUUID() });
 ```
 
-`profiles.skills(bot.id)` lists the names a bot takes. Skills go to all bots, or to chosen ones with `change` and `forBot`, as servers do.
+`profiles.skills(bot.id)` lists the names a bot takes. Skills go to all bots, or to chosen ones with `change` and `forBot`, as servers do, and `forBot` with `false` keeps one from a bot while it's for all.
 
 ## Keep plugins up to date
 

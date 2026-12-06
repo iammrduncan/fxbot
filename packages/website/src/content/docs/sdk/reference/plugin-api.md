@@ -90,7 +90,7 @@ export default async function setup(fx: PluginApi) {
 | `fx.settings` | Its settings, with defaults, and secrets opened. The same object, kept up to date. |
 | `fx.secrets.get(name)`, `fx.secrets.set(name, value)` | Values the plugin makes itself, such as keys of its own, sealed beside its settings and never shown in them. `get` answers `null` for a name it never set, and `set` with `null` removes one. A name is up to 64 letters, digits, `.`, `_`, or `-`, and a value up to 64 KiB of text. Since 0.8.0. |
 | `fx.bots.list()`, `fx.bots.get(id)` | The bots, as [the fxbot object](/sdk/reference/server-api/) lists them |
-| `fx.bots.on(id)` | Whether this plugin is on for the bot. Since 0.6.0. |
+| `fx.bots.on(id)` | Whether this plugin is on for the bot. Since 0.6.0. A plugin for all bots is off for a bot switched off in its settings, since 0.15.0. |
 | `fx.localUrl` | The server's own address on its machine, such as `http://127.0.0.1:8787`, for requests to fxbot's own API. Since 0.8.0. |
 | `fx.timeZone()` | The owner's time zone, such as `Europe/Berlin`: **Settings** › **General**'s, or the machine's. Read it at each use. Since 0.6.0. |
 | `fx.compaction()` | Idle compaction's setting, from **Settings** › **General**: `{ idleMinutes, minTokens, provider, model }`. `idleMinutes` is how long a chat sits idle before it's compacted, 0 when it's off, `minTokens` how long it must be, in tokens at 4 bytes of text each (since 0.11.0; undefined before), and `provider` and `model` the model that writes a summary, or `""` for each bot's own. Chat rooms compacts its rooms by it. Read it at each use. Since 0.10.0. |

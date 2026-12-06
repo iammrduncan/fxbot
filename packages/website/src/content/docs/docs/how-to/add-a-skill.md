@@ -9,7 +9,7 @@ Give your bots a skill: instructions for a kind of task, which a bot reads only 
 2. To find another, turn on **Show unvetted plugins**, on **Browse** below fxbot's picks, then type in the search above the tabs. Results under **Skills** come from skills.sh, with how many times each was installed.
 3. Choose a skill to open its page. fxbot reads its repository and shows its description, its files, the repository and commit it comes from, and its license. Choose **Read** to see its `SKILL.md`.
 4. Choose the **Add** button, which names the skill. fxbot shows it under **Installed**, for all bots.
-5. To give it to some bots only, open its tab in **Settings**, then **Choose** under **Bots**, and switch it on for each bot that should have it.
+5. To give it to some bots only, open its tab in **Settings**, then **Choose** under **Bots**, and switch it on for each bot that should have it. To keep it from one bot, switch that bot off there, or under **Plugins** in the bot's settings.
 
 Each bot sees a short list of its skills, and reads one when a task matches it. In the chat, that shows as **Read a skill**, with the skill's name.
 

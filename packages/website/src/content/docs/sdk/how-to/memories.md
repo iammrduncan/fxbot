@@ -48,6 +48,7 @@ await fxbot.memories.remove(cats.id);
 
 - **Each has `team: true`,** and `savedByBot`: the bot that saved it, when one did, or null for one you added or one whose bot is deleted.
 - **A bot saves one** with `memory_save` and `team: true`, when the owner asks it to remember something for every bot.
+- **A bot can be kept out of them** with `fxbot.profiles.update(bot.id, { teamMemories: false })`, since 0.15.0. It neither reads nor saves the team's, and keeps its own.
 - **One of a bot's own becomes the team's** with `fxbot.profiles.memories.share(bot.id, memory.id)`. It leaves the bot's list. If the team already says the same, the bot's copy goes, and the team's comes back.
 - **The same text** can be both a bot's own and the team's. A duplicate is the same text in the same set.
 

@@ -361,3 +361,11 @@ Each has a default.
 4. **Per-bot default.** *Default:* for all bots, switchable to chosen bots. A bot not chosen gets refused tools, no skills, and no instructions, though the schemas stay visible ([Bots and add-ons](#bots-and-add-ons)).
 5. **Remote icons.** *Default:* not loaded, which avoids tracking and mixed content. Cards and pages show the add-on's initial. Grok Bot and Cursor show logos. fxbot could fetch raster icons on the server and serve them itself.
 6. **A tool budget.** *Default:* no limit, but the page warns past 40 tools, because every bot pays for every schema.
+
+## Later
+
+- **A bot's own switch counts for a plugin for all bots too** (0.15.0, built 2026-12-06). The owner asked: "In a bot's edit window I should be able to disable things like plugins or team memories etc... While not affecting other bots." (2026-12-06). [Question 4](#5-open-questions) gave a bot a switch only for a plugin for chosen bots, so keeping one plugin from one bot meant choosing every other bot by hand, and each new one after.
+  - A bot's settings have a switch for every plugin, and a plugin's **Bots** lists every bot with it, under **All bots** too.
+  - A bot's switch wins over `bots`: off from a plugin for all bots, or on for one for chosen bots. A switch that says what `bots` does already is dropped, so **All bots** and **Choose** each keep theirs across a change between them.
+  - Migration `0024_own_switches` deleted the switches that were off, which did nothing before, so no bot lost a plugin.
+  - As before, a bot is offered the tools of a plugin that's off for it, and they refuse: libfx gives every bot on a provider the same tools.

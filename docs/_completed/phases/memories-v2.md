@@ -276,3 +276,10 @@ Only a person can check, with a real model:
   - **The API and the model's requests, 66:** the checklist above, each step read from the requests the mock model logged, plus the edges: the same text again, a bot's memory under `/api/memories` (404), a bot sharing another's (404), an id from another room, text over 1,000 characters, and an unknown room. The team's section stopped at 3,808 bytes of its 4,000, with the line that says how many more there are.
   - **One check failed, from the mock:** in a room, a bot is sent what was said since its last turn, and the mock runs the first command it finds, so it ran an older line. In a fresh room with one bot, `replaces` merged as it should.
   - **The page, 18, in Chromium,** at desktop and phone sizes: the team's list first in **Settings** › **Memory**, with who saved each one, adding, editing, searching, and deleting; **Share with every bot** and the link to Settings on a bot's screen; and a room's **Memories** dialog, with adding, editing, and deleting. No page errors.
+
+## Later
+
+- **A bot can be kept out of the team's memories** (0.15.0, built 2026-12-06). The owner asked: "In a bot's edit window I should be able to disable things like plugins or team memories etc... While not affecting other bots." (2026-12-06), for a Discord bot kept apart from the others. This phase had chosen no such switch.
+  - Each bot has **Team memories** under **Memories** in its settings, on by default, kept in `profiles.team_memories` (migration `0024_own_switches`).
+  - With it off, the team's memories leave the bot's instructions, in each of its sessions, its `memory_search` finds only its own, and `memory_save` with `team`, `replaces`, and `memory_forget` can't reach the team's.
+  - Its memories lose **Share with every bot**, since it would no longer read one it shared, and **Settings** › **Memory** names the bots that have them off.
