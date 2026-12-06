@@ -235,19 +235,19 @@ A server's `allowed` starts as its read-only tools. A header value is one line, 
 
 ## Tools every bot gets
 
-Every agent has these tools. Each one acts for the bot whose chat runs it.
+Every agent has these tools. Each one acts for the bot whose chat runs it. Since 0.15.0, a bot's model is sent only its own: none of a plugin or server that's off for it, `skill` only when it has a skill, and with `teamMemories` off, memory tools that say nothing of the team's.
 
 | Tool | What it does |
 | --- | --- |
 | `chat_history` | Searches the bot's history in all of its chats: messages, thinking, and tool calls with their results, since 0.6.0, by words, and messages by meaning too when message vectors are on. Since 0.10.0, a match from another chat says where it's from: "(earlier chat)", "(your own chat)" from a plugin's session, or "(in <plugin>)", such as "(in chat-rooms)". With `around`, a `msg:<id>`, it reads that message and up to 6 on each side, in full. |
-| `memory_save` | Saves one fact, up to 1,000 characters. With `replaces`, a `mem:<id>`, it changes that memory instead, the bot's own or a team memory. With `team: true`, since 0.10.0, it saves a team memory, with the bot as `savedByBot`. A bot with `teamMemories` off, since 0.15.0, reaches only its own. |
+| `memory_save` | Saves one fact, up to 1,000 characters. With `replaces`, a `mem:<id>`, it changes that memory instead, the bot's own or a team memory. With `team: true`, since 0.10.0, it saves a team memory, with the bot as `savedByBot`. A bot with `teamMemories` off, since 0.15.0, reaches only its own, and isn't sent `team`. |
 | `memory_search` | Searches the bot's memories and, since 0.10.0, the team's, marked `team`, unless its `teamMemories` is off, by words and, with an embedder, by meaning: up to 20 |
 | `memory_forget` | Removes one of the bot's memories, or since 0.10.0 a team memory, unless its `teamMemories` is off, by its `mem:<id>` |
 | `library_search` | Searches the items tagged with the bot, by name and document text. An empty query lists the newest. |
 | `library_read` | Opens a `library:<id>`: a document's text, up to 60,000 bytes, or an image. A PDF is its text. Since 0.10.0, `from` reads on from a character |
 | `library_save` | Saves a document the bot wrote. The name ends in `.md`, `.txt`, `.csv`, or `.json`, and the text is up to 1 MiB. |
-| `skill` | Present while a skill is on. Loads a skill by `name`, one of its files by `file`, in parts of 60 KB, or finds skills by `search`. |
-| `<prefix>_<tool>` | Each enabled MCP server's allowed tools. The prefix comes from the server's name or host, such as `linear` for `mcp.linear.app`, and is unique among plugins. For a server set to `each`, a call from a bot it isn't on for fails. |
+| `skill` | Present while a skill is on, and since 0.15.0 sent only to a bot that has one. Loads a skill by `name`, one of its files by `file`, in parts of 60 KB, or finds skills by `search`. |
+| `<prefix>_<tool>` | Each enabled MCP server's allowed tools. The prefix comes from the server's name or host, such as `linear` for `mcp.linear.app`, and is unique among plugins. A bot the server is off for isn't sent them, since 0.15.0, and a call from one fails. |
 
 A bot's instructions on each turn are its own, then its `handoff`, its newest memories in up to 2% of the model's context window, the team's newest in up to 1% (since 0.10.0, and only when there are some), and the list of its skills in up to 1%. When the window isn't known, that's 8,000 characters for each, and 4,000 for the team's.
 

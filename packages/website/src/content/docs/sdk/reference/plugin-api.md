@@ -160,7 +160,7 @@ fx.tool({
 | `safe` | Optional: it only reads, or writes the bot's own notes, and reaches nothing outside. A hook sees this on `tool.before`. Since 0.6.0. |
 | `execute(input, call)` | Runs one call. `call` has the `bot` and `session` of the chat, the session's `label` from `newSession`, or null in the bot's own chat, since 0.9.0, the `messageId` of the message whose turn it's in, since 0.6.0, and a `signal` that aborts with the turn. A string goes to the model as it is, and anything else as JSON, but for `{ type: "libfx.tool-result", text, images }`, whose images, up to 8, the model sees. |
 
-Adding a tool makes fxbot's agents again. A call from a bot the plugin isn't on for fails, and so does a result over 64 KiB.
+Adding a tool makes fxbot's agents again. Since 0.15.0, a bot's model is sent the tool only while the plugin is on for that bot. A call from a bot the plugin isn't on for fails, and so does a result over 64 KiB.
 
 ## Routes
 

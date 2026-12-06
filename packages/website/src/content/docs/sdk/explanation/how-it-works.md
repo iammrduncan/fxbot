@@ -23,6 +23,8 @@ Each bot has one durable session, its chat. libfx keeps the session in Postgres,
 
 libfx keeps no model or instructions with a session. So each time the SDK opens a bot's chat, it passes them: the bot's model, its instructions, in its own chat the summary from a provider switch or a start-over, its newest memories, the team's, and the list of its skills, within libfx's 64 KiB. It also passes the bot's id, which every tool reads to know whose chat it runs in.
 
+An agent's tools are every bot's on that provider: fxbot's own, and each plugin's and MCP server's. libfx sends them all with each of the agent's sessions, so the SDK cuts each model request to its bot's on the way out. A bot's model never sees the tools of a plugin or server that's off for it, or the `skill` tool when it has no skills, and with team memories off, its memory tools say nothing of the team's. A tool still refuses a bot it's off for.
+
 Moving a bot to another provider can't move its session, so the bot starts a new one there, from a summary of the old. See [Moving a bot to another provider](/docs/explanation/bots-and-chats/#starting-a-chat-over).
 
 ## A turn, end to end

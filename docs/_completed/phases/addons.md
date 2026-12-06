@@ -193,7 +193,7 @@ Information
   - its hooks don't run
   - its instructions are left out of that bot's chats
 - **Agents.** Every agent's tool list holds every enabled add-on's allowed tools. Adding, removing, enabling an add-on, or changing its allowed tools rebuilds the provider agents, after their running turns.
-- **Token cost.** Every bot still sees every tool's schema, because libfx has no per-session tools.
+- **Token cost.** Every bot still sees every tool's schema, because libfx has no per-session tools. (Since 0.15.0, each bot's model is sent only its own: see [Later](#later).)
   - fx loads MCP tools on demand (`capability_search`, `mcp_select_tool`), but libfx has no equivalent.
   - Many add-ons therefore cost tokens on every turn, and the Add-ons page shows a running count of tools.
   - Skills cost only their catalog lines.
@@ -358,9 +358,9 @@ Each has a default.
    - The project's marketplace is a small public repo holding `.claude-plugin/marketplace.json` and fxbot's own plugins, curated by pull request.
    - Adding another marketplace takes its repo, with a warning that nobody reviewed it.
 3. **skills.sh.** *Default:* on, with a setting to turn it off. Every skills search sends its words to skills.sh.
-4. **Per-bot default.** *Default:* for all bots, switchable to chosen bots. A bot not chosen gets refused tools, no skills, and no instructions, though the schemas stay visible ([Bots and add-ons](#bots-and-add-ons)).
+4. **Per-bot default.** *Default:* for all bots, switchable to chosen bots. A bot not chosen gets refused tools, no skills, and no instructions, though the schemas stay visible ([Bots and add-ons](#bots-and-add-ons)), until 0.15.0 ([Later](#later)).
 5. **Remote icons.** *Default:* not loaded, which avoids tracking and mixed content. Cards and pages show the add-on's initial. Grok Bot and Cursor show logos. fxbot could fetch raster icons on the server and serve them itself.
-6. **A tool budget.** *Default:* no limit, but the page warns past 40 tools, because every bot pays for every schema.
+6. **A tool budget.** *Default:* no limit, but the page warns past 40 tools, because every bot pays for every schema (until 0.15.0, when each bot pays for its own: see [Later](#later)).
 
 ## Later
 
@@ -368,4 +368,10 @@ Each has a default.
   - A bot's settings have a switch for every plugin, and a plugin's **Bots** lists every bot with it, under **All bots** too.
   - A bot's switch wins over `bots`: off from a plugin for all bots, or on for one for chosen bots. A switch that says what `bots` does already is dropped, so **All bots** and **Choose** each keep theirs across a change between them.
   - Migration `0024_own_switches` deleted the switches that were off, which did nothing before, so no bot lost a plugin.
-  - As before, a bot is offered the tools of a plugin that's off for it, and they refuse: libfx gives every bot on a provider the same tools.
+- **A bot's model is sent only its own tools** (0.15.0, built 2026-12-06). Told that a bot was still sent the tools of a plugin switched off for it, the owner said: "This is horrible, its going to cause a bot to hallucinate, this should be considered a critical context bug" (2026-12-06).
+  - libfx 0.0.18 sends every session of an agent, one per provider, the same tools, and a session takes none of its own, on libfx's main branch too. So the SDK cuts each model request on its way out ([`bot-tools.ts`](../../../packages/sdk/src/bot-tools.ts)), by the session it names: AI Gateway's `x-session-id`, Codex's `session-id`, Grok's `x-grok-conv-id`, or for a custom provider the key libfx asks fxbot for, which carries it as `<key> session=<id>` and loses it before the request leaves.
+  - A session's bot is the one fxbot opened it for, or, for a turn a restart left running, its row in `plugin_sessions` or `profiles`.
+  - Left out: the tools of a plugin or MCP server that's off for the bot, those of a plugin for chosen bots included, and the `skill` tool for a bot with no skills. With team memories off, the memory tools go with descriptions that say nothing of the team's, and `memory_save` without `team`.
+  - A tool still refuses a bot it's off for, should the model call it anyway, such as from an earlier turn.
+  - Cost: each model request asks Postgres for its bot's team memories switch. For a bot with something to cut, the request's body is read and written again: about 1 ms for 500 KB of chat, and 4 ms for 2 MB, measured here. Bots with nothing cut send theirs as before, word for word.
+  - Checked on a throwaway fxbot with a mock model, on a custom provider with a key and one without, and offline against libfx's own requests to AI Gateway, ChatGPT, and Grok. That's the wiring only, not a real model.

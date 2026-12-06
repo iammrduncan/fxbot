@@ -283,3 +283,4 @@ Only a person can check, with a real model:
   - Each bot has **Team memories** under **Memories** in its settings, on by default, kept in `profiles.team_memories` (migration `0024_own_switches`).
   - With it off, the team's memories leave the bot's instructions, in each of its sessions, its `memory_search` finds only its own, and `memory_save` with `team`, `replaces`, and `memory_forget` can't reach the team's.
   - Its memories lose **Share with every bot**, since it would no longer read one it shared, and **Settings** › **Memory** names the bots that have them off.
+  - Its model isn't told of them either: its memory tools go with descriptions that say nothing of the team's, and `memory_save` without `team`. Bots with them on get the tools as before, word for word ([add-ons' Later](addons.md#later)).
