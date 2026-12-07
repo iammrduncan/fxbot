@@ -28,8 +28,9 @@ type Row = {
   ended_at: Date | null;
   reported_at: Date | null;
 };
-type End = { reply?: string; error?: string; cancelled?: boolean; stopped?: "owner" | "bot" | "off"; late?: boolean };
-type Going = { id: number; bot: string; calls: number; told: number; heard: number; session?: string; tool?: string; done?: (end: End) => void };
+type End = { reply?: string; error?: string; cancelled?: boolean; stopped?: "owner" | "bot" | "off" | "gateways"; late?: boolean };
+// `channel` marks one started in a chat app's channel.
+type Going = { id: number; bot: string; calls: number; told: number; heard: number; session?: string; tool?: string; channel?: boolean; done?: (end: End) => void };
 type Input = Record<string, unknown>;
 
 // Each setting's lowest, highest, and default. The owner sets them, and no tool can.
@@ -142,6 +143,9 @@ export default async function setup(fx: PluginApi) {
   // and report come back into that conversation, which shows in the channel (gateways 0.1.0). Kept as a room's.
   const chatApps = () => fx.need<Rooms>("gateways");
   const inChatApp = async (session: string) => Boolean(chatApps()?.wake && (await chatApps()!.roomOf(session).catch(() => null)));
+  // The channels' conversations subagents started in since this load. One stops once gateways stops, and its report
+  // waits for no one: it's in the list.
+  const channels = new Set<string>();
   // What a subagent sends back: to the room, the channel, or the call it was started from, or else, once that's gone, the
   // bot's own chat.
   async function back(r: Row, message: { messageId: string; label: string; shown: string; text: string }) {
@@ -182,6 +186,7 @@ export default async function setup(fx: PluginApi) {
   fx.on("tool.before", (event) => {
     const run = sessions.get(event.session);
     if (!run) return;
+    if (run.channel && !chatApps()) return run.done?.({ stopped: "gateways" }), { block: "Gateways stopped, so the channel you work for is closed. Stop here." };
     if (event.tool.startsWith("subagents_") && event.tool !== "subagents_tell") return { block: "You're a subagent: do this part yourself, or tell your chat with subagents_tell." };
     if (blocked().has(event.tool)) return { block: "A subagent can't do that. Say in your report what you'd do, and your chat decides." };
     if (++run.calls > limit("calls")) return { block: `You've made your ${limit("calls")} calls. End with your report.` };
@@ -198,7 +203,8 @@ export default async function setup(fx: PluginApi) {
 
   // One subagent, from its session to its end, then its batch's report if it was the last.
   async function launch(start: Row) {
-    const run: Going = { id: start.id, bot: start.bot, calls: 0, told: 0, heard: 0 };
+    const run: Going = { id: start.id, bot: start.bot, calls: 0, told: 0, heard: 0, channel: Boolean(start.room_session && (await inChatApp(start.room_session))) };
+    if (run.channel) channels.add(start.room_session!);
     going.set(start.id, run);
     let session = "";
     let timer: NodeJS.Timeout | undefined;
@@ -228,6 +234,7 @@ export default async function setup(fx: PluginApi) {
       end.stopped === "owner" ? ["stopped", "The owner stopped it."]
       : end.stopped === "bot" ? ["stopped", "You stopped it."]
       : end.stopped === "off" ? ["stopped", "subagents was turned off for this bot."]
+      : end.stopped === "gateways" ? ["stopped", "Gateways was turned off, so the channel it worked for closed."]
       : end.late ? ["failed", `It ran past ${limit("minutes")} ${limit("minutes") === 1 ? "minute" : "minutes"}.`]
       : end.cancelled ? ["stopped", "It was stopped."]
       : end.error ? ["failed", end.error]
@@ -246,6 +253,7 @@ export default async function setup(fx: PluginApi) {
         and not exists (select 1 from subagents where turn = ${turn} and state = 'working') returning *`
     ).map(named).sort((a, b) => a.id - b.id);
     if (!rows.length || rows.every((r) => r.stopped_by === "bot") || !fx.bots.on(rows[0].bot)) return;
+    if (!chatApps() && rows.every((r) => r.room_session && channels.has(r.room_session))) return;
     const said = (r: Row) =>
       r.state === "done"
         ? `done in ${took(r.started_at, r.ended_at!)}${r.calls ? `, with ${r.calls} ${r.calls === 1 ? "call" : "calls"}` : ""}`
@@ -273,6 +281,7 @@ export default async function setup(fx: PluginApi) {
     sweeping = true;
     try {
       for (const run of going.values()) if (!fx.bots.on(run.bot)) run.done?.({ stopped: "off" });
+      else if (run.channel && !chatApps()) run.done?.({ stopped: "gateways" });
       const bots = (await fx.bots.list()).map((bot) => bot.id);
       await fx.sql`delete from subagents where bot <> all(${bots})
         or (state <> 'working' and ended_at < now() - make_interval(days => ${limit("keepDays")}))`;

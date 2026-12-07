@@ -566,6 +566,9 @@ export async function createPlugins(options: {
     plugin.unsupported = "repo" in record.source ? why : undefined;
     if (why) write(plugin, plugin.unsupported ? why : `${why} It's local, so it runs.`);
     if (plugin.unsupported) return void (plugin.error = undefined);
+    // It runs only while each plugin it needs, not optionally, runs, and starts again with them (stopWith, startWith).
+    const stopped = requiredOf(record).filter((name) => named(name) && !named(name)!.loaded);
+    if (stopped.length) return write(plugin, (plugin.error = `It needs ${stopped.join(" and ")}, which ${stopped.length > 1 ? "aren't" : "isn't"} running.`));
     const loaded: Loaded = { hooks: new Map(), tools: [], routes: [], sockets: [], open: new Set(), controller: new AbortController() };
     const api: PluginApi = {
       name: record.name,
@@ -706,6 +709,24 @@ export async function createPlugins(options: {
     for (const socket of loaded.open) socket.close(1001, "The plugin stopped.");
     await within(() => loaded.cleanup?.(), limit, "Its cleanup").catch((error) => report(plugin, "Cleanup", error));
     await loaded.sql?.end({ timeout: 5 });
+  }
+
+  // A plugin the owner switches off stops the running ones that need it, not optionally, and theirs in turn, and one
+  // switched on starts those that are on again. A reload or an update doesn't: it's back in a moment.
+  async function stopWith(name: string) {
+    for (const plugin of plugins.values()) {
+      if (!plugin.loaded || !requiredOf(plugin.record).includes(name)) continue;
+      await unload(plugin);
+      write(plugin, (plugin.error = `It needs ${name}, which isn't running.`));
+      await stopWith(plugin.record.name);
+    }
+  }
+  async function startWith(name: string) {
+    for (const plugin of plugins.values()) {
+      if (plugin.loaded || !plugin.record.enabled || !requiredOf(plugin.record).includes(name)) continue;
+      await load(plugin);
+      if (plugin.loaded) await startWith(plugin.record.name);
+    }
   }
 
   // A hook's handlers, plugin by plugin, for the event's bot. A message hook may handle the message, and a tool.before
@@ -972,8 +993,8 @@ export async function createPlugins(options: {
       const fields = { ...(enabled === undefined ? {} : { enabled }), ...(input.bots ? { bots: input.bots as "all" | "each" } : {}) };
       await save(plugin, fields);
       for (const server of plugin.record.config.servers ?? []) await host.changeServer(server, fields).catch((error) => report(plugin, "Changing its MCP server", error));
-      if (enabled === false) await unload(plugin);
-      if (enabled === true && !plugin.loaded) await load(plugin);
+      if (enabled === false) await unload(plugin).then(() => stopWith(plugin.record.name));
+      if (enabled === true && !plugin.loaded) await load(plugin).then(() => plugin.loaded && startWith(plugin.record.name));
       onChange();
       return view(plugin);
     },

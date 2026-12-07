@@ -897,10 +897,13 @@ export default async function setup(fx: PluginApi) {
     return json({ ok: true });
   });
 
-  return () => {
+  // Stopping, for a switch or an update, ends what runs in the rooms, the conversations other people are in, where no
+  // one would see it now: a turn, and a message waiting for one.
+  return async () => {
     clearInterval(timer);
     unlisten?.();
     for (const f of [...followers.values(), ...roomFollowers.values()]) f.stop.abort();
     for (const views of turns.values()) for (const v of views) (v.over = true), clearTimeout(v.typing);
+    for (const room of await fx.sql<Room[]>`select * from rooms where at > now() - interval '1 hour'`) await fx.chats.cancel(room.bot, room.session).catch(() => {});
   };
 }
