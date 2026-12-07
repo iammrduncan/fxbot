@@ -29,7 +29,7 @@ While the app is open, the page draws each bot's face once for each look, and se
 A turn you start in fxbot stays in fxbot.
 
 **Others,** where an app has other people, such as a Discord server's channels:
-- **The owner is answered there,** and everyone else once the owner turns on **Answer others** for the app in the tab. A message is answered when it calls on a bot, with an @mention, a reply, or the bot's name first, or every message in a place where the owner typed `/listen`.
+- **The owner is answered there,** and everyone else once the owner turns on **Answer others** for the app in the tab. A message is answered when it calls on a bot, with an @mention, a reply, or the bot's name first. In a place the owner gives a bot, every message is: the owner picks it in the bot's settings, under **Discord channels** for Discord, or types `/listen` there for the bot that answers there, or for one whose name comes first. Everyone's messages there go to that bot, unless one starts with another bot's name. While the app is off for that bot, the place waits for a call.
 - **Each place is a conversation of its own for each bot,** a session of gateways' apart from the bot's own chat, followed while it's in use. Each message comes to the bot with who wrote it, the owner marked, after the messages there that didn't call on it, up to 20. The bot has its usual tools there, but for routines and its soul, which change only in its own chat, and a card waits for the owner's press. A subagent it starts there reports back there.
 - **The owner's commands there:** `/listen`, `/mentions`, `/fresh`, `/help`, and `/stop`, and only the owner's press on **Stop** or a card counts.
 - Direct messages from anyone else still get nothing.
@@ -48,6 +48,7 @@ type Gateway = {
   owner(account: string | null): void;               // the paired account, at start and on each change
   on?(bot: string): boolean;                         // whether the app's plugin is on for the bot
   others?: string;                                   // where it has other people, such as "in its servers"
+  sharedPlaces?(): { place: string; where: string }[];  // those places, for a bot's settings
   main?(bot: { id: string; name: string; look?: string; avatar?: { png: Buffer; jpg: Buffer } } | null): void;  // whom the main chat answers as
   textMax: number;                                   // the most Markdown one message takes
   fileMax: number;                                   // the largest file it sends, in bytes
@@ -69,6 +70,7 @@ type Gateways = {
 - **`put` gets each message whole, every time,** under its key: new under a new key, an edit under one it has seen. Keep to the app's own pace, and show the newest version. Throw an error with `gone: true` when the place is gone, and gateways makes it again.
 - **`on`, if the plugin offers it, is its own `fx.bots.on`.** Gateways gives a place, and the main chat, only to the bots both plugins are on for. A message in the place of a bot the app is off for gets how to turn it on.
 - **`others`, if offered, says where the app has other people,** and messages from those places come to `heard` with `shared`: where they are, such as "#general in My server", the sender's handle there, and whether the message calls on the bot. Hand over every one, since one that doesn't call on a bot is what the bot reads before the next that does. `put`, `file`, and `typing` get that place back.
+- **`sharedPlaces`, if offered, lists those places,** with the same `place` and `where`, for the owner to pick one in a bot's settings, for the bot to answer every message there. Gateways says so in the place, and again when it's taken back.
 - **`main`, if offered, hears at each sync which bot the main chat answers as when a message names none,** or null for none, with that bot's face and its `look` once the page has drawn it. Discord's bot wears that face.
 - **`place` answers `""` for a bot with no place of its own,** whose messages then go to the main chat. Gateways asks such a bot's place again each minute, so the app can give it one later, as Discord does once its bot is in a server.
 - **Markdown comes as the bot wrote it,** and the plugin turns it into what its app shows.
@@ -85,6 +87,11 @@ In the plugin's own schema, `plugin_gateways`, from `fxbot/migrations/0001_gatew
 - `origins`: where each message from a chat app came from, so its reply goes back there, kept 30 days
 - `follows`: how far each bot's chat has been followed, so a restart sends what it missed, and nothing twice
 - `cards`: the message showing each open request in each app, so it can be closed after a restart
+
+From `0002_others.sql` and `0003_listening_bot.sql`:
+- `owners.others`: whether each app answers others in its shared places
+- `rooms`: each bot's conversation in each place others are in
+- `listening`: the places where a bot answers every message, and which bot: null for one `/listen` set before places had bots, which goes to the bot the main chat answers as
 
 Pairing codes are kept in memory only, and lapse on a restart. Removing the plugin drops the schema.
 

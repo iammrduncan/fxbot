@@ -36,6 +36,8 @@ What works is gateways': see [its README](../gateways/). In Discord:
 - Each channel gets at most one message or edit every 1.2 seconds, within Discord's rate limits.
 - **Stop**, and a request's **Allow once**, **Always allow**, and **Deny**, are Discord's buttons. A press that changes nothing says why, to you alone. Anyone else's press gets "Only the bot's owner can press this."
 - Gateways' commands, such as `/stop` and `/fresh`, are typed as messages, or picked from Discord's list. The plugin sets the list when it connects, and only when it isn't what Discord has: `/listen` and `/mentions` in servers, `/compact` and `/bots` in the direct messages, and `/stop`, `/fresh`, and `/help` in both. In a server the list shows only to those who can manage it. The owner's pick goes to gateways as if typed, with "thinking" shown to them alone until gateways has answered, and anyone else's is told it's the owner's.
+- Commands another program gave the app are cleared, since only fxbot answers as it now: the list replaces those in the app's list, and a server's own, which fxbot never makes, are cleared once a start. Each is logged by name. Discord's apps can show the old list until they're reloaded.
+- A bot's settings offer the servers' text and announcement channels, not fxbot's own, under **Discord channels**, for the bot to answer every message in.
 - Typing shows with the app's bot's name and face, so not in another bot's channel, whose webhook writes as that bot. Discord keeps it up for 10 seconds, and only a new message takes it down, so it can stay a few seconds after a reply ends.
 - A message sent while fxbot was off still comes, if it's from the last day, in order.
 - A bot's files go up to 20 MiB, Discord's limit.
