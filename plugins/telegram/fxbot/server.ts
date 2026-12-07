@@ -400,7 +400,11 @@ export default async function setup(fx: PluginApi) {
     for (let html = true, tries = 0; ; tries++) {
       const params = { chat_id: Number(owner), text: html ? toHtml(text) : text, ...(html ? { parse_mode: "HTML" } : {}), link_preview_options: { is_disabled: true }, ...(buttons ? { reply_markup: buttons } : {}) };
       try {
-        if (message === undefined) return (await call<{ message_id: number }>(tg, "sendMessage", params)).message_id;
+        if (message === undefined) {
+          const made = (await call<{ message_id: number }>(tg, "sendMessage", params)).message_id;
+          tg.typed = 0;
+          return made;
+        }
         await call(tg, "editMessageText", { ...params, message_id: message });
         return message;
       } catch (error) {

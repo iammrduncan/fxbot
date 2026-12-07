@@ -16,10 +16,11 @@ type Face = { look: string; png: Buffer; jpg: Buffer };
 type Room = { id: number; gateway: string; place: string; bot: string; session: string; where: string; cursor: number };
 type Heard = { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean } };
 // A message shown in a place: what it says and its buttons now, and the app's id once it has one. One put at a time.
-type Shown = { key: string; gateway: string; place: string; text: string; buttons?: Button[]; id?: string; busy?: boolean; again?: boolean; remade?: boolean };
+// `made` runs once the app has made it a new message.
+type Shown = { key: string; gateway: string; place: string; text: string; buttons?: Button[]; id?: string; busy?: boolean; again?: boolean; remade?: boolean; made?: () => void };
 // A turn shown in one place: the bot, whether its name heads each message, the message it's writing and that one's
-// words, the tools run since them, and whether the next words start a new message.
-type View = { gateway: string; place: string; bot: Profile; named: boolean; room?: number; turn: string; n: number; open?: Shown; words: string; tools: number; after: boolean; since: number; typing: NodeJS.Timeout };
+// words, the tools run since them, whether the next words start a new message, and its typing, until it's over.
+type View = { gateway: string; place: string; bot: Profile; named: boolean; room?: number; turn: string; n: number; open?: Shown; words: string; tools: number; after: boolean; since: number; typing?: NodeJS.Timeout; over?: boolean };
 
 const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const minute = 60_000;
@@ -509,6 +510,8 @@ export default async function setup(fx: PluginApi) {
 
   // The turns being shown, by messageId, each with its views. A turn shown nowhere has none.
   const turns = new Map<string, View[]>();
+  // The open cards, with their turns, which don't show typing while one waits.
+  const asking = new Map<number, string>();
   const originOf = async (messageId: string) => (await fx.sql<{ gateway: string; place: string; at: Date }[]>`select gateway, place, at from origins where message_id = ${messageId}`)[0];
   // `catching` is a line from before the follower started, which shows only where a chat app's message started it.
   async function seen(bot: string, session: string | null, line: Line, catching = false) {
@@ -565,11 +568,19 @@ export default async function setup(fx: PluginApi) {
     const g = running().get(gateway);
     const named = room ? !g || mainOf(g, await fx.bots.list())?.id !== bot : place === "" || place !== row?.place;
     const v = { gateway, place, bot: profile, named, room: room?.id, turn, n: 0, words: "", tools: 0, after: false, since } as View;
-    // Typing until the first words, and while tools run after them, refreshed every few seconds.
-    const typing = () => void ((!v.open || v.after) && safe(() => running().get(gateway)?.typing(v.place), undefined));
-    typing();
-    v.typing = setInterval(typing, 4000);
+    typing(v, 0);
     return v;
+  }
+  // The bot types in the view's place the whole turn, while it thinks, runs tools, and writes, but while a card of the
+  // turn waits for the owner: now, and every 4 seconds. A new message from the bot takes the app's typing down, so a
+  // second after each it types again, and every 4 seconds from then.
+  function typing(v: View, wait = 4000) {
+    clearTimeout(v.typing);
+    if (v.over) return;
+    v.typing = setTimeout(() => {
+      if (![...asking.values()].includes(v.turn)) safe(() => running().get(v.gateway)?.typing(v.place), undefined);
+      typing(v);
+    }, wait);
   }
   function write(v: View, delta: string) {
     if (v.after && v.open) finish(v, "", false);
@@ -590,7 +601,7 @@ export default async function setup(fx: PluginApi) {
   // The view's message, made if it isn't yet: its words, and while the turn runs a Stop button, and after tools, the
   // working line.
   function show(v: View, live: boolean, note = "") {
-    v.open ??= { key: `${v.turn}:${v.place}:${++v.n}`, gateway: v.gateway, place: v.place, text: "" };
+    v.open ??= { key: `${v.turn}:${v.place}:${++v.n}`, gateway: v.gateway, place: v.place, text: "", made: () => typing(v, 1000) };
     const working = live && v.after && v.tools ? `\n\nWorking… (${v.tools} ${v.tools === 1 ? "tool" : "tools"})` : "";
     v.open.text = `${v.named ? `**${v.bot.name}:** ` : ""}${v.words}${working}${v.words && note ? "\n\n" : ""}${note}`;
     v.open.buttons = live ? [{ id: v.room ? `stop:${v.bot.id}:${v.room}` : `stop:${v.bot.id}`, label: "Stop", tone: "no" }] : undefined;
@@ -599,7 +610,7 @@ export default async function setup(fx: PluginApi) {
   // The message is done: no Stop, no working line. At the turn's end, a note says how it ended.
   function finish(v: View, note: string, end = true) {
     if (v.open || note) show(v, false, note);
-    if (end) clearInterval(v.typing);
+    if (end) (v.over = true), clearTimeout(v.typing);
     [v.open, v.words, v.tools] = [undefined, "", 0];
   }
   function put(s: Shown) {
@@ -611,7 +622,9 @@ export default async function setup(fx: PluginApi) {
         const g = running().get(s.gateway);
         if (!g) break;
         try {
+          const made = !s.id;
           s.id = await g.put(s.key, { place: s.place, text: s.text, ...(s.buttons ? { buttons: s.buttons } : {}), ...(s.id ? { id: s.id } : {}) });
+          if (made) s.made?.();
         } catch (error) {
           if (!(error as { gone?: boolean }).gone || s.remade) fx.log(`${g.label} couldn't show a message: ${(error as Error).message}`);
           else [s.remade, s.again, s.id, s.place] = [true, true, undefined, await remake(s.gateway, s.place)];
@@ -671,6 +684,7 @@ export default async function setup(fx: PluginApi) {
   async function carded(ask: Ask) {
     if (ask.state !== "open") over.set(ask.id, { allowed: always.has(ask.id) ? "Always allowed" : "Allowed", denied: "Denied", expired: "Expired: not done" }[ask.state] ?? "Closed");
     if (ask.state !== "open") return ended(ask.id, over.get(ask.id)!);
+    asking.set(ask.id, ask.turn);
     const name = (await fx.bots.get(ask.bot).catch(() => null))?.name ?? "A bot";
     for (const v of turns.get(ask.turn) ?? []) {
       const g = running().get(v.gateway);
@@ -692,6 +706,9 @@ export default async function setup(fx: PluginApi) {
     }
   }
   async function ended(ask: number, how: string) {
+    const turn = asking.get(ask);
+    asking.delete(ask);
+    for (const v of turn ? (turns.get(turn) ?? []) : []) typing(v, 0);
     setTimeout(() => over.delete(ask), 10 * minute).unref();
     for (const row of await fx.sql<{ gateway: string; place: string; shown: string; text: string }[]>`delete from cards where ask = ${ask} returning *`) {
       const g = running().get(row.gateway);
@@ -806,6 +823,6 @@ export default async function setup(fx: PluginApi) {
     clearInterval(timer);
     unlisten?.();
     for (const f of [...followers.values(), ...roomFollowers.values()]) f.stop.abort();
-    for (const views of turns.values()) for (const v of views) clearInterval(v.typing);
+    for (const views of turns.values()) for (const v of views) (v.over = true), clearTimeout(v.typing);
   };
 }

@@ -364,6 +364,7 @@ export default async function setup(fx: PluginApi) {
   // sent once for each new look, and again for another bot's token. Discord refuses an avatar changed too often, so a
   // refused one goes again ten minutes on, with whatever look is newest then.
   let wanted: { look: string; png: Buffer } | null = null;
+  let mainBot: string | null = null;
   let wearing = false;
   let retry = 0;
   async function wear() {
@@ -506,6 +507,8 @@ export default async function setup(fx: PluginApi) {
   const row = (buttons?: Button[]) =>
     buttons?.length ? [{ type: 1, components: buttons.slice(0, 5).map((b) => ({ type: 2, style: b.tone === "yes" ? 3 : b.tone === "no" ? 4 : 2, label: b.label.slice(0, 80), custom_id: `f1:${b.id}` })) }] : [];
   const shown = new Map<string, { channel: string; message: string }>();
+  // When each channel last showed typing. A new message from the Discord bot takes it down, so the next goes at once.
+  const typed = new Map<string, number>();
   async function put(key: string, m: { place: string; text: string; buttons?: Button[]; id?: string }): Promise<string> {
     const [channel0, message0] = (m.id ?? "").split(":");
     const earlier = shown.get(key) ?? (message0 ? { channel: channel0, message: message0 } : undefined);
@@ -522,7 +525,9 @@ export default async function setup(fx: PluginApi) {
             // One the owner deleted is sent as new.
             if (!refused(error, 404, 10008)) throw error;
           }
-        return (await rest<{ id: string }>("POST", hook ? `${base}?wait=true&with_components=true` : `${base}/messages`, body, { bot: !hook })).id;
+        const made = (await rest<{ id: string }>("POST", hook ? `${base}?wait=true&with_components=true` : `${base}/messages`, body, { bot: !hook })).id;
+        typed.delete(channel);
+        return made;
       });
       shown.set(key, { channel, message: id });
       if (shown.size > 2000) shown.delete(shown.keys().next().value!);
@@ -536,11 +541,13 @@ export default async function setup(fx: PluginApi) {
     const { channel, hook } = await target(place);
     await paced(channel, () => rest("POST", hook ? `/webhooks/${hook.id}/${hook.token}?wait=true` : `/channels/${channel}/messages`, { ...(caption ? { content: caption.slice(0, 1900) } : {}), ...quiet }, { file: f, bot: !hook }));
   }
-  const typed = new Map<string, number>();
+  // Typing lasts 10 seconds, and gateways asks every 4. It shows the Discord bot's name and face, so not in another
+  // bot's channel, whose webhook writes as that bot.
   function typing(place: string) {
     void target(place)
-      .then(({ channel }) => {
-        if (Date.now() - (typed.get(channel) ?? 0) < 8 * second) return;
+      .then(({ channel, hook }) => {
+        if (hook && hook.bot !== mainBot) return;
+        if (Date.now() - (typed.get(channel) ?? 0) < 5 * second) return;
         typed.set(channel, Date.now());
         return rest("POST", `/channels/${channel}/typing`);
       })
@@ -579,6 +586,7 @@ export default async function setup(fx: PluginApi) {
     on: (bot) => fx.bots.on(bot),
     others: "in its servers",
     main: (bot) => {
+      mainBot = bot?.id ?? null;
       wanted = bot?.look && bot.avatar ? { look: bot.look, png: bot.avatar.png } : null;
       void wear();
     },

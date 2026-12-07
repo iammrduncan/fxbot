@@ -44,7 +44,9 @@ export type Gateway = {
   put(key: string, message: { place: string; text: string; buttons?: Button[]; id?: string }): Promise<string>;
   /** Sends a file to the place, with a line to go with it. */
   file(place: string, file: { name: string; type: string; bytes: Buffer }, caption?: string): Promise<void>;
-  /** Shows that the bot is working, for a few seconds. */
+  /** Shows that the bot is working, for a few seconds. Gateways asks every 4 seconds while a turn runs, but not while
+   * one of its cards waits for the owner, and again a second after each new message the turn puts there, since a new
+   * message from the bot takes typing down in most apps. An app can show it less often. */
   typing(place: string): void;
 };
 /** `id` is gateways', up to 32 letters, digits, and colons, so it fits each app's button data. */
