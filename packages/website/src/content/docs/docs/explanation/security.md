@@ -17,9 +17,9 @@ In a release install, fxbot runs in a container as the `fxbot` user, and compose
 
 Every key and token fxbot stores is sealed in the SDK with AES-256-GCM before it reaches Postgres, with a fresh nonce each time, and bound to the record it belongs to. Postgres holds only ciphertext and never sees the key. fxbot doesn't use pgcrypto, whose key would travel inside SQL and could reach Postgres's logs.
 
-The key is a file, `/etc/fxbot/secret.key` in a release install, that only the server's user reads. Compose mounts it into the app's container, read-only.
+The key is a file, `/etc/fxbot/secret.key` in the container release and `~/.fxbot/secret.key` in the app, that only the server's user reads. In the container release, Compose mounts it into the app's container, read-only.
 
-`sudo fxbot rotate-key` seals everything again under a new key, for when the old one may have leaked; a checkout uses `npm run rotate-key`. See [Commands](/docs/reference/commands/#fxbot-rotate-key).
+`sudo fxbot rotate-key` seals everything again under a new key, for when the old one may have leaked; a checkout uses `npm run rotate-key`, and the app has no such command. See [Commands](/docs/reference/commands/#fxbot-rotate-key).
 
 ## Nothing secret on the page
 

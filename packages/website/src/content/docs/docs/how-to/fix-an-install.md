@@ -154,7 +154,11 @@ On Ubuntu 24.04, the computer needs nothing of this: it runs on rootless podman,
 
 ### An old podman
 
-**`the computer needs podman 4.9 or newer, and this machine has podman 4.3.1`**, as Debian 12 has. fxbot runs on that podman, and the computer needs a newer one, or Docker's own `docker-ce`, which runs rootless. Move fxbot onto `docker-ce`, with its bots and chats:
+**`the computer needs podman 4.9 or newer, and this machine has podman 4.3.1`**, as Debian 12 has. The computer needs a newer one, or Docker's own `docker-ce`, which runs rootless.
+
+**The app on your computer:** install `docker-ce`, as [Docker's steps for Debian](https://docs.docker.com/engine/install/debian/) say, then run `fxbot computer on` again, or press **Try again** in **Settings** › **Computer**. The computer's setup takes `docker-ce` and runs it rootless.
+
+**The container release** runs fxbot itself on that podman. Move fxbot onto `docker-ce`, with its bots and chats:
 
 ```sh
 sudo fxbot uninstall
@@ -186,6 +190,6 @@ On a system that sets `user.max_user_namespaces` to 0, set it to `28633` the sam
 
 ## fxbot doesn't answer after a start
 
-**`fxbot did not answer`**, and `sudo fxbot logs fxbot` shows `getaddrinfo EAI_AGAIN db`. The app can't find its database by name. On podman, the containers ask the network's own DNS server for names, and a firewall that denies incoming connections drops those asks:
+**`fxbot did not answer`**, in the container release, and `sudo fxbot logs fxbot` shows `getaddrinfo EAI_AGAIN db`. The app can't find its database by name. On podman, the containers ask the network's own DNS server for names, and a firewall that denies incoming connections drops those asks:
 - **ufw:** `sudo fxbot up` lets port 53 in on podman's network, marked `fxbot`. Run it again.
 - **firewalld:** `sudo fxbot up` turns on `netavark-firewalld-reload.service`, which puts podman's rules back after each `firewall-cmd --reload`. Run it again.

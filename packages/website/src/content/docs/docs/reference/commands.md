@@ -305,4 +305,4 @@ The API that `npm run dev`, `npm run server`, and `npm run prod` start, and `npm
 
 ### npm run rotate-key
 
-For a checkout; a release install uses [`fxbot rotate-key`](#fxbot-rotate-key). Seals every stored key and token again, providers' and MCP servers' alike, under the key in `<new key file>`: 32 random bytes in base64, such as `openssl rand -base64 32` makes. It reads `FXBOT_DATABASE_URL`, and `FXBOT_SECRET_KEY_FILE` for the old key. Stop the server first, and afterwards point `FXBOT_SECRET_KEY_FILE` at the new file.
+For a checkout; the container release uses [`sudo fxbot rotate-key`](#fxbot-rotate-key), and the app has none. Seals every stored key and token again, providers' and MCP servers' alike, under the key in `<new key file>`: 32 random bytes in base64, such as `openssl rand -base64 32` makes. It reads `FXBOT_DATABASE_URL`, and `FXBOT_SECRET_KEY_FILE` for the old key. Stop the server first, and afterwards point `FXBOT_SECRET_KEY_FILE` at the new file.

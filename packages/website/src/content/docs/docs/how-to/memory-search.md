@@ -7,12 +7,12 @@ Bots find their memories and earlier chats by words, and by meaning with vectors
 
 | Choice | What it uses |
 | --- | --- |
-| **Local, on the CPU** | The default. The machine's `embed` container: llama.cpp's server with EmbeddingGemma 2. It downloads the model, 310 MB, on its first start, holds about 380 MB of memory, and gives way to everything else that needs the CPU. |
+| **Local, on the CPU** | The default. llama.cpp's server with EmbeddingGemma 2, which the app runs itself, and the container release as its `embed` container. It downloads the model, 310 MB, on its first start, holds about 380 MB of memory, and gives way to everything else that needs the CPU. |
 | **Local, on a GPU** | The same container on an NVIDIA GPU, with Qwen3-Embedding-0.6B. See [On a GPU](#on-a-gpu). |
 | **A provider's embedding model** | A provider in Settings that serves embeddings. See [From a provider](#from-a-provider). |
 | **Off: words only** | No vectors. Search uses words alone. |
 
-The local choices need an install made by `setup.sh`, which runs `embed` as one of its containers. **Off** and a provider leave `embed` out, so it uses nothing. A checkout's local embedder is the one `deploy/compose.dev.yaml` runs, on the CPU, and Settings can't move it.
+The app on your computer runs the local embedder on the CPU. **Local, on a GPU** needs an install made by `setup.sh`, which runs `embed` as one of its containers. There, **Off** and a provider leave `embed` out, so it uses nothing. A checkout's local embedder is the one `deploy/compose.dev.yaml` runs, on the CPU, and Settings can't move it.
 
 <img class="shot dark:sl-hidden" src="/shots/memory-desktop-light.png" width="832" height="664" alt="Settings, on the Memory tab: team memories, then memory search" />
 <img class="shot light:sl-hidden" src="/shots/memory-desktop-dark.png" width="832" height="664" alt="Settings, on the Memory tab: team memories, then memory search" />
@@ -73,7 +73,7 @@ It changes what the machine runs, not where fxbot takes its vectors from. After 
 
 ## When it goes differently
 
-- **The line says the local embedder isn't answering yet.** On its first start, it downloads its model. Until it answers, search uses words, and the vectors wait. Its log: `sudo fxbot logs embed`.
+- **The line says the local embedder isn't answering yet.** On its first start, it downloads its model. Until it answers, search uses words, and the vectors wait. Its log: `~/.fxbot/logs/embedder.log` in the app, and `sudo fxbot logs embed` on a server.
 - **Local, on a GPU can't be picked.** It needs an install made by `setup.sh`.
 - **The line says no GPU answered a trial run.** The machine lacks one of the things in [On a GPU](#on-a-gpu). The embedder stays where it was.
 - **The embedding model didn't answer.** The test string failed, and the old setting stays. Check the model's id, and that the provider serves it.

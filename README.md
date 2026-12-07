@@ -211,14 +211,15 @@ Open the address on each device and install the app from it: Install in Settings
 When a newer release is out, Settings shows its notes and an **Update** button. The app asks the machine, and the `fxbot` command there downloads the release, starts it, and waits until it answers. Running chats get 30 seconds to finish first, and one still running goes on in the new release. The database keeps running. From a shell:
 
 ```sh
-sudo fxbot update            # the newest release, or name one: sudo fxbot update 0.3.1
+fxbot update                 # the app: the newest release, or name one: fxbot update 0.15.0
+sudo fxbot update            # on a server: the newest release, or name one: sudo fxbot update 0.3.1
 ```
 
 - **Migrations.** Each release's database changes are numbered files in `packages/sdk/src/migrations/`. A starting server runs the ones the database hasn't, all or none. It first backs up the database and `FXBOT_DATA` into `FXBOT_BACKUPS`, and keeps the last five. The tables that hold the chats are Workflow's Postgres World's, in schemas of their own, and its own setup migrates them, after the same backup.
 - **A release that doesn't start** is replaced by the one before, on the backup taken before its migrations if it ran any. Settings shows why.
 - **Prereleases,** such as `0.3.0-rc.1`, install only by name.
 - **Plugins that won't run on it.** Settings names any plugin you run that the new release would stop, above **Update**. After the update it shows as **Unsupported** until a version that fits.
-- **Going back.** After a migration, the older release refuses the database. Restore the backup taken before it, then name the older version:
+- **Going back,** in the container release. After a migration, the older release refuses the database. Restore the backup taken before it, then name the older version:
 
   ```sh
   sudo fxbot restore /var/lib/fxbot/backups/<date>-before-<migration>

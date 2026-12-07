@@ -1,6 +1,6 @@
 ---
 title: "Back up fxbot"
-description: "fxbot backs itself up before a release's migrations run, into /var/lib/fxbot/backups, and keeps the last five. To keep a copy of your own, off the machine, back up with sudo fxbot backup, and keep the key apart."
+description: "fxbot backs itself up before a release's migrations run, and keeps the last five. To keep a copy of your own, off the machine, back up with fxbot backup in the app, or sudo fxbot backup on a server, and keep the key apart."
 ---
 
 fxbot backs itself up before a release's migrations run, into `/var/lib/fxbot/backups`, and keeps the last five. To keep a copy of your own, off the machine, back up three things: the database, which holds the chats, the data folder, and the key.

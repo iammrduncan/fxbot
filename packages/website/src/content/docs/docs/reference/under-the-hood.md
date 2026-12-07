@@ -7,8 +7,8 @@ What fxbot runs as, where its data lives, how it updates, and the ways in, at a 
 
 | Part | What it is |
 | --- | --- |
-| Install | One command, [`setup.sh`](/docs/reference/commands/#setupsh). It checks the machine first, and adds podman or docker when neither is there. See [what it runs on](/docs/tutorials/first-fxbot/) and [what it creates](/docs/reference/install-layout/). |
-| Runs as | Three containers: fxbot, Postgres with pgvector, and a local embedder for memory search |
+| Install | One line: [`install.sh`](/docs/reference/commands/#installsh), for the app on your computer, as you, or [`setup.sh`](/docs/reference/commands/#setupsh), for containers on a server, as root, which adds podman or docker when neither is there. Each checks the machine first. See [what it runs on](/docs/tutorials/first-fxbot/) and [what it creates](/docs/reference/install-layout/). |
+| Runs as | fxbot, Postgres with pgvector, and a local embedder for memory search: in the app, as your own service, and on a server, as three containers |
 | Agents | [libfx](https://fx.sh/docs/lib), one agent per provider |
 | Data | Bots, chats, files, and keys, in Postgres on the machine, with every key and token sealed. Each message goes only to the provider its bot uses, or stays on your network with a local model server. |
 | Updates | From **Settings**, with a backup first, and the release before when one doesn't start. See [Update to a new release](/docs/how-to/update/). |
