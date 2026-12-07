@@ -590,14 +590,16 @@ export default async function setup(fx: PluginApi) {
   }
   // The bot types in the view's place the whole turn, while it thinks, runs tools, and writes, but while a card of the
   // turn waits for the owner: now, and every 4 seconds. A new message from the bot takes the app's typing down, so a
-  // second after each it types again, and every 4 seconds from then.
+  // second after each it types again, and every 4 seconds from then. Now is at once, before the turn's first words.
   function typing(v: View, wait = 4000) {
     clearTimeout(v.typing);
     if (v.over) return;
-    v.typing = setTimeout(() => {
+    const type = () => {
       if (![...asking.values()].includes(v.turn)) safe(() => running().get(v.gateway)?.typing(v.place), undefined);
       typing(v);
-    }, wait);
+    };
+    if (wait) v.typing = setTimeout(type, wait);
+    else type();
   }
   function write(v: View, delta: string) {
     if (v.after && v.open) finish(v, "", false);
