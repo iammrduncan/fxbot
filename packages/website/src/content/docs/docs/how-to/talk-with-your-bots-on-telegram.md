@@ -52,7 +52,7 @@ In the main chat, a message that starts with a bot's name, such as "Ada, what's 
 
 ## What works in Telegram
 
-- **A reply** shows typing until its first words. They come in one message that grows about once a second, with **Stop** until the turn ends. After tools run, the message ends "Working… (3 tools)", and the words after them come in a new one.
+- **A reply** shows the bot typing the whole time it works on it: while it thinks, runs tools, and writes, but not while a request waits for your OK. The words come in one message that grows about once a second, with **Stop** until the turn ends. After tools run, the message ends "Working… (3 tools)", and the words after them come in a new one.
 - **Formatting:** bold, italic, strikethrough, code, code blocks, links, and quotes. A heading is a bold line, a list item a "•" line, and a table a code block. Links show no previews.
 - **Commands:** `/stop`, `/bots`, `/help`, `/fresh`, and `/compact` are in the menu of each chat, for you only. "stop" alone stops the bot too.
 - **Files you send:** photos, an album as one message, PDFs, and text files go with your message, as in the [gateways README](https://github.com/iammrduncan/fxbot/tree/main/plugins/gateways#in-a-chat-app). Anything else becomes a line the bot reads, and so does a file over 20 MB, which Telegram doesn't let a bot download.
