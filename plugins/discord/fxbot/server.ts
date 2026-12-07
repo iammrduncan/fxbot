@@ -451,9 +451,12 @@ export default async function setup(fx: PluginApi) {
     const mine = owner ? await direct().catch(() => null) : null;
     const places = [...new Set([mine, ...[...hooks.values()].map((h) => h.channel)])].filter((c): c is string => Boolean(c && seen.has(c)));
     for (const channel of places) {
+      // A fetched message doesn't say which server it's in, as the gateway's do, so a bot's channel gives its own.
+      const guild = channel === mine ? undefined : [...guilds.values()].find((g) => g.channels.has(channel))?.id;
+      if (channel !== mine && !guild) continue;
       const missed = await rest<Message[]>("GET", `/channels/${channel}/messages?after=${seen.get(channel)}&limit=50`).catch((error) => (log("Couldn't read the messages missed")(error), []));
       missed.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
-      for (const m of missed) if (Date.now() - Date.parse(m.timestamp) < 24 * 60 * minute) await message(m);
+      for (const m of missed) if (Date.now() - Date.parse(m.timestamp) < 24 * 60 * minute) await message({ ...m, guild_id: guild });
     }
   }
 
