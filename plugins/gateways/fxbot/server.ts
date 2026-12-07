@@ -208,7 +208,11 @@ export default async function setup(fx: PluginApi) {
     // The owner's commands need no call.
     const command = mine && /^\/(listen|mentions|fresh|help|stop)$/i.test(text.trim());
     if (!bot && !m.shared.mentioned && !listening.has(key) && !command) {
-      before.set(key, [...(before.get(key) ?? []), `[${sentAt(m.at)}] ${who}: ${m.text.trim() || "(files)"}`.slice(0, 2000)].slice(-20));
+      const said = [...(before.get(key) ?? []), `[${sentAt(m.at)}] ${who}: ${m.text.trim() || "(files)"}`.slice(0, 2000)].slice(-20);
+      // Kept for the 200 places spoken in last.
+      before.delete(key);
+      before.set(key, said);
+      if (before.size > 200) before.delete(before.keys().next().value!);
       return;
     }
     bot ??= mainOf(g, bots);
@@ -224,12 +228,12 @@ export default async function setup(fx: PluginApi) {
     if (mine && typed === "/listen") {
       await fx.sql`insert into listening (gateway, place) values (${gateway}, ${m.place}) on conflict do nothing`;
       listening.add(key);
-      return say(g, m.place, `${bot.name} answers every message here now${others.has(gateway) ? "" : ", but only yours, since Others is off"}. /mentions goes back to those that call on it.`);
+      return say(g, m.place, `${(mainOf(g, bots) ?? bot).name} answers every message here now${others.has(gateway) ? "" : ", but only yours, since Others is off"}. /mentions goes back to those that call on it.`);
     }
     if (mine && typed === "/mentions") {
       await fx.sql`delete from listening where gateway = ${gateway} and place = ${m.place}`;
       listening.delete(key);
-      return say(g, m.place, `${bot.name} answers here only when a message @mentions it, replies to it, or starts with its name.`);
+      return say(g, m.place, `${(mainOf(g, bots) ?? bot).name} answers here only when a message @mentions it, replies to it, or starts with its name.`);
     }
     if (mine && typed === "/fresh") {
       for (const row of await fx.sql<Room[]>`delete from rooms where gateway = ${gateway} and place = ${m.place} and bot = ${bot.id} returning *`) stopRoom(row.id);
@@ -239,11 +243,11 @@ export default async function setup(fx: PluginApi) {
     if (mine && typed === "/help") return say(g, m.place, sharedHelp(gateway, g, bot, m.shared.where, key));
 
     const { files, notes } = await intake(m.files ?? []);
-    const earlier = before.get(key) ?? [];
-    before.delete(key);
     const messageId = `${gateway}-${m.id}`;
     const [first] = await fx.sql`insert into origins (message_id, gateway, place) values (${messageId}, ${gateway}, ${m.place}) on conflict (message_id) do nothing returning message_id`;
     if (!first) return;
+    const earlier = before.get(key) ?? [];
+    before.delete(key);
     for (let tries = 0; ; tries++) {
       const { room, fresh } = await roomFor(gateway, g, m.place, bot, m.shared.where, tries > 0);
       const [owner] = fresh ? await fx.sql<{ name: string }[]>`select name from owners where gateway = ${gateway}` : [];
