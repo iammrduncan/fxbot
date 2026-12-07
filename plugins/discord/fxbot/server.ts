@@ -307,9 +307,10 @@ export default async function setup(fx: PluginApi) {
       guilds.clear();
       pending.clear();
       for (const g of d.guilds ?? []) pending.add(g.id);
-      // A new session: what came in while there was none is read from each place.
+      // A new session: what came in while there was none is read from each place, once the servers are in, and the
+      // owner, whom gateways tells each second, is known, for the direct messages: 10 seconds at most.
       void (async () => {
-        for (let i = 0; pending.size && i < 100; i++) await sleep(100, fx.signal);
+        for (let i = 0; (pending.size || !owner) && i < 100; i++) await sleep(100, fx.signal);
         await catchUp();
       })().catch(log("Couldn't read the messages missed"));
     } else if (t === "RESUMED") [ready, resumes, problem, until] = [true, 0, "", 0];
