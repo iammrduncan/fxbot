@@ -128,7 +128,7 @@ export function createHistory(sql: Sql, embeddings?: Embeddings, zone: () => str
   const tool: FxAgentTool = {
     name: "chat_history",
     description:
-      "Search this bot's history across all of its chats, or read it in full: what the owner and other bots said, its replies, its thinking, and its tool calls with their results. With query: a message matching any of the words counts, " +
+      "Search this bot's own history across all of its chats, or read it in full: what was said to it there, by the owner and by anyone else in them, such as people in a chat app's channel or other bots in a chat room, its replies, its thinking, and its tool calls with their results. It never reads another bot's chats. With query: a message matching any of the words counts, " +
       "more matches rank higher, a word also matches longer words it starts, and, with meaning search on, messages close in meaning count too. Returns the best matches oldest first, each with its date, " +
       "msg:<id>, and where it is from: an earlier chat, your own chat, or a plugin's session, such as a chat room's. With around: a msg:<id>, reads that message and the ones before and after it in " +
       "its chat, in full; call again with the first or last id to page.",

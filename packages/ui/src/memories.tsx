@@ -137,7 +137,7 @@ export function BotMemories({ profile, version, onChange }: { profile: Profile; 
             </>
           ) : (
             <>
-              {profile.name} doesn't read or save the team's memories, in {memoryPage}. Its own are below.
+              {profile.name} doesn't read or save the team's memories, in {memoryPage}, from its next message. Those it read before stay in that chat until it starts over. Its own are below.
             </>
           )}
         </p>
