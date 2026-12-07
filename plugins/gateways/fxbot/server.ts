@@ -421,9 +421,14 @@ export default async function setup(fx: PluginApi) {
   }
   async function follow(bot: string, f: Follower, begin: () => void, room?: Room) {
     const stop = f.stop.signal;
-    // Where the chat ends now, asked again each second until fxbot has started, since a plugin starts first.
+    // Where the chat ends now, asked again each second until fxbot has started, since a plugin starts first. A room's
+    // session that can't be read, such as one from the bot's earlier provider, stops its follower after 5 tries, and
+    // the next message to the room makes it a new one.
     let end = -1;
-    while (end < 0 && !stop.aborted) end = await fx.chats.end(bot, room?.session).catch(async () => (await sleep(1000, stop), -1));
+    for (let tries = 1; end < 0 && !stop.aborted; tries++) {
+      end = await fx.chats.end(bot, room?.session).catch(async () => (await sleep(1000, stop), -1));
+      if (end < 0 && room && tries >= 5) f.stop.abort();
+    }
     if (stop.aborted) return begin();
     let session = room ? room.session : ((await fx.bots.get(bot).catch(() => null))?.sessionId ?? null);
     // From where it got to before, in the same chat, so a reply that ended while fxbot restarted still goes, and nothing
