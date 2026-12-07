@@ -15,11 +15,13 @@ Add it from **Plugins**, or with **Essentials**, which has it. It runs inside fx
 
 ## The tools
 
-- **`subagents_start({ title, task })`:** starts one, in the bot's own chat with you, or, since 0.3.0 with [chat rooms](../chat-rooms/) 0.6.0, in a room, whose tells and report come back into the room and wake that bot there, or, with [phone](../phone/) 0.2.0, on a call, whose tells and report come back into the call while it's on, and to the bot's chat with you after. Not in a routine's run. The same call twice in one turn, as libfx runs a call a restart cut off, finds the subagent the first one started.
+- **`subagents_start({ title, task })`:** starts one, in the bot's own chat with you, or, since 0.3.0 with [chat rooms](../chat-rooms/) 0.6.0, in a room, whose tells and report come back into the room and wake that bot there, or, with [phone](../phone/) 0.2.0, on a call, whose tells and report come back into the call while it's on, and to the bot's chat with you after, or, since 0.4.0 with [gateways](../gateways/), in a chat app's channel, such as a Discord server's, whose tells and report come back to the channel's conversation, where the bot answers them. Not in a routine's run. The same call twice in one turn, as libfx runs a call a restart cut off, finds the subagent the first one started.
 - **`subagents_list()`:** the bot's subagents working now, and those that ended in the last day, for when you ask how they're going. A second call in the same turn answers that their reports come on their own, so a bot doesn't wait by polling.
 - **`subagents_stop({ id })`:** stops one, by name or id. A batch the bot stopped entirely sends no report.
 - **`subagents_message({ to, text })`:** from the bot's chat, sends a working subagent an answer or a change, which reaches it at its next step, while it works.
 - **`subagents_tell({ text })`:** only in a subagent: tells the bot's chat what can't wait for its report. It joins the chat's turn, or wakes it, as a message from the subagent's name, and the subagent carries on. At most five times a subagent.
+
+Since 0.4.0, with fxbot 0.15.0, a bot's model is sent each only where it works: `subagents_start` in the chats above, `subagents_message` anywhere but in a subagent, and `subagents_tell` only there.
 
 ## What a subagent can't do
 
