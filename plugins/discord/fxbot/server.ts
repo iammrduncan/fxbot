@@ -398,12 +398,12 @@ export default async function setup(fx: PluginApi) {
   // Discord's order: by category, then place. Not fxbot's own channels, nor threads.
   // A channel's messages before one, for what a bot reads with it: people's, as gateways gets them, by the nickname last
   // seen for each, since a fetched message carries none.
-  const nicks = new Map<string, string>();
   async function recent(place: string, range: { before: string; after?: string; limit: number }): Promise<Earlier[]> {
     const channel = place.slice(1);
     const guild = [...guilds.values()].find((g) => g.channels.has(channel));
     if (!place.startsWith("#") || !guild) throw new Error("It isn't one of the servers' channels now.");
     const got = await rest<Message[]>("GET", `/channels/${channel}/messages?before=${range.before}&limit=${Math.min(Math.max(range.limit, 1), 100)}`);
+    for (const m of got) for (const user of [m.author, ...(m.mentions ?? [])]) met(guild.id, user);
     return got
       .filter((m) => !m.author.bot && !m.webhook_id && (m.type === undefined || m.type === 0 || m.type === 19) && (!range.after || BigInt(m.id) > BigInt(range.after)))
       .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
@@ -482,7 +482,8 @@ export default async function setup(fx: PluginApi) {
     const guild = guilds.get(m.guild_id!);
     const channel = guild?.channels.get(m.channel_id);
     if (!guild || !channel) return;
-    if (m.member?.nick) nicks.set(m.author.id, m.member.nick);
+    met(guild.id, m.author, m.member?.nick);
+    for (const user of [...(m.mentions ?? []), m.referenced_message?.author]) met(guild.id, user);
     const mentioned = Boolean(m.mentions?.some((u) => u.id === me!.id) || (guild.role && m.mention_roles?.includes(guild.role)) || m.referenced_message?.author?.id === me.id);
     const where = `#${channel.name ?? "a channel"} in ${guild.name}`;
     await gateways()
@@ -498,6 +499,43 @@ export default async function setup(fx: PluginApi) {
         replyTo: replyOf(m, guild),
       })
       .catch(log("Couldn't hand a message to gateways"));
+  }
+  // Who's been seen in each server, by each name they go by there: their handle, display name, and nickname, for a bot's
+  // @name to tag them. Not a bot. A name two people share tags no one. Kept in memory, from each message and what a bot
+  // reads before one, the 2,000 names seen first in each server.
+  const people = new Map<string, Map<string, string | null>>();
+  const nicks = new Map<string, string>();
+  function met(guild: string, user?: User | null, nick?: string | null) {
+    if (!user || user.bot || user.id === me?.id) return;
+    if (nick) nicks.set(user.id, nick);
+    const names = people.get(guild) ?? new Map<string, string | null>();
+    people.set(guild, names);
+    for (const name of [user.username, user.global_name, nick]) {
+      const key = name?.trim().toLowerCase();
+      if (!key || key.length < 2 || (!names.has(key) && names.size >= 2000)) continue;
+      names.set(key, names.has(key) && names.get(key) !== user.id ? null : user.id);
+    }
+  }
+  // A bot's words with each @name of someone seen there as a tag, outside code, the longest name first. @everyone,
+  // @here, and a role stay words.
+  function tag(text: string, guild: string) {
+    const names = people.get(guild) ?? new Map<string, string | null>();
+    const known = [...names].filter(([, id]) => id).map(([name]) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).sort((a, b) => b.length - a.length);
+    const ids = new Set<string>();
+    if (!known.length) return { text, ids };
+    const at = new RegExp(`(?<![\\p{L}\\p{N}_])@(${known.join("|")})(?![\\p{L}\\p{N}_])`, "giu");
+    const out = text
+      .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
+      .map((part, i) =>
+        i % 2
+          ? part
+          : part.replace(at, (all, name: string) => {
+              const id = names.get(name.toLowerCase());
+              return id ? (ids.add(id), `<@${id}>`) : all;
+            }),
+      )
+      .join("");
+    return { text: out, ids };
   }
   // The message a reply is to, as people read it, when Discord sends it along: not when it was deleted.
   const replyOf = (m: Message, guild?: Guild) => {
@@ -623,29 +661,61 @@ export default async function setup(fx: PluginApi) {
     const [channel0, message0] = (m.id ?? "").split(":");
     const earlier = shown.get(key) ?? (message0 ? { channel: channel0, message: message0 } : undefined);
     const { channel, hook } = await target(m.place);
-    const body = { content: toDiscord(m.text), ...quiet, components: row(m.buttons) };
+    // In the servers' other channels, a bot's @names tag people. A new message notifies those it tags, and an edit no one.
+    const guild = m.place.startsWith("#") ? [...guilds.values()].find((g) => g.channels.has(channel)) : undefined;
+    const { text, ids } = guild ? tag(toDiscord(m.text), guild.id) : { text: toDiscord(m.text), ids: new Set<string>() };
+    const body = { content: text, ...quiet, components: row(m.buttons) };
     const base = hook ? `/webhooks/${hook.id}/${hook.token}` : `/channels/${channel}`;
+    if (guild) owe(channel, false);
     try {
       const id = await paced(channel, async () => {
         if (earlier?.channel === channel)
           try {
             await rest("PATCH", `${base}/messages/${earlier.message}${hook ? "?with_components=true" : ""}`, body, { bot: !hook });
+            const t = tagged.get(key);
+            if (t) t.named = ids;
             return earlier.message;
           } catch (error) {
             // One the owner deleted is sent as new.
             if (!refused(error, 404, 10008)) throw error;
           }
-        const made = (await rest<{ id: string }>("POST", hook ? `${base}?wait=true&with_components=true` : `${base}/messages`, body, { bot: !hook })).id;
+        const users = [...ids].slice(0, 100);
+        const made = (await rest<{ id: string }>("POST", hook ? `${base}?wait=true&with_components=true` : `${base}/messages`, { ...body, ...(users.length ? { allowed_mentions: { parse: [], users } } : {}) }, { bot: !hook })).id;
+        if (guild) tagged.set(key, { channel, pinged: new Set(users), named: ids });
+        if (tagged.size > 2000) tagged.delete(tagged.keys().next().value!);
         typed.delete(channel);
         return made;
       });
       shown.set(key, { channel, message: id });
       if (shown.size > 2000) shown.delete(shown.keys().next().value!);
+      if (guild) owe(channel, !m.buttons?.length);
       return `${channel}:${id}`;
     } catch (error) {
       if (m.place && refused(error, 404, 10003, 10015)) throw gone(m.place.startsWith("#") ? "That channel is gone." : "That bot's channel is gone.");
       throw error;
     }
+  }
+  // A tag an edit added notified no one, as a reply grows by edits. So 2 seconds after a channel's last message is done,
+  // without a Stop, with nothing new since, one message names those: "cc @Eve".
+  const tagged = new Map<string, { channel: string; pinged: Set<string>; named: Set<string> }>();
+  const owing = new Map<string, ReturnType<typeof setTimeout>>();
+  function owe(channel: string, done: boolean) {
+    clearTimeout(owing.get(channel));
+    owing.delete(channel);
+    if (done) owing.set(channel, setTimeout(() => void cc(channel).catch(log("Couldn't name those a reply tagged")), 2000));
+  }
+  async function cc(channel: string) {
+    owing.delete(channel);
+    const owed = new Set<string>();
+    for (const t of tagged.values()) {
+      if (t.channel !== channel) continue;
+      for (const id of t.named) if (!t.pinged.has(id)) owed.add(id);
+      for (const id of t.named) t.pinged.add(id);
+    }
+    const users = [...owed].slice(0, 100);
+    if (!users.length) return;
+    await paced(channel, () => rest("POST", `/channels/${channel}/messages`, { content: `cc ${users.map((id) => `<@${id}>`).join(" ")}`, allowed_mentions: { parse: [], users }, flags: 4 }));
+    typed.delete(channel);
   }
   async function file(place: string, f: Upload, caption?: string) {
     const { channel, hook } = await target(place);
