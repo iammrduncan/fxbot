@@ -50,7 +50,7 @@ A value outside its range means its default, with one line in the plugin's log.
 
 - **Done:** its last message is its report.
 - **Failed:** its provider answered with an error, or it ran past `minutes`.
-- **Stopped:** by you, in the panel or on its thread; by the bot; when the plugin is turned off for the bot; or when fxbot or the plugin restarted, since a subagent cut off by a restart isn't run again. Its tools may have done half the work, so the bot hears it stopped and can start it again.
+- **Stopped:** by you, in the panel or on its thread; by the bot; when the plugin is turned off for the bot; for one started in a chat app's channel, when gateways stops, which sends no report; or when fxbot or the plugin restarted, since a subagent cut off by a restart isn't run again. Its tools may have done half the work, so the bot hears it stopped and can start it again.
 - A report that can't be sent, such as to a bot with no provider, is tried again every 30 seconds, and dropped, with a line in the log, a day after its batch ended.
 
 ## What it costs

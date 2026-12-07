@@ -55,6 +55,7 @@ In the main chat, a message that starts with a bot's name, such as "Ada, what's 
 - **A reply** shows the bot typing the whole time it works on it: while it thinks, runs tools, and writes, but not while a request waits for your OK. The words come in one message that grows about once a second, with **Stop** until the turn ends. After tools run, the message ends "Working… (3 tools)", and the words after them come in a new one.
 - **Formatting:** bold, italic, strikethrough, code, code blocks, links, and quotes. A heading is a bold line, a list item a "•" line, and a table a code block. Links show no previews.
 - **Commands:** `/stop`, `/bots`, `/help`, `/fresh`, and `/compact` are in the menu of each chat, for you only. "stop" alone stops the bot too.
+- **A reply to a message** brings that message to the bot with yours, or only the part you quoted, so "what does this mean?" comes with what "this" is.
 - **Files you send:** photos, an album as one message, PDFs, and text files go with your message, as in the [gateways README](https://github.com/iammrduncan/fxbot/tree/main/plugins/gateways#in-a-chat-app). Anything else becomes a line the bot reads, and so does a file over 20 MB, which Telegram doesn't let a bot download.
 - **Files a bot saves** in the turn follow its reply, up to 50 MB. An image up to 10 MB comes as a photo.
 - **Requests:** with [Permissions](/docs/how-to/choose-what-a-bot-can-do-alone/) on **Ask**, a bot's request to use a tool comes with **Allow once**, **Always allow**, and **Deny**. However you answer it, in Telegram or in the app, its message loses its buttons and says how it ended.
@@ -65,6 +66,10 @@ These stay in the app:
 - A reply's steps, its thinking and tool calls.
 - Pages, which come as a line, since they open only in fxbot. The computer's screen, and calls.
 - A turn no person started, such as a routine's report, until you turn on **Send what bots do on their own** in **Settings** › **Plugins** › **gateways**.
+
+## Turn it off for a while
+
+Switch **gateways** off, under **Installed** in **Plugins**, and Telegram stops with it, and so does Discord: fxbot stops asking Telegram for messages, and a reply being written stops. They stay off through a restart, and start again when you turn **gateways** on. Telegram keeps what you sent meanwhile for a day, and the bots answer it then.
 
 ## Unpair, or use a new token
 

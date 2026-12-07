@@ -70,6 +70,7 @@ Your bots answer you in the server's other channels too. Write `@` and your app'
 - **A reply** shows the bot typing the whole time it works on it: while it thinks, runs tools, and writes, but not while a request waits for your OK. Typing shows with the app's bot's name and face, so another bot's own channel shows none. Discord keeps it up for 10 seconds at a time, so it can stay a few seconds after the reply ends. The words come in one message that grows, at most every 1.2 seconds, with **Stop** until the turn ends. After tools run, the message ends "Working… (3 tools)", and the words after them come in a new one.
 - **Formatting:** Discord's own Markdown. A table comes as a code block, and a small heading as a bold line. A reply pings no one, and its links show no previews.
 - **Commands:** type `/stop`, `/bots`, `/help`, `/fresh`, or `/compact` as a message, or pick one from Discord's list when you type `/`. The list has `/compact` and `/bots` in the direct messages, `/listen` and `/mentions` in a server's channels, and the rest in both, and in a server it shows only to those who can manage the server. Only your commands count: anyone else's is told so, to them alone. If the list doesn't show them, or shows commands that aren't these, which another program gave your app, reload Discord: fxbot clears those when it connects. "stop" alone stops the bot too.
+- **A reply to a message,** yours, a bot's, or anyone's, brings that message to the bot with yours, so "what does this mean?" comes with what "this" is.
 - **Files you send** go with your message, as in the [gateways README](https://github.com/iammrduncan/fxbot/tree/main/plugins/gateways#in-a-chat-app). Anything else becomes a line the bot reads.
 - **Files a bot saves** in the turn follow its reply, up to 20 MiB, Discord's limit. A bigger one comes as a line.
 - **Requests:** with [Permissions](/docs/how-to/choose-what-a-bot-can-do-alone/) on **Ask**, a bot's request to use a tool comes with **Allow once**, **Always allow**, and **Deny**. However you answer it, in Discord or in the app, its message loses its buttons and says how it ended. A press that changes nothing, such as one on a request already answered, says why, to you alone.
@@ -81,6 +82,15 @@ These stay in the app:
 - A reply's steps, its thinking and tool calls.
 - Pages, which come as a line, since they open only in fxbot. The computer's screen, and calls.
 - A turn no person started, such as a routine's report, until you turn on **Send what bots do on their own** in **Settings** › **Plugins** › **gateways**.
+
+## Turn it off for a while
+
+To have no one in Discord use your bots, such as overnight, switch **gateways** off, under **Installed** in **Plugins**. Discord stops with it, and so does Telegram:
+- Your app's bot goes offline, and what anyone says goes unanswered.
+- A reply being written in a channel stops, and so does a subagent working for one, which reports to no one. It's in the bot's list of subagents as stopped.
+- They stay off through a restart of fxbot, and **Installed** says each needs gateways.
+
+Switch **gateways** on again, and they connect. What you sent the bots meanwhile, from the last day, is answered then, as after any outage, but not what others said in a server's channels. To keep one bot out of Discord and leave the rest, switch **discord** off in that bot's settings instead.
 
 ## Unpair, or use a new token
 

@@ -35,6 +35,7 @@ What works is gateways': see [its README](../gateways/). In Telegram:
 - Replies come as Telegram's HTML: bold, italic, strikethrough, code, code blocks, links, and quotes. A heading is a bold line, a list item a "•" line, and a table a code block. Link previews are off. Anything Telegram can't show that way goes as plain text.
 - Each chat gets at most one message or edit a second, as Telegram asks. Each contact is a chat of its own.
 - An album comes as one message, with its photos.
+- A reply brings the message it replies to, or only the part you quoted.
 - A bot's files go up to 50 MB. An image up to 10 MB goes as a photo, and a bigger one as a file.
 - `/stop`, `/bots`, `/help`, `/fresh`, and `/compact` are in the menu of your chat with each bot, for you only.
 

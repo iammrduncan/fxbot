@@ -39,7 +39,8 @@ What works is gateways': see [its README](../gateways/). In Discord:
 - Commands another program gave the app are cleared, since only fxbot answers as it now: the list replaces those in the app's list, and a server's own, which fxbot never makes, are cleared once a start. Each is logged by name. Discord's apps can show the old list until they're reloaded.
 - A bot's settings offer the servers' text and announcement channels, not fxbot's own, under **Discord channels**, for the bot to answer every message in.
 - Typing shows with the app's bot's name and face, so not in another bot's channel, whose webhook writes as that bot. Discord keeps it up for 10 seconds, and only a new message takes it down, so it can stay a few seconds after a reply ends.
-- A message sent while fxbot was off still comes, if it's from the last day, in order.
+- A reply brings the message it replies to, which Discord sends along, but not one deleted since.
+- A message sent while fxbot, or gateways, was off still comes, if it's from the last day, in order: in the direct messages and the bots' channels, not the server's others.
 - A bot's files go up to 20 MiB, Discord's limit.
 
 Not in 0.1.0: threads, reactions, voice, and more than one server.

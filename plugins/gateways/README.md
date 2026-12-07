@@ -20,6 +20,7 @@ While the app is open, the page draws each bot's face once for each look, and se
 
 - **Each bot's own chat** answers as that bot. In the main chat, a message that starts with a bot's name ("Ada, …", "Ada: …", or "@Ada …") goes to that bot, and anything else to your default bot, or, when the app is off for it, the first bot in your sidebar the app is on for.
 - **Your message shows in fxbot as yours,** "via Telegram", and the bot reads it with that. A message the app kept while fxbot was off starts with when you sent it.
+- **A reply to a message** brings that message to the bot after yours, as `(In reply to Eve: "…")`, cut at 2,000 characters.
 - **Commands,** when they're the whole message: `/stop`, or only "stop", stops the bot. `/bots` lists your bots, and `/help` or `/start` says what works. Anything else goes to the bot as typed, so `/fresh`, `/compact`, and a skill's `/name` work as in the app.
 - **Files:** up to 8 images (PNG, JPEG, GIF, or WebP, up to 3.75 MB each and 6 MB in all), PDFs up to 8 MB, and text files up to 1 MB go with the message. Anything else becomes a line the bot reads, such as "[Not sent: song.mp3, audio, 4.1 MB. fxbot takes images, PDFs, and text.]".
 - **A reply:** the bot shows as typing the whole time it works on it, while it thinks, runs tools, and writes, but not while a card waits for you. Its words come in one message that grows, with **Stop** until the turn ends. After tools run, the message ends "Working… (3 tools)", and the words after them come in a new message. Long text goes on in another message, split outside code blocks. The steps aren't sent.
@@ -27,6 +28,8 @@ While the app is open, the page draws each bot's face once for each look, and se
 - **Requests,** with Permissions added: a bot's request to use a tool comes with **Allow once**, **Always allow**, and **Deny**. However it's answered, in the app or in the chat app, its message loses its buttons and says how it ended.
 
 A turn you start in fxbot stays in fxbot.
+
+**Switched off,** gateways stops the chat apps' plugins with it, and they start again when it's on: fxbot 0.15.0 stops a plugin while one it needs isn't running. Gateways ends the turns in the places others are in, and a message waiting for one, since nothing would show their replies.
 
 **Others,** where an app has other people, such as a Discord server's channels:
 - **The owner is answered there,** and everyone else once the owner turns on **Answer others** for the app in the tab. A message is answered when it calls on a bot, with an @mention, a reply, or the bot's name first. In a place the owner gives a bot, every message is: the owner picks it in the bot's settings, under **Discord channels** for Discord, or types `/listen` there for the bot that answers there, or for one whose name comes first. Everyone's messages there go to that bot, unless one starts with another bot's name. While the app is off for that bot, the place waits for a call.
@@ -59,7 +62,8 @@ type Gateway = {
 };
 type Gateways = {
   heard(gateway: string, message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number;
-    shared?: { where: string; handle: string; mentioned: boolean } }): Promise<void>;  // shared: a place others are in
+    shared?: { where: string; handle: string; mentioned: boolean };  // shared: a place others are in
+    replyTo?: { name: string; text: string } }): Promise<void>;      // the message it replies to
   pressed(gateway: string, press: { from: string; button: string }): Promise<string>;
   roomOf(session: string): Promise<{ gateway: string; place: string; bot: string; where: string } | null>;  // for other plugins,
   wake(session: string, message: { text: string; label?: string; messageId?: string }): Promise<void>;     // such as subagents
@@ -70,6 +74,7 @@ type Gateways = {
 - **`put` gets each message whole, every time,** under its key: new under a new key, an edit under one it has seen. Keep to the app's own pace, and show the newest version. Throw an error with `gone: true` when the place is gone, and gateways makes it again.
 - **`on`, if the plugin offers it, is its own `fx.bots.on`.** Gateways gives a place, and the main chat, only to the bots both plugins are on for. A message in the place of a bot the app is off for gets how to turn it on.
 - **`others`, if offered, says where the app has other people,** and messages from those places come to `heard` with `shared`: where they are, such as "#general in My server", the sender's handle there, and whether the message calls on the bot. Hand over every one, since one that doesn't call on a bot is what the bot reads before the next that does. `put`, `file`, and `typing` get that place back.
+- **`replyTo`, with a reply, is the message it replies to:** who wrote it, by the name people there see, and its words as people read them, or only the part the owner quoted.
 - **`sharedPlaces`, if offered, lists those places,** with the same `place` and `where`, for the owner to pick one in a bot's settings, for the bot to answer every message there. Gateways says so in the place, and again when it's taken back.
 - **`main`, if offered, hears at each sync which bot the main chat answers as when a message names none,** or null for none, with that bot's face and its `look` once the page has drawn it. Discord's bot wears that face.
 - **`place` answers `""` for a bot with no place of its own,** whose messages then go to the main chat. Gateways asks such a bot's place again each minute, so the app can give it one later, as Discord does once its bot is in a server.
