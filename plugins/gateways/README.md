@@ -33,7 +33,7 @@ A turn you start in fxbot stays in fxbot.
 
 **Others,** where an app has other people, such as a Discord server's channels:
 - **The owner is answered there,** and everyone else once the owner turns on **Answer others** for the app in the tab. A message is answered when it calls on a bot, with an @mention, a reply, or the bot's name first. In a place the owner gives a bot, every message is: the owner picks it in the bot's settings, under **Discord channels** for Discord, or types `/listen` there for the bot that answers there, or for one whose name comes first. Everyone's messages there go to that bot, unless one starts with another bot's name. While the app is off for that bot, the place waits for a call.
-- **Each place is a conversation of its own for each bot,** a session of gateways' apart from the bot's own chat, followed while it's in use. Each message comes to the bot with who wrote it, the owner marked, after the messages there that didn't call on it, up to 20. The bot has its usual tools there, but for routines and its soul, which change only in its own chat, and a card waits for the owner's press. A subagent it starts there reports back there.
+- **Each place is a conversation of its own for each bot,** a session of gateways' apart from the bot's own chat, followed while it's in use. Each message that calls on a bot comes to it with who wrote it, the owner marked, after what was said there since the last one it got: read from the app when it offers `recent`, so a restart loses none, the newest 20, with their images within the usual caps, and none of a bot's, or else those gateways kept since it started. With Others off, only the owner's. The `earlier` setting, 0 to 100, says how many. The bot has its usual tools there, but for routines and its soul, which change only in its own chat, and a card waits for the owner's press. A subagent it starts there reports back there.
 - **The owner's commands there:** `/listen`, `/mentions`, `/fresh`, `/help`, and `/stop`, and only the owner's press on **Stop** or a card counts.
 - Direct messages from anyone else still get nothing.
 - **Other plugins reach a room through gateways:** `roomOf(session)` says whether a session is one, and `wake(session, message)` sends a plugin's message into it, such as a subagent's report, which the bot answers in the room's place.
@@ -52,6 +52,7 @@ type Gateway = {
   on?(bot: string): boolean;                         // whether the app's plugin is on for the bot
   others?: string;                                   // where it has other people, such as "in its servers"
   sharedPlaces?(): { place: string; where: string }[];  // those places, for a bot's settings
+  recent?(place: string, range: { before: string; after?: string; limit: number }): Promise<Earlier[]>;  // a place's earlier messages
   main?(bot: { id: string; name: string; look?: string; avatar?: { png: Buffer; jpg: Buffer } } | null): void;  // whom the main chat answers as
   textMax: number;                                   // the most Markdown one message takes
   fileMax: number;                                   // the largest file it sends, in bytes
@@ -75,6 +76,7 @@ type Gateways = {
 - **`on`, if the plugin offers it, is its own `fx.bots.on`.** Gateways gives a place, and the main chat, only to the bots both plugins are on for. A message in the place of a bot the app is off for gets how to turn it on.
 - **`others`, if offered, says where the app has other people,** and messages from those places come to `heard` with `shared`: where they are, such as "#general in My server", the sender's handle there, and whether the message calls on the bot. Hand over every one, since one that doesn't call on a bot is what the bot reads before the next that does. `put`, `file`, and `typing` get that place back.
 - **`replyTo`, with a reply, is the message it replies to:** who wrote it, by the name people there see, and its words as people read them, or only the part the owner quoted.
+- **`recent`, if offered, gives a place's messages before `before`,** after `after` when it's given, the newest `limit`, oldest first: people's, not a bot's, each with `from`, `name`, `handle`, `id`, `text`, `files`, `at`, and `replyTo`, as `heard` gets them. It throws when it can't, and gateways uses those it kept.
 - **`sharedPlaces`, if offered, lists those places,** with the same `place` and `where`, for the owner to pick one in a bot's settings, for the bot to answer every message there. Gateways says so in the place, and again when it's taken back.
 - **`main`, if offered, hears at each sync which bot the main chat answers as when a message names none,** or null for none, with that bot's face and its `look` once the page has drawn it. Discord's bot wears that face.
 - **`place` answers `""` for a bot with no place of its own,** whose messages then go to the main chat. Gateways asks such a bot's place again each minute, so the app can give it one later, as Discord does once its bot is in a server.
@@ -93,9 +95,9 @@ In the plugin's own schema, `plugin_gateways`, from `fxbot/migrations/0001_gatew
 - `follows`: how far each bot's chat has been followed, so a restart sends what it missed, and nothing twice
 - `cards`: the message showing each open request in each app, so it can be closed after a restart
 
-From `0002_others.sql` and `0003_listening_bot.sql`:
+From `0002_others.sql`, `0003_listening_bot.sql`, and `0004_rooms_last.sql`:
 - `owners.others`: whether each app answers others in its shared places
-- `rooms`: each bot's conversation in each place others are in
+- `rooms`: each bot's conversation in each place others are in, and the app's id for the last message it got there
 - `listening`: the places where a bot answers every message, and which bot: null for one `/listen` set before places had bots, which goes to the bot the main chat answers as
 
 Pairing codes are kept in memory only, and lapse on a restart. Removing the plugin drops the schema.
