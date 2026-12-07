@@ -288,6 +288,7 @@ export default async function setup(fx: PluginApi) {
 
   fx.tool({
     name: "add",
+    offered: (chat) => chat === "own",
     description: "Save a task you run on a schedule, in a session of your own. Your last message goes to the owner. The skill routines says how to write the task, with schedules to copy.",
     inputSchema: {
       type: "object",
@@ -336,6 +337,7 @@ export default async function setup(fx: PluginApi) {
 
   fx.tool({
     name: "change",
+    offered: (chat) => chat === "own",
     description: "Change one of your routines: any of its name, task, or schedule, or pause it.",
     inputSchema: {
       type: "object",
@@ -371,6 +373,7 @@ export default async function setup(fx: PluginApi) {
 
   fx.tool({
     name: "remove",
+    offered: (chat) => chat === "own",
     description: "Remove one of your routines.",
     inputSchema: { type: "object", properties: { id: { type: "string", description: "Its id, such as r:12" } }, required: ["id"] },
     idempotent: true,

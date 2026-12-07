@@ -60,6 +60,7 @@ export default async function setup(fx: PluginApi) {
 
   fx.tool({
     name: "save",
+    offered: (chat) => chat === "own",
     description:
       "Rewrite your soul: who you are, how you sound, what you help with, and how you work with your owner, in 4 to 10 short lines " +
       `in the first person, at most ${most.toLocaleString("en-US")} characters. Give the whole new text. Only in your own chat, and only ` +

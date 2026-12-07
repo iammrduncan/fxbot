@@ -1,6 +1,6 @@
 {
   "name": "dreams",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Each night, a bot goes over its day and keeps what it learned as memories and skills, with Undo.",
   "license": "Apache-2.0",
   "extensions": {

@@ -253,6 +253,7 @@ export default async function setup(fx: PluginApi) {
 
   fx.tool({
     name: "day",
+    offered: (chat) => chat === fx.name,
     description: "Only while dreaming: one page of your day, your turns since your last dream, each with its t:<id>.",
     inputSchema: { type: "object", properties: { page: { type: "integer", minimum: 1, description: "1 first" } } },
     idempotent: true,
@@ -275,6 +276,7 @@ export default async function setup(fx: PluginApi) {
 
   fx.tool({
     name: "remember",
+    offered: (chat) => chat === fx.name,
     description: "Only while dreaming: save a memory, or change one of yours with replaces, citing the turns it comes from.",
     inputSchema: {
       type: "object",
@@ -319,6 +321,7 @@ export default async function setup(fx: PluginApi) {
 
   fx.tool({
     name: "skill",
+    offered: (chat) => chat === fx.name,
     description: "Only while dreaming: make one of your skills, or rewrite one you made in a dream, whole.",
     inputSchema: {
       type: "object",

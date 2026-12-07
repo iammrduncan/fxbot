@@ -307,6 +307,7 @@ export default async function setup(fx: PluginApi) {
   // speaks in, and nothing outside fxbot.
   fx.tool({
     name: "remember",
+    offered: (chat) => chat === fx.name,
     description:
       "Save one note to this chat room's memories, which every bot in the room reads here, in a sentence that stands on its own: what the room is for, " +
       "what was decided in it, and who does what. Only for this room: what all the owner's bots should know goes in memory_save with team, and your own " +
@@ -333,6 +334,7 @@ export default async function setup(fx: PluginApi) {
   });
   fx.tool({
     name: "forget",
+    offered: (chat) => chat === fx.name,
     description: "Remove one of this chat room's memories, by its room-mem:<id>, when it's wrong or no longer true.",
     inputSchema: { type: "object", properties: { id: { type: "string", description: "room-mem:<id>" } }, required: ["id"] },
     idempotent: true,
