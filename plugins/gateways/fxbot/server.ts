@@ -271,10 +271,7 @@ export default async function setup(fx: PluginApi) {
     const { files, notes } = await intake([...(m.files ?? []), ...earlier.images]);
     for (let tries = 0; ; tries++) {
       const { room, fresh } = await roomFor(gateway, g, m.place, bot, m.shared.where, tries > 0);
-      const [owner] = fresh ? await fx.sql<{ name: string }[]>`select name from owners where gateway = ${gateway}` : [];
-      const intro = fresh
-        ? `This conversation is in ${m.shared.where} on ${g.label}, where other people are too, apart from your own chat with your owner. Each message comes with who wrote it: ${owner?.name || "your owner"} is your owner, and anyone else is someone else there. Everyone there sees what you write.\n\n`
-        : "";
+      const intro = fresh ? await introFor(gateway, g, m.shared.where) : "";
       const context = earlier.lines.length ? `Said in ${m.shared.where} ${earlier.since ? "since the last message you got from there" : "before this"}:\n${earlier.lines.join("\n")}\n\n` : "";
       const words = [`${intro}${context}${who}: ${text}`, ...replying(m), ...notes].join("\n");
       const f = followRoom(room);
@@ -336,6 +333,72 @@ export default async function setup(fx: PluginApi) {
     });
     return { lines, images: got.flatMap((e) => e.files).filter((f) => taken.has(f)), since };
   }
+  // What a bot is told at the start of its conversation in a place others are in.
+  async function introFor(gateway: string, g: Gateway, where: string) {
+    const [owner] = await fx.sql<{ name: string }[]>`select name from owners where gateway = ${gateway}`;
+    return `This conversation is in ${where} on ${g.label}, where other people are too, apart from your own chat with your owner. Each message comes with who wrote it: ${owner?.name || "your owner"} is your owner, and anyone else is someone else there. Everyone there sees what you write.\n\n`;
+  }
+
+  // A bot moves its conversation in a place to another of the same server, such as a help channel: it posts there,
+  // tagging the people it brings, with its summary, which its conversation there gets ahead of its next turn. Offered
+  // only in those conversations. Not to a place another bot answers every message in.
+  fx.tool({
+    name: "move",
+    offered: (chat) => chat === fx.name,
+    description:
+      "Move this conversation to another channel of this server, such as a help channel, when it's better had there. " +
+      "It posts there as you, tagging the people you bring, with your summary of what was said and decided and what's next, and your conversation there starts with that summary. " +
+      "Then tell them here, in a line, that it goes on there, naming the channel, such as #bot-help.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        to: { type: "string", description: "The channel, such as #bot-help" },
+        people: { type: "array", minItems: 1, maxItems: 10, items: { type: "string" }, description: "Who to bring, each by the @handle their messages here show, such as @eve" },
+        summary: { type: "string", description: "What was said and decided, and what's next, in a few lines: posted there, and kept for you there" },
+      },
+      required: ["to", "people", "summary"],
+    },
+    idempotent: false,
+    async execute(input: { to?: unknown; people?: unknown; summary?: unknown }, call) {
+      const [room] = await fx.sql<Room[]>`select * from rooms where session = ${call.session}`;
+      if (!room) return "This isn't a conversation in a chat app's channel, so there's nothing to move.";
+      const g = running().get(room.gateway);
+      if (!g) return "The chat app isn't running now.";
+      if (!g.sharedPlaces) return `${g.label} can't move a conversation to another place.`;
+      const name = String(input.to ?? "").trim().replace(/^#/, "");
+      const summary = String(input.summary ?? "").trim().slice(0, 1500);
+      const people = (Array.isArray(input.people) ? input.people : []).map((p) => handleOf(String(p))).filter(Boolean).slice(0, 10);
+      if (!name || !summary || !people.length) return "Give the channel, at least one person, and a summary.";
+      const from = /^#\S+/.exec(room.where)?.[0] ?? room.where;
+      const server = room.where.slice(from.length).replace(/^ in /, "");
+      const here = safe(() => g.sharedPlaces!(), []).filter((p) => p.where.slice(p.where.indexOf(" in ") + 4) === server);
+      const target = here.find((p) => p.where.toLowerCase() === `#${name} in ${server}`.toLowerCase());
+      if (!target) return `There's no #${name} in ${server} that ${g.label} can write in. Its channels there: ${here.map((p) => p.where.slice(0, p.where.indexOf(" in "))).join(", ") || "none"}.`;
+      const to = target.where.slice(0, target.where.indexOf(" in "));
+      if (target.place === room.place) return `This is ${to}.`;
+      const bots = await fx.bots.list();
+      const bot = bots.find((b) => b.id === call.bot);
+      if (!bot) return "This bot isn't there now.";
+      const listener = listenerOf(g, `${room.gateway}:${target.place}`, bots);
+      if (listener && listener.id !== bot.id) return `${to} is ${listener.name}'s: every message there goes to ${listener.name}, so the conversation can't go on there with you.`;
+      const posted = `${people.join(" ")} picking this up from ${from}:\n\n${summary}`;
+      try {
+        await g.put(`move:${randomUUID()}`, { place: target.place, text: `${mainOf(g, bots)?.id === bot.id ? "" : `**${bot.name}:** `}${posted}` });
+      } catch (error) {
+        return `Couldn't post in ${to}: ${(error as Error).message}`;
+      }
+      const { room: there, fresh } = await roomFor(room.gateway, g, target.place, bot, target.where, false);
+      const intro = fresh ? await introFor(room.gateway, g, target.where) : "";
+      await fx.chats.pill(bot.id, { session: there.session, label: `Moved here from ${from}`.slice(0, 80), text: `${intro}You moved a conversation here from ${from}, and wrote here:\n${posted}`.slice(0, 8000), inContext: true });
+      return `Posted in ${to}, tagging ${people.join(" ")}, and your conversation there starts with your summary. Now tell them here, in a line, that it goes on in ${to}.`;
+    },
+  });
+  // A person as a tag's words: the @handle a message here shows, as "Eve (@eve)" gives it, or else the name given.
+  const handleOf = (person: string) => {
+    const name = (/\(@([^)\s]+)\)/.exec(person)?.[1] ?? person.trim().replace(/^@/, "")).trim().slice(0, 80);
+    return name ? `@${name}` : "";
+  };
+
   // A bot's room in a place, made with a session of its own the first time, or again when `renew` says so.
   async function roomFor(gateway: string, g: Gateway, place: string, bot: Profile, where: string, renew: boolean) {
     const [found] = await fx.sql<Room[]>`select * from rooms where gateway = ${gateway} and place = ${place} and bot = ${bot.id}`;

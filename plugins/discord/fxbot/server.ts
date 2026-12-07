@@ -516,24 +516,33 @@ export default async function setup(fx: PluginApi) {
       names.set(key, names.has(key) && names.get(key) !== user.id ? null : user.id);
     }
   }
-  // A bot's words with each @name of someone seen there as a tag, outside code, the longest name first. @everyone,
-  // @here, and a role stay words.
+  // A bot's words with each @name of someone seen there as a tag, and each #name of one of the server's channels as a
+  // link, outside code, the longest name first. @everyone, @here, and a role stay words.
   function tag(text: string, guild: string) {
     const names = people.get(guild) ?? new Map<string, string | null>();
-    const known = [...names].filter(([, id]) => id).map(([name]) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).sort((a, b) => b.length - a.length);
+    const rooms = new Map<string, string | null>();
+    for (const c of guilds.get(guild)?.channels.values() ?? []) {
+      const key = c.name?.toLowerCase();
+      if (key) rooms.set(key, rooms.has(key) ? null : c.id);
+    }
+    const pattern = (map: Map<string, string | null>) =>
+      [...map].filter(([, id]) => id).map(([name]) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).sort((a, b) => b.length - a.length).join("|");
+    const [who, where] = [pattern(names), pattern(rooms)];
+    const at = who && new RegExp(`(?<![\\p{L}\\p{N}_])@(${who})(?![\\p{L}\\p{N}_])`, "giu");
+    const hash = where && new RegExp(`(?<![\\p{L}\\p{N}_&</#])#(${where})(?![\\p{L}\\p{N}_-])`, "giu");
     const ids = new Set<string>();
-    if (!known.length) return { text, ids };
-    const at = new RegExp(`(?<![\\p{L}\\p{N}_])@(${known.join("|")})(?![\\p{L}\\p{N}_])`, "giu");
     const out = text
       .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
-      .map((part, i) =>
-        i % 2
-          ? part
-          : part.replace(at, (all, name: string) => {
-              const id = names.get(name.toLowerCase());
-              return id ? (ids.add(id), `<@${id}>`) : all;
-            }),
-      )
+      .map((part, i) => {
+        if (i % 2) return part;
+        if (at)
+          part = part.replace(at, (all, name: string) => {
+            const id = names.get(name.toLowerCase());
+            return id ? (ids.add(id), `<@${id}>`) : all;
+          });
+        if (hash) part = part.replace(hash, (all, name: string) => (rooms.get(name.toLowerCase()) ? `<#${rooms.get(name.toLowerCase())}>` : all));
+        return part;
+      })
       .join("");
     return { text: out, ids };
   }
