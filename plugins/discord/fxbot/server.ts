@@ -62,7 +62,7 @@ type Message = {
   member?: { nick?: string | null };
   mentions?: User[];
   mention_roles?: string[];
-  referenced_message?: { author?: User } | null;
+  referenced_message?: Message | null;
 };
 type Interaction = { id: string; token: string; type: number; data?: { custom_id?: string; name?: string }; user?: User; member?: { user: User; nick?: string | null }; channel_id?: string; guild_id?: string };
 type Application = { id: string; name: string; bot_public: boolean; flags: number };
@@ -447,7 +447,7 @@ export default async function setup(fx: PluginApi) {
       await fx.sql`insert into seen (channel, message_id) values (${m.channel_id}, ${m.id}) on conflict (channel) do update set message_id = excluded.message_id`;
     }
     await gateways()
-      ?.heard("discord", { from: m.author.id, name: m.author.global_name || m.author.username, place, id: m.id, text: m.content, files: filesOf(m), at: Date.parse(m.timestamp) })
+      ?.heard("discord", { from: m.author.id, name: m.author.global_name || m.author.username, place, id: m.id, text: m.content, files: filesOf(m), at: Date.parse(m.timestamp), replyTo: replyOf(m) })
       .catch(log("Couldn't hand a message to gateways"));
   }
   // A message in one of the servers' other channels, from anyone there, for gateways to answer when the owner lets it.
@@ -471,9 +471,15 @@ export default async function setup(fx: PluginApi) {
         files: filesOf(m),
         at: Date.parse(m.timestamp),
         shared: { where, handle: `@${m.author.username}`, mentioned },
+        replyTo: replyOf(m, guild),
       })
       .catch(log("Couldn't hand a message to gateways"));
   }
+  // The message a reply is to, as people read it, when Discord sends it along: not when it was deleted.
+  const replyOf = (m: Message, guild?: Guild) => {
+    const to = m.referenced_message;
+    return to?.author ? { name: to.author.global_name || to.author.username, text: readable({ ...to, content: to.content ?? "" }, guild ?? guilds.get(m.guild_id ?? "")) } : undefined;
+  };
   // A message's words as people read them: each mention by its name, a custom emoji by its, and the bot's own gone.
   function readable(m: Message, guild?: Guild) {
     const users = new Map((m.mentions ?? []).map((u) => [u.id, u.global_name || u.username]));

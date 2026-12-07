@@ -14,7 +14,13 @@ type Place = { gateway: string; bot: string; place: string; name: string; look: 
 type Face = { look: string; png: Buffer; jpg: Buffer };
 // A bot's conversation in a place others are in, such as a server's channel, apart from its own chat.
 type Room = { id: number; gateway: string; place: string; bot: string; session: string; where: string; cursor: number };
-type Heard = { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean } };
+type Heard = { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean }; replyTo?: { name: string; text: string } };
+// The message a reply is to, as a line after its words, cut at 2,000 characters, or nothing.
+function replying(m: Heard) {
+  if (!m.replyTo) return [];
+  const text = m.replyTo.text.trim() || "(files)";
+  return [`(In reply to ${m.replyTo.name || "a message"}: "${text.length > 2000 ? `${text.slice(0, 2000)}…` : text}")`];
+}
 // A message shown in a place: what it says and its buttons now, and the app's id once it has one. One put at a time.
 // `made` runs once the app has made it a new message.
 type Shown = { key: string; gateway: string; place: string; text: string; buttons?: Button[]; id?: string; busy?: boolean; again?: boolean; remade?: boolean; made?: () => void };
@@ -158,7 +164,7 @@ export default async function setup(fx: PluginApi) {
     const { files, notes } = await intake(m.files ?? []);
     // A message the app kept while fxbot was off says when it was sent. A command stays at the start.
     const late = Date.now() - m.at > 5 * minute && !text.trimStart().startsWith("/") ? `(Sent at ${sentAt(m.at)}.)\n` : "";
-    const words = [late + text, ...notes].filter((part) => part.trim()).join("\n");
+    const words = [late + text, ...replying(m), ...notes].filter((part) => part.trim()).join("\n");
     if (!words.trim() && !files.length) return;
     const messageId = `${gateway}-${m.id}`;
     const [first] = await fx.sql`insert into origins (message_id, gateway, place) values (${messageId}, ${gateway}, ${m.place}) on conflict (message_id) do nothing returning message_id`;
@@ -271,12 +277,12 @@ export default async function setup(fx: PluginApi) {
         ? `This conversation is in ${m.shared.where} on ${g.label}, where other people are too, apart from your own chat with your owner. Each message comes with who wrote it: ${owner?.name || "your owner"} is your owner, and anyone else is someone else there. Everyone there sees what you write.\n\n`
         : "";
       const context = earlier.length ? `Said in ${m.shared.where} since the last message you got from there:\n${earlier.join("\n")}\n\n` : "";
-      const words = [`${intro}${context}${who}: ${text}`, ...notes].join("\n");
+      const words = [`${intro}${context}${who}: ${text}`, ...replying(m), ...notes].join("\n");
       const f = followRoom(room);
       await f.ready;
       try {
         // fxbot's page, where the owner can open the conversation, shows it without the intro, which is for the bot.
-        const shown = [`${context}${who}: ${text}`, ...notes].join("\n");
+        const shown = [`${context}${who}: ${text}`, ...replying(m), ...notes].join("\n");
         await sendSoon(bot.id, { session: room.session, label: `${m.name} on ${g.label}`.slice(0, 80), text: words, shown, files, messageId });
         await fx.sql`update rooms set at = now() where id = ${room.id}`;
         return f.nudge();

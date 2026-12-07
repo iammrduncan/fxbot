@@ -37,6 +37,8 @@ type Message = {
   video?: File;
   video_note?: File;
   animation?: File;
+  reply_to_message?: Message;
+  quote?: { text: string };
 };
 type Update = {
   update_id: number;
@@ -344,8 +346,15 @@ export default async function setup(fx: PluginApi) {
         text: (messages.map((m) => m.text ?? m.caption ?? "").find(Boolean) ?? "").replace(/^\/start\s+(\S+)$/, "$1"),
         files: messages.flatMap((m) => files(tg, m)),
         at: first.date * second,
+        replyTo: replyOf(first),
       })
       .catch(log("Couldn't hand a message to gateways"));
+  }
+  // The message a reply is to, or the part of it the owner quoted.
+  function replyOf(m: Message) {
+    const to = m.reply_to_message;
+    const name = to?.from ? [to.from.first_name, to.from.last_name].filter(Boolean).join(" ") || to.from.username || "" : "";
+    return to ? { name, text: m.quote?.text ?? to.text ?? to.caption ?? "" } : undefined;
   }
   function files(tg: Tg, m: Message): Got[] {
     const one = (f: File | undefined, name: string, type: string): Got[] => (f ? [{ name: f.file_name ?? name, type: f.mime_type ?? type, size: f.file_size ?? 0, bytes: () => download(tg, f) }] : []);

@@ -66,8 +66,13 @@ export type Gateways = {
    * `shared` marks a message in a place other people are in, such as a channel of a Discord server, which `place` names
    * for put: `where` names it for the bot, such as "#general in My server", `handle` is the sender's own name there,
    * such as "@sam", and `mentioned` is whether it calls on the bot, with an @mention of it or a reply to it. Gateways
-   * answers the owner there, and others when the owner lets it; it doesn't count anyone's as ignored. */
-  heard(gateway: string, message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean } }): Promise<void>;
+   * answers the owner there, and others when the owner lets it; it doesn't count anyone's as ignored.
+   * `replyTo`, since 0.15.0, is the message it replies to, when it's a reply: who wrote it, by the name people there see,
+   * and its words, which the bot gets with it. */
+  heard(
+    gateway: string,
+    message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean }; replyTo?: { name: string; text: string } },
+  ): Promise<void>;
   /** A button pressed: what to say back, briefly, such as "Allowed". */
   pressed(gateway: string, press: { from: string; button: string }): Promise<string>;
   /** For other plugins, such as subagents: the room a session is, a bot's conversation in a place others are in, or
