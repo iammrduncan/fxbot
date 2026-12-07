@@ -20,6 +20,17 @@ const view = "1024";
 const intents = { all: 37377, direct: 4097 };
 const content = { on: 1 << 18, limited: 1 << 19 };
 const ephemeral = 64;
+// The commands Discord lists when the owner types "/". In a server only those who can manage it see them (1 << 5), and
+// only the owner's use counts anywhere. `contexts`: 0 a server, 1 the bot's direct messages.
+const commands = [
+  { name: "listen", description: "Answer every message in this channel", contexts: [0] },
+  { name: "mentions", description: "Answer only messages that call on the bot in this channel", contexts: [0] },
+  { name: "stop", description: "Stop what the bot is doing", contexts: [0, 1] },
+  { name: "fresh", description: "Start the bot's conversation here over", contexts: [0, 1] },
+  { name: "help", description: "What works here", contexts: [0, 1] },
+  { name: "compact", description: "Sum up the chat and go on", contexts: [1] },
+  { name: "bots", description: "Your bots, and where each one is", contexts: [1] },
+].map((c) => ({ ...c, type: 1, integration_types: [0], default_member_permissions: "32" }));
 const quiet = { allowed_mentions: { parse: [] }, flags: 4 };
 // Close codes that stop until the token changes.
 const stops: Record<number, string> = {
@@ -53,7 +64,7 @@ type Message = {
   mention_roles?: string[];
   referenced_message?: { author?: User } | null;
 };
-type Interaction = { id: string; token: string; type: number; data?: { custom_id?: string }; user?: User; member?: { user: User } };
+type Interaction = { id: string; token: string; type: number; data?: { custom_id?: string; name?: string }; user?: User; member?: { user: User; nick?: string | null }; channel_id?: string; guild_id?: string };
 type Application = { id: string; name: string; bot_public: boolean; flags: number };
 // A bot's channel, and the webhook it speaks through there.
 type Hook = { bot: string; channel: string; id: string; token: string };
@@ -164,6 +175,7 @@ export default async function setup(fx: PluginApi) {
           got = await rest<Application>("PATCH", "/applications/@me", { flags: got.flags | content.limited }).catch((error) => (log("Couldn't turn on message content")(error), got));
         if (mine !== generation) return;
         [app, full] = [got, Boolean(got.flags & (content.on | content.limited))];
+        void listCommands(got.id).catch(log("Couldn't give Discord the commands"));
         return void open(mine);
       } catch (error) {
         if (refused(error, 401)) return void (problem = stops[4004]);
@@ -171,6 +183,12 @@ export default async function setup(fx: PluginApi) {
         await sleep(wait, fx.signal);
       }
     }
+  }
+  // Discord's list of the commands, set only when it isn't what Discord has, since it counts the ones it makes each day.
+  async function listCommands(id: string) {
+    const have = await rest<{ name: string; description: string; contexts?: number[] | null; default_member_permissions?: string | null }[]>("GET", `/applications/${id}/commands`);
+    const same = (c: (typeof commands)[number]) => have.some((h) => h.name === c.name && h.description === c.description && String(h.contexts ?? []) === String(c.contexts) && h.default_member_permissions === c.default_member_permissions);
+    if (have.length !== commands.length || !commands.every(same)) await rest("PUT", `/applications/${id}/commands`, commands);
   }
   const install = () => `https://discord.com/oauth2/authorize?client_id=${app?.id ?? ""}&scope=bot+applications.commands&permissions=${permissions}&integration_type=0`;
 
@@ -464,6 +482,7 @@ export default async function setup(fx: PluginApi) {
   // A press: answered within Discord's 3 seconds, with nothing shown, since gateways changes its message. Anyone
   // else's is told the bot is private.
   async function press(i: Interaction) {
+    if (i.type === 2) return command(i);
     if (i.type !== 3) return;
     const user = i.member?.user ?? i.user;
     const answer = (body: unknown) => rest("POST", `/interactions/${i.id}/${i.token}/callback`, body, { bot: false }).catch(log("Couldn't answer a press"));
@@ -476,6 +495,35 @@ export default async function setup(fx: PluginApi) {
     const said = (await gateways()?.pressed("discord", { from: user.id, button: i.data.custom_id.slice(3) }).catch((error: Error) => error.message)) ?? "";
     if (said && !shownByMessage.has(said) && app)
       await rest("POST", `/webhooks/${app.id}/${i.token}`, { content: said.slice(0, 1900), flags: ephemeral }, { bot: false }).catch(log("Couldn't answer a press"));
+  }
+
+  // A command from Discord's list goes to gateways as the owner's typed one, and gateways answers in the channel. Until
+  // then Discord shows "thinking" to the owner alone. Anyone else's is told it's the owner's.
+  async function command(i: Interaction) {
+    const user = i.member?.user ?? i.user;
+    const channel = i.channel_id;
+    const name = i.data?.name ?? "";
+    if (!user || !channel || !app || !commands.some((c) => c.name === name)) return;
+    const answer = (data: unknown, type = 4) => rest("POST", `/interactions/${i.id}/${i.token}/callback`, { type, data }, { bot: false });
+    const tell = (content: string) => answer({ content, flags: ephemeral }).catch(log("Couldn't answer a command"));
+    if (user.id !== owner) return tell(owner ? "Only the bot's owner can use this." : "This bot isn't paired with fxbot yet. Pair it in fxbot's Settings › Gateways.");
+    const guild = i.guild_id ? guilds.get(i.guild_id) : undefined;
+    const others = Boolean(i.guild_id && !hookIn(channel));
+    const room = others ? guild?.channels.get(channel) : undefined;
+    if (!others && (name === "listen" || name === "mentions")) return tell("That's for your servers' other channels. Here the bot answers every message of yours.");
+    if (others && (!guild || !room)) return tell("The bot answers in a server's channels, not in threads.");
+    await answer({ flags: ephemeral }, 5);
+    if (!i.guild_id) dm = channel;
+    const said = { from: user.id, id: i.id, text: `/${name}`, files: [], at: Date.now() };
+    await gateways()
+      ?.heard(
+        "discord",
+        others
+          ? { ...said, name: i.member?.nick || user.global_name || user.username, place: `#${channel}`, shared: { where: `#${room!.name ?? "a channel"} in ${guild!.name}`, handle: `@${user.username}`, mentioned: true } }
+          : { ...said, name: user.global_name || user.username, place: i.guild_id ? channel : "" },
+      )
+      .catch(log("Couldn't hand a command to gateways"));
+    await rest("DELETE", `/webhooks/${app.id}/${i.token}/messages/@original`, undefined, { bot: false }).catch(log("Couldn't clear a command's answer"));
   }
 
   // Messages out. Each channel's requests one after another, 1.2 seconds after the one before ended, through
