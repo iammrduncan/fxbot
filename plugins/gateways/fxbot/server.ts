@@ -699,7 +699,26 @@ export default async function setup(fx: PluginApi) {
     }
   }
 
-  fx.provide({ heard, pressed });
+  // For other plugins, such as subagents: the room a session is, if it's one, and a plugin's message into it, such as a
+  // subagent's report, which the bot answers in the room's place. It waits for a turn that's running there.
+  async function roomOf(session: string) {
+    const [room] = await fx.sql<Room[]>`select * from rooms where session = ${session}`;
+    return room ? { gateway: room.gateway, place: room.place, bot: room.bot, where: room.where } : null;
+  }
+  async function wake(session: string, message: { text: string; label?: string; messageId?: string }) {
+    const [room] = await fx.sql<Room[]>`select * from rooms where session = ${session}`;
+    if (!room) throw new Error("That session isn't a room's.");
+    if (typeof message?.text !== "string" || !message.text.trim()) throw new Error("text is required");
+    const messageId = message.messageId ?? `gateways-${randomUUID()}`;
+    await fx.sql`insert into origins (message_id, gateway, place) values (${messageId}, ${room.gateway}, ${room.place}) on conflict (message_id) do nothing`;
+    const f = followRoom(room);
+    await f.ready;
+    await sendSoon(room.bot, { session, text: message.text, label: message.label?.slice(0, 80), messageId });
+    await fx.sql`update rooms set at = now() where id = ${room.id}`;
+    f.nudge();
+  }
+
+  fx.provide({ heard, pressed, roomOf, wake });
   fx.on("dependents", () => (tell(), void sync()));
   // Each second, permissions and the apps as they are now, since core tells gateways of an app added, updated, or
   // removed, but not of one starting. Each minute, the places.

@@ -65,7 +65,7 @@ const restarted = "It was cut off when fxbot or this plugin restarted.";
 // What a subagent is told, after the bot's own instructions. Each paragraph is one line.
 const rules = (r: Pick<Row, "id" | "name">) =>
   [
-    `You're working as a subagent, called ${r.name}: you, started from your chat with the owner or a chat room to do one task in the background, in a session of your own. Nobody is watching, so decide what you can, and say what you assumed.`,
+    `You're working as a subagent, called ${r.name}: you, started from one of your chats to do one task in the background, in a session of your own. Nobody is watching, so decide what you can, and say what you assumed.`,
     "If you need something only your chat knows, or find something it should hear before you finish, tell it with subagents_tell, and carry on with what you can. An answer, if one comes, reaches you as you work: don't stop to wait for it. Your chat may also send you a change to your task the same way.",
     "You haven't seen the chat that started you. The task is all you know of it. Use your tools, computer, skills, and memories as the task needs, and do what it says and no more. What you'd normally ask the owner about first, such as sending, buying, signing in, or deleting, don't do: say in your report what you'd do and why, and your chat can ask them. Your chat also decides what to remember, and who else to tell.",
     `Other subagents of yours may be working on your computer at the same time, and so may you, in your chat. The shell is yours at any time. The desktop and the terminal take turns, so a call there may wait for another's turn: work in the shell meanwhile when you can. Look before you act on the desktop, since another may have changed it. Your browser commands already use a tab of your own: stay in it. Keep your files in ~/subagents/s${r.id}/ and leave the rest alone.`,
@@ -138,12 +138,17 @@ export default async function setup(fx: PluginApi) {
   type Calls = { callOf(session: string): Promise<unknown | null>; wake?(session: string, message: { text: string; label?: string; shown?: string; messageId?: string }): Promise<unknown> };
   const calls = () => fx.need<Calls>("phone");
   const onCall = async (session: string) => Boolean(calls()?.wake && (await calls()!.callOf(session).catch(() => null)));
-  // What a subagent sends back: to the room or the call it was started from, or else the bot's own chat.
+  // Gateways, when it's added: a bot answering people in a chat app's channel starts subagents there too, and their tells
+  // and report come back into that conversation, which shows in the channel (gateways 0.1.0). Kept as a room's.
+  const chatApps = () => fx.need<Rooms>("gateways");
+  const inChatApp = async (session: string) => Boolean(chatApps()?.wake && (await chatApps()!.roomOf(session).catch(() => null)));
+  // What a subagent sends back: to the room, the channel, or the call it was started from, or else, once that's gone, the
+  // bot's own chat.
   async function back(r: Row, message: { messageId: string; label: string; shown: string; text: string }) {
     const call = r.call_session ? calls() : null;
     if (r.call_session && call?.wake) return void (await call.wake(r.call_session, message));
-    const room = r.room_session ? rooms() : null;
-    if (r.room_session && room?.wake) return void (await room.wake(r.room_session, message));
+    for (const host of r.room_session ? [rooms(), chatApps()] : [])
+      if (host?.wake && (await host.roomOf(r.room_session!).catch(() => null))) return void (await host.wake(r.room_session!, message));
     await fx.chats.send(r.bot, { ...message, steer: true });
   }
   // One of the bot's subagents, by its name or its id: the newest of that name.
@@ -288,12 +293,13 @@ export default async function setup(fx: PluginApi) {
   const started = (r: Row) => `Started ${r.name} (s:${r.id}), on "${r.title}". Its report comes to you when it ends, with the others this turn starts. Tell the owner what you started, and carry on.`;
   fx.tool({
     name: "start",
+    offered: (chat) => ["own", "chat-rooms", "phone", "gateways"].includes(chat),
     description:
       "Start a subagent: you, run again in the background on one task, in a session of your own, while you carry on here. It has your tools, " +
       "computer, skills, and memories, but hasn't seen this chat: put everything it needs in task, such as names, dates, ids, files in your " +
       "library, and what to hand back. It can't ask you or the owner anything. Its report reaches you on its own, with those of the others this " +
       "turn starts, once they've all ended: don't wait or check for it. Start several for parallel work, each with its own part. Only in your " +
-      "chat with the owner, a chat room, or a call with them. The skill subagents says how to split work and write a task.",
+      "chat with the owner, a chat room, a call with them, or a chat app's channel. The skill subagents says how to split work and write a task.",
     inputSchema: {
       type: "object",
       properties: {
@@ -305,9 +311,9 @@ export default async function setup(fx: PluginApi) {
     idempotent: true,
     async execute(input: Input, call) {
       if (sessions.has(call.session)) return "You're a subagent: do this part yourself.";
-      const room = await inRoom(call.session);
+      const room = (await inRoom(call.session)) || (await inChatApp(call.session));
       const phoned = !room && (await onCall(call.session));
-      if (!room && !phoned && !(await ownChat(call))) return "Subagents start only in your chat with the owner, in a chat room, or on a call.";
+      if (!room && !phoned && !(await ownChat(call))) return "Subagents start only in your chat with the owner, in a chat room, on a call, or in a chat app's channel.";
       const title = text(input.title).replace(/\s+/g, " ");
       const task = text(input.task);
       if (!title || title.length > most.title) return "Give a title of up to 80 characters.";
@@ -385,6 +391,7 @@ export default async function setup(fx: PluginApi) {
   const said = (words: unknown) => (typeof words === "string" && words.trim() && words.length <= most.words ? words.trim() : "");
   fx.tool({
     name: "message",
+    offered: (chat) => chat !== fx.name,
     description:
       "Send one of your working subagents a message, by its name or id: an answer to what it asked you, or a change to its task. It reads it at its next step, and carries on.",
     inputSchema: {
@@ -409,6 +416,7 @@ export default async function setup(fx: PluginApi) {
   });
   fx.tool({
     name: "tell",
+    offered: (chat) => chat === fx.name,
     description:
       "Only as a subagent: tell your chat, where the owner talks with you, what can't wait for your report: a question only it can answer, or a finding it should act on now. It reaches your chat at once, and you carry on. An answer, if one comes, reaches you as you work. At most 5 times.",
     inputSchema: { type: "object", properties: { text: { type: "string", description: "What to tell it, up to 4,000 characters" } }, required: ["text"] },

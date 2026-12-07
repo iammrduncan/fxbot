@@ -64,4 +64,10 @@ export type Gateways = {
   heard(gateway: string, message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean } }): Promise<void>;
   /** A button pressed: what to say back, briefly, such as "Allowed". */
   pressed(gateway: string, press: { from: string; button: string }): Promise<string>;
+  /** For other plugins, such as subagents: the room a session is, a bot's conversation in a place others are in, or
+   * null. */
+  roomOf(session: string): Promise<{ gateway: string; place: string; bot: string; where: string } | null>;
+  /** A plugin's message into a room, such as a subagent's report, which the bot answers in the room's place. It waits
+   * for a turn running there. */
+  wake(session: string, message: { text: string; label?: string; messageId?: string }): Promise<void>;
 };
