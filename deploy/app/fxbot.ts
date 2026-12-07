@@ -920,6 +920,9 @@ async function main() {
     }
     case "computer":
       return computerCommand(args[0]);
+    case "herdr":
+      // The container release's door, which the app doesn't need.
+      return console.log("The app runs as you, so the herdr plugin reaches your herdr itself, with nothing to open. herdr is herdr's terminal app, installed as you with: curl -fsSL https://herdr.dev/install.sh | sh. sudo fxbot herdr on is for fxbot in containers on a server.");
     case "uninstall":
       return uninstall(args);
     case "version":

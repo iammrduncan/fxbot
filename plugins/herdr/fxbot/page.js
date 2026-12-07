@@ -999,12 +999,7 @@ function Tab() {
 					children: [
 						"fxbot can't reach herdr",
 						state.error ? `: ${state.error}` : ".",
-						" On the machine, run ",
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
-							className: "font-mono",
-							children: "sudo fxbot herdr on"
-						}),
-						"."
+						state.fix ? ` ${state.fix}` : ""
 					]
 				})]
 			}),

@@ -23,9 +23,9 @@ Add it from **Plugins**. It needs fxbot 0.11.0 or newer, which has its door. It 
 
 ## Reaching herdr
 
-The plugin runs only herdr's CLI:
-- **Through the door,** when its socket exists. In a release install, `sudo fxbot herdr on` opens it, from `deploy/herdr-door` in fxbot's own repository: it checks every word of each command, and runs the allowed ones as herdr's user. It reads a pane, or types into one, only when herdr says an agent is in it. Its `terminal` runs herdr's client for the page, with its own copy of `terminal.py`.
-- **Directly,** otherwise: a checkout run by herdr's own user.
+The plugin runs only herdr's CLI, from herdr's terminal app (`curl -fsSL https://herdr.dev/install.sh | sh`), not the Herdr desktop app, a separate program:
+- **Through the door,** when its socket exists. In the container release, `sudo fxbot herdr on` opens it, from `deploy/herdr-door` in fxbot's own repository: it checks every word of each command, and runs the allowed ones as herdr's user. It reads a pane, or types into one, only when herdr says an agent is in it. Its `terminal` runs herdr's client for the page, with its own copy of `terminal.py`.
+- **Directly,** otherwise: the app, and a checkout run by herdr's own user. Its command is the `herdr` setting, else `herdr` on fxbot's PATH, in `~/.local/bin`, or in Homebrew's folder, since the app runs fxbot with a PATH of its own.
 
 ## Each bot's machines
 
@@ -41,7 +41,7 @@ A bot reaches every machine herdr has, and any it adds later, until you pick its
 | `watches` | The most prompts waiting for an answer at once, 1 to 16 | `8` |
 | `sync` | How often, in seconds, the list of agents for `@herdr:` tags syncs, 30 to 3,600 | `60` |
 | `door` | The door's socket, as fxbot sees it | `/var/lib/fxbot/control/herdr.sock` |
-| `herdr` | herdr's command, for a checkout | `herdr` |
+| `herdr` | herdr's command, when fxbot runs as herdr's user, as the app does | `herdr`, found as above |
 
 A value outside its range means its default, with a line in the plugin's log.
 

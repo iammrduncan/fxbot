@@ -268,7 +268,7 @@ Opens the [herdr](/docs/how-to/work-with-herdr-agents/) plugin's door to herdr (
 
 | Option | What it does |
 | --- | --- |
-| `--user <login>` | herdr's user. Default `root` |
+| `--user <login>` | herdr's user. By default, the one who ran `sudo`, when herdr is theirs, else `root` |
 | `--read-only` | Bots list and read agents, and send no work and start none |
 
 ### fxbot uninstall

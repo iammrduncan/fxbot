@@ -1,8 +1,8 @@
 import { execFile, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { connect } from "node:net";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import type { PluginApi } from "@fxbot/sdk";
@@ -26,6 +26,9 @@ const isAgent = (r: Row): r is Agent => "target" in r;
 const limits = { hours: [1, 24, 4], lines: [20, 400, 80], watches: [1, 16, 8], sync: [30, 3600, 60] } as const;
 const kindsByDefault = "claude, codex, opencode, pi";
 const doorByDefault = "/var/lib/fxbot/control/herdr.sock";
+// A release's container reaches herdr only through the door. The app and a checkout run herdr's command themselves.
+const inContainer = existsSync("/run/.containerenv") || existsSync("/.dockerenv");
+const openDoor = "On the machine, run: sudo fxbot herdr on";
 // The workspace the plugin makes on a machine for the agents its bots start. It's found by the id the plugin kept,
 // never by this label alone, so an owner's own workspace can't be taken for it.
 const workspaceLabel = "fxbot bots";
@@ -79,6 +82,20 @@ export default async function setup(fx: PluginApi) {
   }
   const list = (raw: string | undefined, fallback = "") => (raw ?? fallback).split(",").map((one) => one.trim()).filter(Boolean);
   const door = () => (fx.settings.door ?? "").trim() || doorByDefault;
+  const me = process.env.USER || userInfo().username;
+  // herdr's command: the setting, else herdr on fxbot's PATH, else where herdr's installer or Homebrew puts it, since the
+  // app runs fxbot with a PATH of its own.
+  function herdrCommand() {
+    const set = (fx.settings.herdr ?? "").trim();
+    if (set && set !== "herdr") return set;
+    for (const folder of [...(process.env.PATH ?? "").split(":").filter(Boolean), join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"]) {
+      try {
+        accessSync(join(folder, "herdr"), constants.X_OK);
+        return join(folder, "herdr");
+      } catch {}
+    }
+    return "herdr";
+  }
   const kinds = () => list(fx.settings.kinds, kindsByDefault);
 
   // Everything running, so an unload ends it. A watch's row stays working, and the next load picks it up.
@@ -122,14 +139,20 @@ export default async function setup(fx: PluginApi) {
         stop.signal.addEventListener("abort", () => socket.destroy());
       }).then(done);
     return new Promise<Said>((resolve) => {
-      execFile((fx.settings.herdr ?? "").trim() || "herdr", words, { signal: stop.signal, maxBuffer: most.output, encoding: "utf8" }, (error, stdout, stderr) => {
+      execFile(herdrCommand(), words, { signal: stop.signal, maxBuffer: most.output, encoding: "utf8" }, (error, stdout, stderr) => {
         if (stop.signal.aborted) return resolve({ ok: false, code: "no_answer", message: "herdr didn't answer in time." });
         if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT")
-          return resolve({ ok: false, code: "unreachable", message: "fxbot can't reach herdr. On the machine, run: sudo fxbot herdr on" });
+          return resolve({
+            ok: false,
+            code: "unreachable",
+            message: inContainer
+              ? `fxbot can't reach herdr from its container. ${openDoor}`
+              : `herdr isn't installed for ${me}, the user fxbot runs as. Install herdr's terminal app as ${me}: curl -fsSL https://herdr.dev/install.sh | sh. The Herdr desktop app is a separate program, which fxbot doesn't use.`,
+          });
         const said = parse(stdout || stderr, Boolean(error));
         // herdr's server isn't running for the user fxbot runs as: it isn't running at all, or it's another user's.
         if (!said.ok && (said.code === "server_not_running" || /permission denied/i.test(said.message)))
-          return resolve({ ok: false, code: "unreachable", message: `fxbot can't reach herdr's server as ${process.env.USER || "this user"}: ${said.message} Run fxbot as herdr's user, or install a release and run sudo fxbot herdr on.` });
+          return resolve({ ok: false, code: "unreachable", message: `fxbot can't reach herdr's server as ${me}: ${said.message} ${inContainer ? openDoor : `Start herdr as ${me}, or run fxbot as herdr's user.`}` });
         resolve(said);
       });
     }).then(done);
@@ -708,7 +731,7 @@ export default async function setup(fx: PluginApi) {
     const path = door();
     const how = existsSync(path) ? "door" : "cli";
     // Each machine asked at once: herdr's own `machine status` asks them one after another, about 3 seconds for 9.
-    const up = (said: Said): Said => (said.ok && said.result?.running === false ? { ok: false, code: "unreachable", message: "herdr's server isn't running." } : said);
+    const up = (said: Said): Said => (said.ok && said.result?.running === false ? { ok: false, code: "unreachable", message: "herdr's server isn't running: start herdr." } : said);
     const [server, opened, labels] = await Promise.all([herdr(["status", "server", "--json"]).then(up), how === "door" ? herdr(["door"]) : null, machines()]);
     const saved = await Promise.all(labels.map(async (label) => {
       const said = up(await herdr(on(label, "status", "server", "--json")));
@@ -719,6 +742,8 @@ export default async function setup(fx: PluginApi) {
       how: server.ok ? how : "none",
       door: path,
       error: server.ok ? null : server.message,
+      // What to do, when the error doesn't say.
+      fix: server.ok || !inContainer || server.message.includes(openDoor) ? null : `${openDoor}.`,
       version: server.ok ? (server.result?.version ?? null) : null,
       readOnly: opened?.ok ? Boolean(opened.result?.door?.readOnly) : null,
       user: opened?.ok ? (opened.result?.door?.user ?? null) : null,
@@ -878,7 +903,7 @@ export default async function setup(fx: PluginApi) {
     } else {
       // herdr's client started in one of herdr's own panes would be inside it, so the pane's own variables go.
       const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^HERDR_(PANE_ID|TAB_ID|WORKSPACE_ID|ENV|STARTUP_CWD)$/.test(name)));
-      const command = (fx.settings.herdr ?? "").trim() || "herdr";
+      const command = herdrCommand();
       const child = spawn("python3", ["-I", join(import.meta.dirname, "terminal.py"), String(rows), String(cols), command, ...(pane ? ["agent", "attach", pane] : [])], { env, stdio: ["pipe", "pipe", "pipe"] });
       let said = "";
       child.stdout.on("data", drawn);

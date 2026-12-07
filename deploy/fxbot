@@ -396,8 +396,18 @@ computer() {
 # herdr's door for the herdr plugin: a socket in the control folder, which the app's container already sees, that runs a
 # short list of herdr's commands as herdr's user, from this release's herdr-door (docs/phases/herdr.md). Only root opens
 # it: the app can't ask for it, since it lets bots send work to the agents herdr runs here and on its saved machines.
+# herdr's command for a user: on their login PATH, or where herdr's installer puts it.
+herdr_of() {
+  local home bin
+  home=$(getent passwd "$1" | cut -d: -f6 || true)
+  [ -n "$home" ] || return 1
+  bin=$(runuser -u "$1" -- bash -lc 'command -v herdr' 2>/dev/null | tail -n 1 || true)
+  [ -n "$bin" ] || [ ! -x "$home/.local/bin/herdr" ] || bin=$home/.local/bin/herdr
+  [ -n "$bin" ] && echo "$bin"
+}
+
 herdr_door() {
-  local to=${1:-} user=root read_only="" home bin group label unit=/etc/systemd/system/fxbot-herdr
+  local to=${1:-} user="" read_only="" home bin group label who app one unit=/etc/systemd/system/fxbot-herdr
   shift || true
   while [ $# -gt 0 ]; do
     case $1 in
@@ -418,11 +428,26 @@ herdr_door() {
     on) ;;
     *) die "name on or off: sudo fxbot herdr on [--user <login>] [--read-only], or sudo fxbot herdr off" ;;
   esac
+  # Unnamed, herdr's user is the one who ran sudo, when herdr is theirs, else root.
+  who=$user
+  if [ -z "$user" ]; then
+    user=root who=root
+    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+      who="$SUDO_USER or root"
+      ! herdr_of "$SUDO_USER" >/dev/null || user=$SUDO_USER
+    fi
+  fi
   home=$(getent passwd "$user" | cut -d: -f6 || true)
   [ -n "$home" ] || die "there's no user $user. Name herdr's user: sudo fxbot herdr on --user <login>"
-  bin=$(runuser -u "$user" -- bash -lc 'command -v herdr' 2>/dev/null | tail -n 1 || true)
-  [ -n "$bin" ] || [ ! -x "$home/.local/bin/herdr" ] || bin=$home/.local/bin/herdr
-  [ -n "$bin" ] || die "herdr isn't installed for $user. Install it from https://herdr.dev, or name its user with --user"
+  bin=$(herdr_of "$user" || true)
+  if [ -z "$bin" ]; then
+    # The Herdr desktop app, from herdr.dev's download page, is another program, with no herdr command.
+    app=""
+    for one in ${SUDO_USER:-} "$user"; do
+      [ -z "$app" ] && [ -e "$(getent passwd "$one" | cut -d: -f6)/.local/bin/herdr-app" ] && app=" $one has the Herdr desktop app, a separate program that fxbot doesn't use."
+    done
+    die "herdr isn't installed for $who.$app Install herdr's terminal app as the user who runs your agents, without sudo: curl -fsSL https://herdr.dev/install.sh | sh. Then run this again, or name that user: sudo fxbot herdr on --user <login>"
+  fi
   # As the door runs it: herdr's user, its home, and nothing else from this shell.
   as_door() { runuser -u "$user" -- env -i HOME="$home" USER="$user" LOGNAME="$user" PATH=/usr/local/bin:/usr/bin:/bin "$bin" "$@"; }
   as_door status server --json 2>/dev/null | grep -q '"running": *true' || die "herdr's server isn't running for $user. Start herdr, then run this again"

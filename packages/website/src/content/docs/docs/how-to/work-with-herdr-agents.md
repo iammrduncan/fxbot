@@ -6,19 +6,29 @@ description: "Bots see the coding agents herdr runs, on fxbot's machine and on h
 [herdr](https://herdr.dev) runs coding agents, such as Claude Code and Codex, in terminal panes, on your machine and on the machines you saved in it. With the herdr plugin, a bot sees those agents, reads what they show, sends them work, starts new ones, answers their questions when you say so, and hears back when one is done. You see each agent's terminal in fxbot, and type into it.
 
 1. Add **herdr** from **Plugins**, on **Browse**. It isn't in **Essentials**. It needs fxbot 0.11.0 or newer, and tags need Messages 0.2.1.
-2. Let fxbot reach herdr, below.
+2. Install herdr's terminal app, and let fxbot reach it, below.
 3. Choose each bot's machines, below, or leave them all on.
 4. Ask a bot: "What are my agents doing?", "Have the Codex on lab-2 run the tests and tell me what fails", or "Start a Claude in ~/api and have it review the open diff."
 
 ## Let fxbot reach herdr
 
-**A release install** runs fxbot in a container, which can't reach herdr. Open the plugin's door to it, on the machine:
+The plugin works with herdr's terminal app, the `herdr` command. Install it as the user who runs your agents, without `sudo`, then start herdr once, so its server runs:
+
+```sh
+curl -fsSL https://herdr.dev/install.sh | sh
+```
+
+herdr.dev's download page leads with the Herdr desktop app. That's a separate program, on herdr-core, whose agents herdr's terminal app doesn't see, and fxbot doesn't use it.
+
+**The app on your computer** runs fxbot as you, so the plugin reaches your herdr itself, with nothing to open. It looks for `herdr` on fxbot's PATH, in `~/.local/bin`, where herdr's installer puts it, and in Homebrew's folder. For one anywhere else, set the plugin's `herdr` setting to its path.
+
+**The container release, on a server,** runs fxbot in a container, which can't reach herdr. Open the plugin's door to it, on the machine:
 
 ```sh
 sudo fxbot herdr on
 ```
 
-It runs as root, and herdr runs as root there. When herdr runs as another user, name it:
+It needs root to add the door's socket to systemd. The door runs herdr as you, the user who ran `sudo`, when herdr is yours, and as root only when it isn't. To name another user:
 
 ```sh
 sudo fxbot herdr on --user <login>

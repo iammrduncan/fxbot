@@ -767,7 +767,8 @@ function Tab() {
           <p className="text-muted-foreground">{how}</p>
         ) : (
           <p className="text-destructive">
-            fxbot can't reach herdr{state.error ? `: ${state.error}` : "."} On the machine, run <code className="font-mono">sudo fxbot herdr on</code>.
+            fxbot can't reach herdr{state.error ? `: ${state.error}` : "."}
+            {state.fix ? ` ${state.fix}` : ""}
           </p>
         )}
       </div>
