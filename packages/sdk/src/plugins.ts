@@ -510,6 +510,8 @@ export async function createPlugins(options: {
     }
     await unload(plugin);
     await load(plugin);
+    // One that needs it, which loaded again while it was down, as when both change at once, runs now.
+    if (plugin.loaded) await startWith(plugin.record.name);
     await tell([...before, ...needsOf(plugin.record)]);
     onChange();
   }
