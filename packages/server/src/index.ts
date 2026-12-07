@@ -346,6 +346,19 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     if (method === "DELETE") return json(res, 200, (await fxbot.profiles.memories.remove(id, extra), ok));
     return fail(405, "method not allowed");
   }
+  // A bot's past sessions (docs/_completed/phases/past-sessions.md): the list, one, its stream, a message, and Stop.
+  if (resource === "profiles" && id && action === "sessions") {
+    const query = url.searchParams;
+    if (!extra && method === "GET") return json(res, 200, await fxbot.profiles.sessions(id, { before: query.get("before") ?? undefined, limit: Number(query.get("limit")) || undefined }));
+    if (extra && !more && method === "GET") return json(res, 200, await fxbot.profiles.session(id, extra));
+    if (extra && more === "messages" && method === "POST") return json(res, 200, await fxbot.send(id, await body(req, 12 << 20), { session: extra }));
+    if (extra && more === "stop" && method === "POST") return json(res, 200, (await fxbot.profiles.stop(id, extra), ok));
+    if (extra && more === "stream" && method === "GET") {
+      const end = await fxbot.sessionEnd(id, extra);
+      return ndjson(req, res, end, await fxbot.sessionStream(id, extra, Number(query.get("cursor") ?? 0)));
+    }
+    return fail(404, "not found");
+  }
   if (resource !== "profiles" || extra !== undefined) return fail(404, "not found");
 
   if (!id) {
@@ -380,25 +393,29 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     return json(res, 200, await fxbot.profiles.skills(id));
   } else if (action === "stream" && method === "GET") {
     const end = await fxbot.streamEnd(id);
-    const lines = Readable.fromWeb((await fxbot.stream(id, Number(url.searchParams.get("cursor") ?? 0), url.searchParams.get("session") ?? undefined)) as ReadableStream<Uint8Array>);
-    // A long chat's replay is mostly repeated JSON, which gzip makes many times smaller for a phone. Each write is
-    // flushed, so a new line still arrives at once.
-    const gzip = acceptsGzip(req);
-    res.writeHead(200, {
-      "content-type": "application/x-ndjson",
-      "cache-control": "no-store",
-      "x-fxbot-end": String(end),
-      ...(gzip ? { "content-encoding": "gzip", vary: "accept-encoding" } : {}),
-    }).flushHeaders();
-    // Replays from the cursor up to x-fxbot-end, then stays open for new lines. A closed response cancels the stream.
-    // Every 25 seconds a blank line, which clients skip, crosses it too. A device that went away without closing its
-    // connection, as a phone that sleeps or loses its network can, is found when a write to it fails, so its reader
-    // goes, where a quiet chat kept it until fxbot restarted. And a proxy that cuts a quiet connection keeps this one.
-    const beat = new PassThrough();
-    const timer = setInterval(() => beat.writable && beat.write("\n"), 25_000);
-    return (gzip ? pipeline(lines, beat, createGzip({ flush: constants.Z_SYNC_FLUSH }), res) : pipeline(lines, beat, res)).catch(() => {}).finally(() => clearInterval(timer));
+    return ndjson(req, res, end, await fxbot.stream(id, Number(url.searchParams.get("cursor") ?? 0), url.searchParams.get("session") ?? undefined));
   }
   return fail(action ? 404 : 405, action ? "not found" : "method not allowed");
+}
+
+// A chat's lines as NDJSON. A long chat's replay is mostly repeated JSON, which gzip makes many times smaller for a phone.
+// Each write is flushed, so a new line still arrives at once.
+function ndjson(req: IncomingMessage, res: ServerResponse, end: number, stream: globalThis.ReadableStream<Uint8Array>) {
+  const lines = Readable.fromWeb(stream as ReadableStream<Uint8Array>);
+  const gzip = acceptsGzip(req);
+  res.writeHead(200, {
+    "content-type": "application/x-ndjson",
+    "cache-control": "no-store",
+    "x-fxbot-end": String(end),
+    ...(gzip ? { "content-encoding": "gzip", vary: "accept-encoding" } : {}),
+  }).flushHeaders();
+  // Replays from the cursor up to x-fxbot-end, then stays open for new lines. A closed response cancels the stream.
+  // Every 25 seconds a blank line, which clients skip, crosses it too. A device that went away without closing its
+  // connection, as a phone that sleeps or loses its network can, is found when a write to it fails, so its reader
+  // goes, where a quiet chat kept it until fxbot restarted. And a proxy that cuts a quiet connection keeps this one.
+  const beat = new PassThrough();
+  const timer = setInterval(() => beat.writable && beat.write("\n"), 25_000);
+  return (gzip ? pipeline(lines, beat, createGzip({ flush: constants.Z_SYNC_FLUSH }), res) : pipeline(lines, beat, res)).catch(() => {}).finally(() => clearInterval(timer));
 }
 
 // The built page. Paths that are not files get index.html, so the app's routes load.

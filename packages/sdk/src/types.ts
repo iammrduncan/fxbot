@@ -93,6 +93,27 @@ export type UpdateStatus = {
 export type Upload = { name: string; type: string; url?: string; data?: string };
 // What a message sends. The same `messageId` again reaches the same turn and runs nothing new.
 export type Message = { text: string; messageId: string; files?: Upload[] };
+
+// One of a bot's past sessions (docs/_completed/phases/past-sessions.md): one of its own chats that ended, or a session a
+// plugin started for it, such as a chat app's channel, a call, a subagent, a routine's run, or a dream.
+export type PastSession = {
+  id: string;
+  /** "own", for one of the bot's own chats, or the name of the plugin that started it. */
+  kind: string;
+  /** What the plugin named it, such as "Discord #general", or null. */
+  label: string | null;
+  /** The bot's title for it, or else its first words. `titled` says which. */
+  title: string;
+  titled: boolean;
+  started: string;
+  last: string;
+  /** How many messages were said in it, by anyone. */
+  said: number;
+  /** Why the owner can't write in it, such as its provider not being the bot's now. Left out when they can. */
+  why?: string;
+  /** The summary an own chat began from, when it was kept. Only on one session, not in the list. */
+  handoff?: string;
+};
 // libfx's stream leaves out a prompt that is not plain text, so fxbot keeps what such a message sent.
 export type Sent = { input: string; files: Upload[]; plugin?: string | null; via?: string | null };
 

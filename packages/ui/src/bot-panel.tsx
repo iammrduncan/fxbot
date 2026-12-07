@@ -4,7 +4,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useIsMobile } from "@/hooks/use-mobile";
-import type { LibraryItem, Profile, Provider } from "@fxbot/sdk/client";
+import type { LibraryItem, PastSession, Profile, Provider } from "@fxbot/sdk/client";
 import { client } from "./client.ts";
 import { Preview, Thumb } from "./library.tsx";
 import { follow } from "./nav.ts";
@@ -62,7 +62,7 @@ export function BotPanel({ profile, profiles, panel, version }: { profile: Profi
         </Button>
       </div>
       <TabsContent value="details" className="min-h-0 overflow-y-auto pb-4">
-        <Details profile={profile} />
+        <Details profile={profile} version={version} />
       </TabsContent>
       <TabsContent value="library" className="min-h-0 overflow-y-auto pb-4">
         <BotLibrary profile={profile} profiles={profiles} version={version} />
@@ -89,7 +89,7 @@ export function BotPanel({ profile, profiles, panel, version }: { profile: Profi
   );
 }
 
-function Details({ profile }: { profile: Profile }) {
+function Details({ profile, version }: { profile: Profile; version: number }) {
   const [provider, setProvider] = useState<Provider | null>(null);
   useEffect(() => {
     client.providers.list().then((list) => setProvider(list.find((p) => p.id === profile.provider) ?? null), () => {});
@@ -112,7 +112,77 @@ function Details({ profile }: { profile: Profile }) {
       <a href={`/profiles/${profile.id}/edit`} onClick={follow} className={`${buttonVariants({ variant: "outline" })} justify-self-start`}>
         Edit
       </a>
+      <PastSessions profile={profile} version={version} />
     </div>
+  );
+}
+
+// What a past session was: one of the bot's own chats, or the plugin that started it, as the Plugins page names it, with
+// the name the plugin gave it.
+export const kindOf = ({ kind, label }: PastSession) =>
+  kind === "own" ? "Chat" : [kind.charAt(0).toUpperCase() + kind.slice(1).replace(/-/g, " "), label].filter(Boolean).join(" · ");
+
+// When a session was last said in: minutes or hours ago, yesterday, then its date.
+function ago(iso: string) {
+  const ms = Date.now() - Date.parse(iso);
+  if (ms < 60_000) return "just now";
+  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} min ago`;
+  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)} h ago`;
+  const day = new Date(iso);
+  const yesterday = new Date(Date.now() - 86_400_000);
+  if (day.toDateString() === yesterday.toDateString()) return "yesterday";
+  return day.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(day.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+}
+
+// The bot's past sessions (docs/_completed/phases/past-sessions.md): its own chats that ended and the sessions plugins
+// started for it, newest first. 5 show, and "Show more" 20 more, reading the next page when the loaded ones run out.
+// Each opens in the chat, to read and write in.
+function PastSessions({ profile, version }: { profile: Profile; version: number }) {
+  const [sessions, setSessions] = useState<PastSession[] | null>(null);
+  const [next, setNext] = useState<string | null>(null);
+  const [shown, setShown] = useState(5);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    client.profiles.sessions(profile.id).then(
+      (page) => (setSessions(page.sessions), setNext(page.next), setError("")),
+      (e: Error) => setError(e.message),
+    );
+  }, [profile.id, profile.sessionId, version]);
+  if (error) return <p className="text-sm text-destructive">{error}</p>;
+  if (!sessions?.length) return null;
+  async function more() {
+    const want = shown + 20;
+    setShown(want);
+    if (!next || sessions!.length >= want) return;
+    try {
+      const page = await client.profiles.sessions(profile.id, { before: next });
+      setSessions((current) => [...(current ?? []), ...page.sessions]);
+      setNext(page.next);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  return (
+    <section aria-label="Past sessions" className="rounded-xl border">
+      <h3 className="px-3 pt-2.5 pb-1 text-sm font-medium">Past sessions</h3>
+      <ul>
+        {sessions.slice(0, shown).map((session) => (
+          <li key={session.id}>
+            <a href={`/profiles/${profile.id}/sessions/${session.id}`} onClick={follow} className="grid gap-0.5 px-3 py-1.5 text-sm hover:bg-muted/50">
+              <span className="truncate">{session.title}</span>
+              <span className="truncate text-xs text-muted-foreground">
+                {kindOf(session)} · {ago(session.last)}
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {(sessions.length > shown || next) && (
+        <button type="button" onClick={more} className="w-full border-t px-3 py-2 text-left text-sm text-muted-foreground hover:text-foreground">
+          Show more
+        </button>
+      )}
+    </section>
   );
 }
 

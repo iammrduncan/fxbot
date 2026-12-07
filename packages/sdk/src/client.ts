@@ -12,6 +12,7 @@ import type {
   LibraryQuery,
   LocalServer,
   Message,
+  PastSession,
   Model,
   NewProvider,
   OAuthAttempt,
@@ -72,6 +73,8 @@ export type StreamOptions = {
   cursor?: number;
   /** The session `cursor` is in. When the chat has moved from it, the stream is the moved line alone. */
   session?: string;
+  /** `session` is one of the bot's past sessions, which never moves. */
+  past?: boolean;
   /** Stops the stream. */
   signal?: AbortSignal;
   /** Hears the connection drop and come back. A drop says why: the server's error, or what answered in its place, or
@@ -110,7 +113,7 @@ export function createClient({ baseUrl = "", onVersion }: ClientOptions = {}) {
   // Every line of a bot's chat from `cursor` on, then each new one, until `signal` aborts. After a dropped
   // connection it asks again from the last cursor it read, every 2 seconds. A `moved` line, when the chat starts over,
   // is the last: a cursor of the old session means nothing in the new one.
-  async function* stream(id: string, { cursor = 0, session, signal, onConnection, onCaughtUp }: StreamOptions = {}): AsyncGenerator<StreamLine> {
+  async function* stream(id: string, { cursor = 0, session, past, signal, onConnection, onCaughtUp }: StreamOptions = {}): AsyncGenerator<StreamLine> {
     let epoch = 0;
     while (!signal?.aborted) {
       // Only a stream that couldn't open, or broke, is a lost connection. One the server closed, such as while a bot's
@@ -118,7 +121,12 @@ export function createClient({ baseUrl = "", onVersion }: ClientOptions = {}) {
       let failed = false;
       let why = unreachable;
       try {
-        const res = await fetch(`${baseUrl}/api/profiles/${id}/stream?${new URLSearchParams({ cursor: String(cursor), ...(session ? { session } : {}) })}`, { signal });
+        const res = await fetch(
+          past && session
+            ? `${baseUrl}/api/profiles/${id}/sessions/${encodeURIComponent(session)}/stream?${new URLSearchParams({ cursor: String(cursor) })}`
+            : `${baseUrl}/api/profiles/${id}/stream?${new URLSearchParams({ cursor: String(cursor), ...(session ? { session } : {}) })}`,
+          { signal },
+        );
         if (!res.ok || !res.body) {
           why = answered(res.status, await res.text().catch(() => ""));
           throw new Error(why);
@@ -179,8 +187,13 @@ export function createClient({ baseUrl = "", onVersion }: ClientOptions = {}) {
       update: (id: string, fields: ProfileUpdate) => call<Profile>(`/profiles/${id}`, "PATCH", fields),
       // The owner's order for some bots: the whole list comes back in its new order.
       order: (ids: string[]) => call<Profile[]>("/profiles/order", "PUT", { ids }),
-      // Stops the turn running in the bot's chat.
-      stop: (id: string) => call<{ ok: true }>(`/profiles/${id}/stop`, "POST"),
+      // Stops the turn running in the bot's chat, or in one of its past sessions.
+      stop: (id: string, session?: string) => call<{ ok: true }>(session ? `/profiles/${id}/sessions/${encodeURIComponent(session)}/stop` : `/profiles/${id}/stop`, "POST"),
+      // The bot's past sessions, newest first, 20 at a time: `next` is the next page's `before`, or null at the end.
+      sessions: (id: string, { before, limit }: { before?: string; limit?: number } = {}) =>
+        call<{ sessions: PastSession[]; next: string | null }>(`/profiles/${id}/sessions?${new URLSearchParams({ ...(before ? { before } : {}), ...(limit ? { limit: String(limit) } : {}) })}`),
+      // One of them, with the handoff an own chat began from, when it was kept.
+      session: (id: string, session: string) => call<PastSession>(`/profiles/${id}/sessions/${encodeURIComponent(session)}`),
       remove: (id: string) => call<{ ok: true }>(`/profiles/${id}`, "DELETE"),
       // Finished turns from the bot's chats before its current one, oldest first.
       earlier: (id: string) => call<Turn[]>(`/profiles/${id}/earlier`),
@@ -278,7 +291,9 @@ export function createClient({ baseUrl = "", onVersion }: ClientOptions = {}) {
     },
     // Resolves once the server has stored the message; the reply arrives on the stream.
     // `handled` says a plugin took the message, and no turn runs.
-    send: (id: string, message: Message) => call<{ messageId: string; sessionId: string; handled?: true }>(`/profiles/${id}/messages`, "POST", message),
+    // With `session`, to one of the bot's past sessions.
+    send: (id: string, message: Message, { session }: { session?: string } = {}) =>
+      call<{ messageId: string; sessionId: string; handled?: true }>(session ? `/profiles/${id}/sessions/${encodeURIComponent(session)}/messages` : `/profiles/${id}/messages`, "POST", message),
     stream,
   };
 }

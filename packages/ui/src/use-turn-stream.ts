@@ -17,8 +17,8 @@ export function useVisible() {
 // stream, so a phone in a pocket holds no connection, and opens it again from the last line it read when it's shown.
 // `ready` is false until the chat's lines so far have arrived. When the chat starts over, its stream ends with a moved
 // line, which calls `onMoved`; the page reads the bot again, and its new session is read from the start, with the
-// finished turns left to the earlier chat.
-export function useTurnStream(profileId: string, session: string | null, onMoved: (sessionId?: string) => void) {
+// finished turns left to the earlier chat. With `past`, `session` is one of the bot's past sessions, which never moves.
+export function useTurnStream(profileId: string, session: string | null, onMoved: (sessionId?: string) => void, past = false) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [connected, setConnected] = useState(true);
   // Why the last connection dropped: the server's error, what answered in its place, or that nothing did.
@@ -59,14 +59,14 @@ export function useTurnStream(profileId: string, session: string | null, onMoved
       if (on) holding = true;
     };
     (async () => {
-      for await (const line of client.stream(profileId, { cursor: cursor.current, session, signal: abort.signal, onConnection: connection, onCaughtUp: caughtUp })) {
+      for await (const line of client.stream(profileId, { cursor: cursor.current, session, past, signal: abort.signal, onConnection: connection, onCaughtUp: caughtUp })) {
         if (line.type === "moved") moved.current(line.sessionId);
         else if (holding) held.push(line);
         else show([line]);
       }
     })();
     return () => abort.abort();
-  }, [profileId, session, visible]);
+  }, [profileId, session, past, visible]);
 
   return { turns, setTurns, connected, lost, ready };
 }

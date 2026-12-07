@@ -1,5 +1,5 @@
 import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from "react";
-import { ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, FileTextIcon, LayoutDashboardIcon, Maximize2Icon, MessageCircleDashedIcon, Minimize2Icon, PanelRightIcon, PaperclipIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, PuzzleIcon, SettingsIcon, SquareIcon, StarIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, FileTextIcon, LayoutDashboardIcon, Maximize2Icon, MessageCircleDashedIcon, Minimize2Icon, PanelRightIcon, PaperclipIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, PuzzleIcon, SettingsIcon, SquareIcon, StarIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentGroup, AttachmentMedia, AttachmentTitle, AttachmentTrigger } from "@/components/ui/attachment";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { effortFor, effortKinds, maxPinned, unreachable, type Color, type Fields, type Profile, type Provider, type Shape, type Turn, type Upload } from "@fxbot/sdk/client";
+import { effortFor, effortKinds, maxPinned, unreachable, type Color, type Fields, type PastSession, type Profile, type Provider, type Shape, type Turn, type Upload } from "@fxbot/sdk/client";
 import { client } from "./client.ts";
 import { useReorder } from "./reorder.ts";
 import { maxFiles, maxTogether, readFile, sizeOf } from "./attachments.ts";
@@ -45,7 +45,7 @@ import { LookDialog, type BotLook } from "./look-picker.tsx";
 import { Fold, PillEntry, type Folded } from "./fold.tsx";
 import { Onboarding } from "./onboarding.tsx";
 import { BesideHost, BesidePanel, useBeside } from "./beside.tsx";
-import { BotPanel, usePanel } from "./bot-panel.tsx";
+import { BotPanel, kindOf, usePanel } from "./bot-panel.tsx";
 import { SidebarGutter, sidebarWidth, useWidth } from "./resize.tsx";
 import { BotMemories } from "./memories.tsx";
 import { PluginsPage, BotPlugins } from "./plugins-page.tsx";
@@ -136,13 +136,13 @@ export function App() {
     go(`/profiles/${profile.id}`);
   };
 
-  const [, top, id, sub] = path.split("/");
+  const [, top, id, sub, session] = path.split("/");
   // The app paints once its first screen is whole: the bots, and on a chat its messages. Until then it's laid out but
   // hidden, so nothing flashes in as it loads. After that, a chat hides only its own messages while it loads.
   // Where first-run setup is up to, null once it's over, and undefined until the settings are read.
   const [firstRun, setFirstRun] = useState<string | null>();
   const [chatShown, setChatShown] = useState(false);
-  const onChat = top === "profiles" && Boolean(id) && sub === undefined;
+  const onChat = top === "profiles" && Boolean(id) && (sub === undefined || (sub === "sessions" && Boolean(session)));
   const whole = (profiles !== null || Boolean(offline)) && (firstRun !== undefined || Boolean(offline)) && (!onChat || chatShown);
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -169,6 +169,8 @@ export function App() {
   else if (path === "/plugins" || path === "/addons") screen = <PluginsPage profiles={profiles} />;
   else if (top === "profiles" && id && sub === "edit") screen = <ProfileForm key={id} id={id} onSaved={refresh} />;
   else if (top === "profiles" && id && sub === undefined) screen = <Chat key={id} id={id} profiles={profiles} onChange={refresh} onShown={() => setChatShown(true)} />;
+  // One of the bot's past sessions, to read and write in (docs/_completed/phases/past-sessions.md).
+  else if (top === "profiles" && id && sub === "sessions" && session) screen = <Chat key={`${id}/${session}`} id={id} past={session} profiles={profiles} onChange={refresh} onShown={() => setChatShown(true)} />;
   else if (pluginRoute) screen = pluginRoute.beside ? <BesideHost>{pluginRoute.screen}</BesideHost> : pluginRoute.screen;
   else screen = <Header title="Not found" />;
 
@@ -676,13 +678,17 @@ function useSettled(element: { current: HTMLElement | null }, ready: boolean) {
   return settled;
 }
 
-function Chat({ id, profiles, onChange, onShown }: { id: string; profiles: Profile[] | null; onChange: () => void; onShown: () => void }) {
+// A bot's chat, or with `past`, one of its past sessions, which the owner reads and writes in as a chat. The bot's chat
+// goes on beside it. A past session shows no earlier chats, and no plugin's places in its header or box.
+function Chat({ id, past, profiles, onChange, onShown }: { id: string; past?: string; profiles: Profile[] | null; onChange: () => void; onShown: () => void }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState("");
   const [profileVersion, setProfileVersion] = useState(0);
-  // Its unsent message, kept until it's sent (drafts.ts).
-  const [draft, setDraft] = useState(() => draftOf(id));
-  useEffect(() => keepDraft(id, draft), [id, draft]);
+  // Its unsent message, kept until it's sent (drafts.ts), and a past session's apart from the bot's chat.
+  const draftKey = past ? `${id}/${past}` : id;
+  const [draft, setDraft] = useState(() => draftOf(draftKey));
+  useEffect(() => keepDraft(draftKey, draft), [draftKey, draft]);
+  const [pastSession, setPastSession] = useState<PastSession | null>(null);
   const [attached, setAttached] = useState<Upload[]>([]);
   const attachedNow = useRef(attached);
   const updateAttached = (files: Upload[]) => {
@@ -701,8 +707,8 @@ function Chat({ id, profiles, onChange, onShown }: { id: string; profiles: Profi
     if (sessionId) setProfile((current) => current && { ...current, sessionId });
     reread();
   };
-  const session = profile?.sessionId ?? null;
-  const { turns, setTurns, connected, lost, ready } = useTurnStream(id, session, moved);
+  const session = past ?? profile?.sessionId ?? null;
+  const { turns, setTurns, connected, lost, ready } = useTurnStream(id, session, moved, Boolean(past));
   // The turns there when the chat caught up, which aren't scroll anchors: see Thread.
   const replayed = useRef<Set<string> | null>(null);
   if (ready && !replayed.current) replayed.current = new Set(turns.map((turn) => turn.messageId));
@@ -742,13 +748,17 @@ function Chat({ id, profiles, onChange, onShown }: { id: string; profiles: Profi
   // their summary and its chat_history search.
   const [earlier, setEarlier] = useState<Turn[]>([]);
   const earlierFirst = earlierFrom ?? Math.max(0, earlier.length - turnsAtOnce);
-  const switched = Boolean(profile?.handoff);
+  const switched = Boolean(profile?.handoff) && !past;
   const [earlierRead, setEarlierRead] = useState(false);
   useEffect(() => {
     if (switched) client.profiles.earlier(id).then(setEarlier, () => {}).finally(() => setEarlierRead(true));
   }, [id, switched, profile?.sessionId]);
-  // A bot with no provider cannot send: it points to Settings instead of offering the composer.
-  const stuck = !profile || !profile.provider;
+  // The handoff the chat began from: the bot's, or a past own chat's that was kept.
+  const handoff = past ? pastSession?.handoff : profile?.handoff;
+  // A bot with no provider cannot send: it points to Settings instead of offering the composer. Nor can a past session
+  // that ran on another provider, which says why in the composer's place.
+  const why = past ? pastSession?.why : undefined;
+  const stuck = !profile || !profile.provider || (Boolean(past) && (!pastSession || Boolean(why)));
 
   // On a narrow screen the box's buttons fold behind one, and open in a row above the text, so the text has the width.
   const [tools, setTools] = useState(false);
@@ -797,6 +807,10 @@ function Chat({ id, profiles, onChange, onShown }: { id: string; profiles: Profi
   // taken a message, and as replies finish.
   const finished = turns.filter((turn) => turn.done).length;
   const running = turns.some((turn) => !turn.done);
+  // A past session, read again as its turns end, for its title.
+  useEffect(() => {
+    if (past) client.profiles.session(id, past).then(setPastSession, (e: Error) => setError(e.message));
+  }, [id, past, finished]);
   useEffect(() => {
     if (finished) onChange();
   }, [finished]); // Only the count matters; onChange is a new function on every render.
@@ -811,10 +825,11 @@ function Chat({ id, profiles, onChange, onShown }: { id: string; profiles: Profi
     const pending = { messageId, text, files, reply: "", done: false };
     setTurns((all) => (all.some((t) => t.messageId === messageId) ? all.map((t) => (t.messageId === messageId ? pending : t)) : [...all, pending]));
     try {
-      const { sessionId, handled } = await client.send(id, { text, messageId, files: files.map(({ name, type, data }) => ({ name, type, data })) });
+      const { sessionId, handled } = await client.send(id, { text, messageId, files: files.map(({ name, type, data }) => ({ name, type, data })) }, past ? { session: past } : {});
       if (handled) setTurns((all) => all.map((t) => (t.messageId === messageId ? { ...t, done: true, handled } : t)));
-      // A message that started the chat over answers from the new session.
-      if (following.current && following.current !== sessionId) moved(sessionId);
+      // A message that started the chat over answers from the new session. A past session never moves.
+      if (past) {
+      } else if (following.current && following.current !== sessionId) moved(sessionId);
       else setProfile((current) => current && { ...current, sessionId });
       onChange();
     } catch (e) {
@@ -862,7 +877,7 @@ function Chat({ id, profiles, onChange, onShown }: { id: string; profiles: Profi
   // The chat paints once it's whole: its lines, the turns from before a provider switch, and the code, diagrams, and
   // images that finish after the first render. Until then it's hidden. A chat that can't load shows what there is, with the problem.
   // Earlier chats are waited for only when they show at once, above a chat short enough to show whole.
-  const whole = Boolean(error) || (profile !== null && (!profile.sessionId || ready || !connected) && (!profile.handoff || earlierRead || first > 0));
+  const whole = Boolean(error) || (profile !== null && (!session || ready || !connected) && (!switched || earlierRead || first > 0));
   const settled = useSettled(viewport, whole);
   // While the chat loads, its bot bounces where the chat will be, after a moment, so a slow link isn't a blank page.
   const [slow, setSlow] = useState(false);
@@ -884,9 +899,28 @@ function Chat({ id, profiles, onChange, onShown }: { id: string; profiles: Profi
             <Blob {...profile} size={72} busy />
           </div>
         )}
-        {/* The sidebar already shows which bot this is, and whether it is busy, so the name stays only for screen readers. */}
-        <Header title={<span className="sr-only">{profile?.name ?? "Chat"}</span>}>
-          {profile && <Place pick={(places) => places.header} props={{ bot: profile }} />}
+        {/* The sidebar already shows which bot this is, and whether it is busy, so the name stays only for screen readers.
+            A past session's header names it, with a way back to the bot's chat. */}
+        <Header
+          lead={
+            past && (
+              <a href={`/profiles/${id}`} onClick={follow} aria-label={`Back to ${profile?.name ?? "the bot"}'s chat`} className={buttonVariants({ variant: "ghost", size: "icon" })}>
+                <ArrowLeftIcon />
+              </a>
+            )
+          }
+          title={
+            past ? (
+              <span className="flex min-w-0 items-baseline gap-2">
+                <span className="truncate">{pastSession?.title ?? "…"}</span>
+                {pastSession && <span className="shrink-0 truncate text-sm font-normal text-muted-foreground">{kindOf(pastSession)}</span>}
+              </span>
+            ) : (
+              <span className="sr-only">{profile?.name ?? "Chat"}</span>
+            )
+          }
+        >
+          {profile && !past && <Place pick={(places) => places.header} props={{ bot: profile }} />}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button variant="ghost" size="icon" aria-label="Bot panel" aria-expanded={panel.open && !beside.path} onClick={() => (beside.path ? (beside.close(), panel.setOpen(true)) : panel.setOpen(!panel.open))}>
@@ -914,9 +948,9 @@ function Chat({ id, profiles, onChange, onShown }: { id: string; profiles: Profi
           >
             {empty ? (
               <>
-                {profile?.handoff && (
+                {handoff && (
                   <div className="px-4">
-                    <Handoff text={profile.handoff} />
+                    <Handoff text={handoff} />
                   </div>
                 )}
                 {profile && !profile.provider ? (
@@ -944,7 +978,7 @@ function Chat({ id, profiles, onChange, onShown }: { id: string; profiles: Profi
                 <MessageScrollerViewport ref={viewport} onScroll={showEarlier}>
                   <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-4">
                     {first === 0 && <Thread turns={earlier.slice(earlierFirst)} name={profile?.name} color={profile?.color} skills={skillNames} />}
-                    {first === 0 && profile?.handoff && <Handoff text={profile.handoff} />}
+                    {first === 0 && handoff && <Handoff text={handoff} />}
                     <Thread turns={turns.slice(first)} name={profile?.name} color={profile?.color} skills={skillNames} retry={(turn) => send(turn.text, turn.messageId, turn.files ?? [])} anchored={(messageId) => ready && !replayed.current?.has(messageId)} />
                   </MessageScrollerContent>
                 </MessageScrollerViewport>
@@ -958,7 +992,8 @@ function Chat({ id, profiles, onChange, onShown }: { id: string; profiles: Profi
                 <Place pick={(places) => places.chat} props={{ bot: profile, reload: reread }} />
               </div>
             )}
-            <form ref={form} onSubmit={submit} className="relative mx-auto w-full max-w-3xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            {why && <p className="mx-auto w-full max-w-3xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm text-muted-foreground">{why}</p>}
+            <form ref={form} onSubmit={submit} className={`relative mx-auto w-full max-w-3xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))] ${why ? "hidden" : ""}`}>
               <SkillMenu picker={skills} />
               {notice && <p className="px-4 pb-2 text-sm text-destructive">{notice}</p>}
               {/* Wraps so the files take the first row and the text and buttons the second; the buttons stay at the bottom as the text grows. */}
@@ -982,7 +1017,7 @@ function Chat({ id, profiles, onChange, onShown }: { id: string; profiles: Profi
                   <Suspense fallback={null}>
                     <FormatButton />
                   </Suspense>
-                  {profile && <Place pick={(places) => places.composer} props={{ bot: profile, setDraft, attach: (files: File[]) => void attach(files) }} />}
+                  {profile && !past && <Place pick={(places) => places.composer} props={{ bot: profile, setDraft, attach: (files: File[]) => void attach(files) }} />}
                 </InputGroupAddon>
                 <InputGroupAddon align="inline-start" className="pb-1.5 sm:hidden">
                   <InputGroupButton size="icon-sm" className="rounded-full" aria-label={tools ? "Hide the buttons" : "More: attach files and more"} aria-expanded={tools} onClick={() => setTools(!tools)}>
@@ -1022,7 +1057,7 @@ function Chat({ id, profiles, onChange, onShown }: { id: string; profiles: Profi
                   )}
                   {/* With a turn running, a message joins it, and an empty box can stop it. */}
                   {running && !draft.trim() && !attached.length && !skills.picked.length ? (
-                    <InputGroupButton variant="default" size="icon-sm" className="rounded-full" aria-label="Stop" onClick={() => void client.profiles.stop(id).catch(() => {})}>
+                    <InputGroupButton variant="default" size="icon-sm" className="rounded-full" aria-label="Stop" onClick={() => void client.profiles.stop(id, past).catch(() => {})}>
                       <SquareIcon className="fill-current" />
                     </InputGroupButton>
                   ) : (

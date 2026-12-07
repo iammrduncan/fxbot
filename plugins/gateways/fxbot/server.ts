@@ -260,7 +260,9 @@ export default async function setup(fx: PluginApi) {
       const f = followRoom(room);
       await f.ready;
       try {
-        await sendSoon(bot.id, { session: room.session, label: `${m.name} on ${g.label}`.slice(0, 80), text: words, files, messageId });
+        // fxbot's page, where the owner can open the conversation, shows it without the intro, which is for the bot.
+        const shown = [`${context}${who}: ${text}`, ...notes].join("\n");
+        await sendSoon(bot.id, { session: room.session, label: `${m.name} on ${g.label}`.slice(0, 80), text: words, shown, files, messageId });
         await fx.sql`update rooms set at = now() where id = ${room.id}`;
         return f.nudge();
       } catch (error) {

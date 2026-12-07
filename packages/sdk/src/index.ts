@@ -6,6 +6,7 @@ import { compactAsk, compactCommand, createHistory, freshAsk, freshCommand, idle
 import { createLibrary, pdf } from "./library.ts";
 import { createMcp } from "./mcp.ts";
 import { createMemories } from "./memories.ts";
+import { createPast } from "./past.ts";
 import { began } from "./move-sessions.ts";
 import type { PluginMachine } from "./plugin-api.ts";
 import { createPlugins } from "./plugins.ts";
@@ -354,24 +355,49 @@ export async function createFxbot(options: FxbotOptions) {
     [...[history.tool, ...memories.tools, ...library.tools, ...(skills.any() ? [skills.tool] : [])].map((tool) => packages.wrap(tool, true)), ...(await mcp.tools()).map((tool) => packages.wrap(tool)), ...packages.tools()].map(keepAnswer);
   // The bot each session is for, and its chat: "own", the bot's own, or the plugin that started it. So its model is sent
   // that bot's tools alone, and only those offered there. Each session is opened for its bot below, and one a restart
-  // left running is found by its row.
+  // left running is found by its row, as is one of the bot's own chats that ended.
   const sessionBots = new Map<string, { bot: string; chat: string }>();
+  // The sessions a turn the owner sent from the bot's past sessions runs in, each with its message.
+  const ownersTurns = new Map<string, string>();
   async function botOf(sessionId: string) {
     if (!sessionBots.has(sessionId)) {
       const [row] = await store.sql<{ bot: string; chat: string }[]>`select profile_id as bot, plugin as chat from plugin_sessions where id = ${sessionId}
-        union all select id, 'own' from profiles where session_id = ${sessionId} limit 1`;
+        union all select id, 'own' from profiles where session_id = ${sessionId}
+        union all select profile_id, 'own' from own_chats where id = ${sessionId} limit 1`;
       if (row) sessionBots.set(sessionId, row);
     }
     return sessionBots.get(sessionId);
   }
   // What a session's model is sent of the agents' tools: none of a plugin, MCP server, or skill that's off for its bot,
-  // and with team memories off, memory tools that say nothing of the team's.
+  // and with team memories off, memory tools that say nothing of the team's. One of the bot's own chats that ended is the
+  // chat "past", and so is any session while a turn the owner sent it from the bot's past sessions runs there.
   async function toolsFor(sessionId: string): Promise<ToolView | undefined> {
     const { bot, chat } = (await botOf(sessionId)) ?? {};
     if (!bot || !chat) return undefined;
-    return { hidden: new Set([...packages.offFor(bot), ...packages.notIn(chat), ...mcp.offFor(bot), ...skills.offFor(bot)]), changed: (await memories.teamFor(bot)) ? new Map() : memories.teamless };
+    const here = ownersTurns.has(sessionId) || (chat === "own" && (await store.profiles.get(bot))?.sessionId !== sessionId) ? "past" : chat;
+    return { hidden: new Set([...packages.offFor(bot), ...packages.notIn(here), ...mcp.offFor(bot), ...skills.offFor(bot)]), changed: (await memories.teamFor(bot)) ? new Map() : memories.teamless };
   }
   const providers = await createProviders({ store, secretKey: key, durability: sessions.durability, vercelClientId, hfClientId: options.hfClientId, catalog, fetch, tools: await toolsNow(), toolsFor });
+  const past = createPast({ store, providers });
+  // What waits on a session: for its turns to end, or for the owner's turn there to.
+  const waiters = new Map<string, Set<() => void>>();
+  const waitOn = (sessionId: string) => new Promise<void>((done) => (waiters.get(sessionId) ?? waiters.set(sessionId, new Set()).get(sessionId)!).add(done));
+  function wake(sessionId: string) {
+    for (const done of waiters.get(sessionId) ?? []) done();
+    waiters.delete(sessionId);
+  }
+  async function quiet(sessionId: string) {
+    while (live.has(sessionId)) await waitOn(sessionId);
+  }
+  // A plugin's message to a session where the owner's turn runs goes after it, so its turn has the plugin's tools.
+  async function afterOwner(sessionId: string) {
+    while (ownersTurns.has(sessionId)) await waitOn(sessionId);
+  }
+  function unmark(sessionId: string, messageId?: string | null) {
+    if (!messageId || ownersTurns.get(sessionId) !== messageId) return;
+    ownersTurns.delete(sessionId);
+    wake(sessionId);
+  }
   // Vectors that rows lack, from where Settings says, in the background.
   embeddings.nudge();
   let retooling = Promise.resolve();
@@ -393,6 +419,13 @@ export async function createFxbot(options: FxbotOptions) {
   // began, the bot's own: not in a room's session, a subagent's, or another plugin's, which never had that chat.
   const instructionsFor = (profile: StoredProfile, sessionId = profile.sessionId) =>
     [profile.instructions, profile.handoff && sessionId === profile.sessionId ? `${profile.handoff}\n\nSearch earlier messages with chat_history.` : ""].filter(Boolean);
+
+  // What a bot reads in a session the owner opened from its past sessions: one of its own chats that ended, or a session
+  // a plugin started, whose place the turn doesn't reach.
+  const pastNotes = {
+    own: "This is one of your earlier chats with the owner, which they opened again to carry on. Your current chat with them goes on separately.",
+    plugin: "The owner opened this conversation in fxbot and writes to you here. What you say now shows only to them, in fxbot: nothing reaches the conversation's place, such as a chat app, a call, or a room.",
+  };
 
   // Each message a bot reads starts with when it was sent, so it can tell what's old: a chat can sit for days, and what
   // it said then reads as if it came just before.
@@ -435,12 +468,14 @@ export async function createFxbot(options: FxbotOptions) {
     return runs;
   }
 
-  async function open(profile: StoredProfile, sessionId: string, messageId?: string, level?: string) {
+  async function open(profile: StoredProfile, sessionId: string, messageId?: string, level?: string, earlier?: { own: boolean; handoff: string | null }) {
     const model = await modelFor(profile);
     const agent = await providers.agentFor(profile.provider, model);
     const window = await providers.contextWindow(profile.provider, model).catch(() => undefined);
     const share = (part: number) => (window ? Math.floor(window * part * 4) : 8000);
     let instructions = instructionsFor(profile, sessionId);
+    // A turn the owner sends from the bot's past sessions says where it is, and an own chat's handoff goes with it.
+    if (earlier) instructions.push(earlier.own ? [pastNotes.own, earlier.handoff].filter(Boolean).join("\n\n") : pastNotes.plugin);
     let room = 64 * 1024 - Buffer.byteLength(instructions.join("\n\n"));
     let catalog = skills.catalog(profile.id, share(0.01));
     const size = (text: string) => Buffer.byteLength(text) + (instructions.length ? 2 : 0);
@@ -664,11 +699,14 @@ export async function createFxbot(options: FxbotOptions) {
       return;
     } finally {
       if (mine) {
+        // At once, so a plugin's message that waited for the owner's turn goes on.
+        unmark(sessionId, turn.messageId);
         await thought();
         for (const [callId, call] of calls) await called(callId, call, "[stopped]");
         count(id, -1);
         const entry = live.get(sessionId);
         if (entry && !--entry.turns) live.delete(sessionId);
+        if (!live.has(sessionId)) wake(sessionId);
         if (resumed.get(sessionId) === turn) resumed.delete(sessionId);
         drop(sessionId, turn.messageId);
         if ([...steers.values()].some((steer) => steer.session === sessionId)) void readNext(id, sessionId).catch((error) => console.error("Could not read a steered turn:", error));
@@ -898,6 +936,10 @@ export async function createFxbot(options: FxbotOptions) {
     if (left.length) await store.sql`update pills set given_with = 'handoff' where id in ${store.sql(left.map((r) => r.id))}`;
     const sessionId = await (await providers.agentFor(provider, "")).newSessionId();
     const saved = (await store.profiles.update(profile.id, { provider, model, sessionId, handoff })) ?? fail(404, "profile not found");
+    // The chat it leaves is one of the bot's past sessions, with the provider it ran on and the handoff it began from.
+    if (profile.sessionId)
+      await store.sql`insert into own_chats (id, profile_id, provider, handoff) values (${profile.sessionId}, ${profile.id}, ${profile.provider}, ${profile.handoff ?? null}) on conflict (id) do nothing`
+        .catch((error: Error) => console.error(`Could not keep ${profile.name}'s chat in its past sessions: ${error.message}`));
     for (const stream of following.get(profile.id) ?? []) stream.move(sessionId);
     return saved;
   }
@@ -1018,6 +1060,9 @@ export async function createFxbot(options: FxbotOptions) {
   }
   const idleTimer = setInterval(() => void idleSweep().catch((error: Error) => console.error(`Idle compaction: ${error.message}`)), 60_000);
   idleTimer.unref();
+  // Titles for the bots' past sessions, a few each minute (past.ts).
+  const titleTimer = setInterval(() => void past.sweep().catch((error: Error) => console.error(`Titling past sessions: ${error.message}`)), 60_000);
+  titleTimer.unref();
 
   async function switchProvider(profile: StoredProfile, next: string, model: string) {
     compacting.get(profile.id)?.abort();
@@ -1089,6 +1134,21 @@ export async function createFxbot(options: FxbotOptions) {
     const profile = await get(id);
     return profile.sessionId && providers.has(profile.provider) ? sessions.end(profile.sessionId) : 0;
   }
+  // One of the bot's past sessions, as the bot with the provider it ran on while that's added: a session runs only on
+  // its own provider's agent. Its lines from `cursor` on, then each new one, with no moved line; the cursor of its
+  // newest line; and Stop for the turn running in it, whoever started that.
+  async function pastOne(id: string, session: string) {
+    const profile = await get(id);
+    const of = (await past.of(profile, session)) ?? fail(404, "session not found");
+    return of.provider && of.provider !== profile.provider && providers.has(of.provider) ? { ...profile, provider: of.provider } : profile;
+  }
+  async function pastStream(id: string, session: string, cursor = 0): Promise<ReadableStream<Uint8Array>> {
+    if (!Number.isInteger(cursor) || cursor < 0) fail(400, "cursor must be a whole number");
+    return (await lines(await pastOne(id, session), session, cursor)).pipeThrough(new TextEncoderStream());
+  }
+  const pastEnd = async (id: string, session: string) => (await pastOne(id, session), sessions.end(session));
+  const stopPast = async (id: string, session: string) => (await open(await pastOne(id, session), session)).cancel();
+
   // Stops the turn running in the bot's own chat, whoever started it. A message that hadn't joined it runs next.
   async function stopOwn(id: string) {
     const profile = await get(id);
@@ -1105,8 +1165,9 @@ export async function createFxbot(options: FxbotOptions) {
   // A message to a bot's own chat, or to a plugin's session for it. Resolves once libfx has stored the prompt; the reply
   // arrives on the stream. libfx takes at most 8 images, 3.75 MiB each and 6 MiB together. A plugin's message names it,
   // and can show other words and another name in the chat than the model gets, and the owner's words it carries on. One
-  // the owner sent through a plugin, such as a chat app, is theirs, and `via` says which.
-  async function deliver(id: string, { text, messageId, files = [] }: Message, { session, from, shown, label, steer, asked, effort, via }: { session?: string; from?: string; shown?: string; label?: string; steer?: boolean; asked?: string; effort?: string; via?: { plugin: string; label: string } } = {}) {
+  // the owner sent through a plugin, such as a chat app, is theirs, and `via` says which. One the owner sends to a session
+  // from the bot's past sessions is `earlier`: it waits for a turn running there, joins none, and none joins it.
+  async function deliver(id: string, { text, messageId, files = [] }: Message, { session, from, shown, label, steer, asked, effort, via, earlier }: { session?: string; from?: string; shown?: string; label?: string; steer?: boolean; asked?: string; effort?: string; via?: { plugin: string; label: string }; earlier?: boolean } = {}) {
     // A message to the bot's own chat calls off an idle compaction, and waits for any other start-over of it.
     if (!session) {
       compacting.get(id)?.abort();
@@ -1119,7 +1180,14 @@ export async function createFxbot(options: FxbotOptions) {
     if (asked !== undefined && (typeof asked !== "string" || asked.length > 8000)) fail(400, "asked must be text, up to 8,000 characters");
     if (effort !== undefined && (typeof effort !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(effort.trim()))) fail(400, "effort must be a level's name, such as low");
     if (!(await modelFor(profile))) fail(400, "No model. Pick a default model for this bot's provider in Settings, or give the bot one.");
-    if (session) await pluginSession(from!, profile, session);
+    // One of the bot's past sessions, on the provider it ran on.
+    let pastOf: { own: boolean; handoff: string | null } | undefined;
+    if (session && earlier) {
+      const of = (await past.of(profile, session)) ?? fail(404, "session not found");
+      const why = await past.why(profile, of.provider);
+      if (why) fail(409, why);
+      pastOf = { own: of.own, handoff: of.handoff };
+    } else if (session) await pluginSession(from!, profile, session);
     // Saved before the prompt, so a restart still finds the session and every upload knows its chat. A concurrent
     // first send keeps the id already saved.
     else if (!profile.sessionId) profile = (await store.profiles.claimSession(id, await (await providers.agentFor(profile.provider, "")).newSessionId())) ?? fail(404, "profile not found");
@@ -1192,7 +1260,8 @@ export async function createFxbot(options: FxbotOptions) {
       // always, and a plugin's that asks, in the bot's own chat or a session of the plugin's own, unless it has an image,
       // since an image ends the running turn. libfx runs it as the next turn if the running one ended meanwhile, so it's
       // read either way. Nothing is read when it joined.
-      const running = from && (!steer || files.some((f) => f.type.startsWith("image/"))) ? undefined : working.get(sessionId)?.[0];
+      if (session && !pastOf) await afterOwner(sessionId);
+      const running = pastOf || (from && (!steer || files.some((f) => f.type.startsWith("image/")))) ? undefined : working.get(sessionId)?.[0];
       if (running?.steerable && running.messageId !== messageId) {
         const chat = await open(profile, sessionId, messageId);
         steers.set(messageId, { ...sent, session: sessionId });
@@ -1214,9 +1283,15 @@ export async function createFxbot(options: FxbotOptions) {
       // A plugin's session is followed as the bot's own chat is when the plugin steers in it, so a later steer finds its turn.
       const own = session && !steer ? undefined : workingOn(id, messageId, sent);
       if (own && !readers.has(turnKey(sessionId, messageId)) && !working.get(sessionId)?.some((t) => t.messageId === messageId)) working.set(sessionId, [...(working.get(sessionId) ?? []), own]);
+      // The owner's message to a past session waits for a turn running there, such as a chat app's, then runs alone, with
+      // the chat "past"'s tools.
+      if (pastOf) {
+        await quiet(sessionId);
+        ownersTurns.set(sessionId, messageId);
+      }
       // A messageId the session already accepted runs nothing new and resolves to the same ids. A message's own thinking
       // level is its turn's.
-      const chat = await open(profile, sessionId, messageId, effort?.trim());
+      const chat = await open(profile, sessionId, messageId, effort?.trim(), pastOf);
       // In-context pills the chat hasn't given the model go ahead of a message that starts a turn, once. The chat still
       // shows the message alone, from `sent`.
       const carried = await pending(id, sessionId);
@@ -1226,6 +1301,7 @@ export async function createFxbot(options: FxbotOptions) {
       const settled = await Promise.race([turn.result, Promise.resolve(null)]);
       if (settled?.repeated) {
         if (own) drop(sessionId, messageId);
+        unmark(sessionId, messageId);
         return accepted;
       }
       if (carried.length) {
@@ -1242,6 +1318,7 @@ export async function createFxbot(options: FxbotOptions) {
       return accepted;
     } catch (error) {
       if (!session || steer) drop(sessionId, messageId);
+      unmark(sessionId, messageId);
       // libfx throws a TypeError or RangeError for a prompt it refuses, such as an image whose bytes are not its type.
       throw error instanceof TypeError || error instanceof RangeError ? Object.assign(error, { status: 400 }) : error;
     }
@@ -1317,8 +1394,11 @@ export async function createFxbot(options: FxbotOptions) {
         await stopTurns((turn) => turn.bot === id);
         await store.profiles.remove(id);
       },
-      // Stops the turn running in the bot's own chat, whoever started it (stopOwn).
-      stop: (id: string) => stopOwn(id),
+      // Stops the turn running in the bot's own chat, whoever started it (stopOwn), or in one of its past sessions.
+      stop: (id: string, session?: string) => (session ? stopPast(id, session) : stopOwn(id)),
+      // A page of the bot's past sessions, newest first, with the `before` of the next (past.ts), and one of them.
+      sessions: async (id: string, query?: { before?: string; limit?: number }) => past.list(await get(id), query),
+      session: async (id: string, session: string) => (await past.get(await get(id), session)) ?? fail(404, "session not found"),
       // The bot's skills, for the $ and / picker in its chat.
       // Its skills, then its plugins' commands, for the $ and / list.
       // Then the commands: core's, then the plugins', leaving out one that has a core command's name.
@@ -1450,13 +1530,17 @@ export async function createFxbot(options: FxbotOptions) {
       code: (id: string, code: unknown) => providers.signIns.code(id, code),
     },
 
-    // Resolves once libfx has stored the prompt; the reply arrives on the stream.
-    send: (id: string, message: Message) => deliver(id, message),
+    // Resolves once libfx has stored the prompt; the reply arrives on the stream. With `session`, to one of the bot's past
+    // sessions.
+    send: (id: string, message: Message, options: { session?: string } = {}) => deliver(id, message, options.session ? { session: options.session, earlier: true } : {}),
 
     // Every line of the bot's chat from `cursor` on, then each new one (ownStream).
     stream: (id: string, cursor = 0, session?: string) => ownStream(id, cursor, session),
     // The cursor of the newest line in the bot's chat, 0 for none (ownEnd).
     streamEnd: (id: string) => ownEnd(id),
+    // The same for one of the bot's past sessions, which never moves.
+    sessionStream: (id: string, session: string, cursor = 0) => pastStream(id, session, cursor),
+    sessionEnd: (id: string, session: string) => pastEnd(id, session),
 
     // Every bot's files in one place. `file` and `upload` (an image's URL from before the library) return the bytes,
     // or null bytes when `ifNoneMatch` already names them.
@@ -1534,6 +1618,7 @@ export async function createFxbot(options: FxbotOptions) {
     async close() {
       clearInterval(sweep);
       clearInterval(idleTimer);
+      clearInterval(titleTimer);
       await providers.close();
       await Promise.all(saving);
       await packages.close();
