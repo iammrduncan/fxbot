@@ -36,7 +36,7 @@ A chat app's plugin gives only the app: its connection, how a message looks ther
 type Gateway = {
   label: string;                                     // "Telegram"
   missing(): string[];                               // its settings still to fill in
-  status(): { connected: boolean; as?: string; problem?: string };
+  status(): { connected: boolean; as?: string; problem?: string };  // problem: words, with **bold** and [links](https://…)
   pairing(code: string): { link?: string; steps: string };
   owner(account: string | null): void;               // the paired account, at start and on each change
   on?(bot: string): boolean;                         // whether the app's plugin is on for the bot

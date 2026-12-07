@@ -674,3 +674,5 @@ The checks:
 - **What only a person can check:** a real chat app, which is [Telegram and Discord](telegram-and-discord.md)'s.
 
 **Later, 2026-12-06:** the contract's optional `on` and `main`, so a chat app's own switch keeps a bot out of it, and Discord's bot wears the face of the bot its main chat answers as. See [Telegram and Discord](telegram-and-discord.md#what-the-build-changed).
+
+**Later, 2026-12-07:** a status's words, like the pairing steps', take **bold** and [links](https://…), so Discord's install link is a link. See [Telegram and Discord](telegram-and-discord.md#what-the-build-changed).

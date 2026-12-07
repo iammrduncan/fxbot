@@ -21,17 +21,19 @@ function Qr({ text }) {
   return <div className="gw-qr" role="img" aria-label="QR code of the pairing link" dangerouslySetInnerHTML={{ __html: q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }) }} />;
 }
 
-// An app's pairing steps: lines, with **bold** and [links](https://…).
+// An app's words for the owner, its status and its pairing steps, with **bold** and [links](https://…).
+const words = (line) =>
+  line.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\(https:\/\/[^)\s]+\))/).map((part, i) => {
+    const bold = /^\*\*(.+)\*\*$/.exec(part);
+    const link = /^\[(.+)\]\((https:\/\/[^)\s]+)\)$/.exec(part);
+    if (bold) return <strong key={i}>{bold[1]}</strong>;
+    if (link) return <a key={i} className="underline" href={link[2]} target="_blank" rel="noreferrer">{link[1]}</a>;
+    return part;
+  });
+
+// An app's pairing steps: a line each.
 function Steps({ text }) {
-  const parts = (line) =>
-    line.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\(https:\/\/[^)\s]+\))/).map((part, i) => {
-      const bold = /^\*\*(.+)\*\*$/.exec(part);
-      const link = /^\[(.+)\]\((https:\/\/[^)\s]+)\)$/.exec(part);
-      if (bold) return <strong key={i}>{bold[1]}</strong>;
-      if (link) return <a key={i} className="underline" href={link[2]} target="_blank" rel="noreferrer">{link[1]}</a>;
-      return part;
-    });
-  return <div className="grid gap-1">{text.split("\n").map((line, i) => <p key={i}>{parts(line)}</p>)}</div>;
+  return <div className="grid gap-1">{text.split("\n").map((line, i) => <p key={i}>{words(line)}</p>)}</div>;
 }
 
 function Status({ app }) {
@@ -43,9 +45,9 @@ function Status({ app }) {
     <>
       <p className="flex items-center gap-2 text-sm">
         <span className={`gw-dot ${connected ? "gw-on" : ""}`} aria-hidden="true" />
-        {connected ? `Connected${as ? ` as ${as}` : ""}.` : problem || "Not connected."}
+        {connected ? `Connected${as ? ` as ${as}` : ""}.` : problem ? words(problem) : "Not connected."}
       </p>
-      {connected && problem && <p className="text-sm text-muted-foreground">{problem}</p>}
+      {connected && problem && <p className="text-sm text-muted-foreground">{words(problem)}</p>}
     </>
   );
 }

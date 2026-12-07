@@ -486,8 +486,8 @@ export default async function setup(fx: PluginApi) {
     const notes = [
       app.bot_public && "Public Bot is on, so anyone could add this bot to a server. Turn it off on the Bot page",
       !full && "Turn on Message Content Intent on the Bot page. Until then, only direct messages work",
-      !guilds.size && `Add the bot to a server you own: ${install()}`,
-      owner && guilds.size && !servers.length && `None of the bot's servers is yours. Add it to one you own: ${install()}`,
+      !guilds.size && `[Add the bot to a server you own](${install()})`,
+      owner && guilds.size && !servers.length && `None of the bot's servers is yours. [Add it to one you own](${install()})`,
       servers.length > 1 && `Your bots are in ${servers[0].name}, the first of your servers the bot joined`,
     ].filter(Boolean);
     return { connected: true, as: `@${me.username}${servers[0] ? ` in ${servers[0].name}` : ""}`, ...(notes.length ? { problem: `${notes.join(". ")}.` } : {}) };

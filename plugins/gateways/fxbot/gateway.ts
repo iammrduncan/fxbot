@@ -7,8 +7,9 @@ export type Gateway = {
   label: string;
   /** Its own settings still to fill in, by name. Empty when it's ready. */
   missing(): string[];
-  /** Whether it's connected, as whom ("@fxbot_ada_bot"), and what's wrong, in words for the owner. A problem while
-   * connected, such as a setting the app wants changed, shows under the connection. */
+  /** Whether it's connected, as whom ("@fxbot_ada_bot"), and what's wrong, in words for the owner, with **bold** and
+   * [links](https://…) as in the steps. A problem while connected, such as a setting the app wants changed, shows under
+   * the connection. */
   status(): { connected: boolean; as?: string; problem?: string };
   /** How the owner sends a pairing code here: a link that carries it, if the app has one, and the steps, in lines with
    * **bold** and [links](https://…). */

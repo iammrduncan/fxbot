@@ -755,3 +755,9 @@ The checks:
 - **Checked** on a throwaway fxbot against the stand-in Discord, 20 checks. With discord off for the default bot and one other, only the third gets a channel and the direct messages, and a message there naming one of the others goes to it as written. `/bots` and `/help` name the one that answers. Its face goes on the Discord bot with the page's first drawing, and again only for a new look, not after a restart. A switch's change shows at the next sync, and a refusal as too fast is logged and waits.
   - The chat apps' suites from their build pass again on the change: T1's 85 checks, T2's 62, and gateways' 88.
   - Not checked with a real Discord account, and Discord's real limit on avatar changes wasn't measured.
+
+**Later: the install link, as a link** (2026-12-07): after pasting their bot's token, the owner asked: "Can it generate the install link with that token for me to add the bot to my server? For the enabled bot?"
+- It did, but not as a link. Until the bot was in a server, Discord's status on the Gateways tab gave the address itself, in plain text, with the sentence's period after it, which a copy could take along. Only **Pair**'s steps had it as **Add to server**.
+- The tab now reads a status's **bold** and [links](https://…) as it reads the steps', and Discord's two notes link their own words: "Add the bot to a server you own" and "Add it to one you own".
+- It's the app's link, one for all the bots. The direct messages answer as the bot they're for, as above.
+- **Checked** on a throwaway fxbot against the stand-in Discord, in Chromium, 8 checks: the status's words link to the install link and open a new tab, with no address on the page; the steps' link and bold words are as before; and the note goes once the bot is in a server.

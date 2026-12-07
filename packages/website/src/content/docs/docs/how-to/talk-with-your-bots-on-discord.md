@@ -81,5 +81,5 @@ The Gateways tab says what's wrong, beside Discord:
 - **"Discord doesn't accept this token":** reset it on the **Bot** page, and paste the new one.
 - **"Public Bot is on":** turn it off on the **Bot** page. If Discord says a private application can't have a default authorization link, set **Install Link** to **None** on the app's **Installation** page first.
 - **"Turn on Message Content Intent":** turn it on on the **Bot** page. Until then, only the direct messages work.
-- **"Add the bot to a server you own"** or **"None of the bot's servers is yours":** add it with the link in the message, to a server you made.
+- **"Add the bot to a server you own"** or **"None of the bot's servers is yours":** follow the link, and add the bot to a server you made.
 - **"Your bots are in My bots, the first of your servers the bot joined":** the bot is in more than one of your servers. Remove it from the ones you don't want it in.
