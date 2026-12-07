@@ -16,10 +16,12 @@ Every call returns a promise, unless its row says it is synchronous. A call that
 | `profiles.create(fields)` | A new bot. Only `name` is required. `provider` defaults to Settings' `defaultProvider`. The first bot starts pinned. | `Profile` |
 | `profiles.update(id, update)` | Changes any of the fields, `pinned`, and since 0.15.0 `teamMemories` | `Profile` |
 | `profiles.order(ids)` | Sets the owner's order for the bots given, such as the sidebar's list after a drag. The others keep theirs, and ids it doesn't know change nothing. A bot that's pinned or unpinned goes to the end of its group. Since 0.7.0. | `Profile[]`, the whole list in its new order |
-| `profiles.stop(id)` | Stops the turn running in the bot's own chat, whoever started it. A message it hadn't read runs next. Since 0.6.0. | nothing |
+| `profiles.stop(id, session?)` | Stops the turn running in the bot's own chat, whoever started it. A message it hadn't read runs next. Since 0.6.0. With `session`, one of the bot's past sessions, the turn running there, since 0.15.0. | nothing |
 | `profiles.remove(id)` | Removes the bot, its messages, and its memories. Its library items stay, with `null` for the bot. Its libfx session stays in the database. | nothing |
 | `profiles.earlier(id)` | The bot's chats before its current one, which a provider switch leaves behind, as finished turns, oldest first: the newest 400 messages of them. `Turn` is the client's type. | `Turn[]` |
 | `profiles.skills(id)` | The skills the bot has, for a `$` and `/` picker, then the commands of the plugins on for it, with `command: true` | `BotSkill[]` |
+| `profiles.sessions(id, query?)` | The bot's past sessions, newest first by their last message: its own chats that ended, and the sessions plugins started for it, each with something said in it, but its current chat. `query` takes `before`, the `next` of the page before, and `limit`, 20 by default and at most 50. Since 0.15.0. | `{ sessions: PastSession[], next: string \| null }` |
+| `profiles.session(id, session)` | One of them, with `handoff`, the summary an own chat began from, when it was kept. Throws 404 for a session that isn't one of the bot's past sessions. Since 0.15.0. | `PastSession` |
 
 The fields of a bot:
 
@@ -66,9 +68,11 @@ Other keys are ignored. An update also takes `pinned` and `teamMemories`:
 
 | Call | What it does | Returns |
 | --- | --- | --- |
-| `send(id, message)` | Sends a message to the bot. It resolves once libfx has stored the prompt. The reply arrives on the stream. | `{ messageId, sessionId }` |
+| `send(id, message, options?)` | Sends a message to the bot. It resolves once libfx has stored the prompt. The reply arrives on the stream. With `{ session }`, the owner's message goes to one of the bot's past sessions, since 0.15.0: it waits for a turn running there to end, and runs alone, with the tools offered in `"past"`. It throws 409, saying why, for a session that can't be written in, such as one that ran on another provider. | `{ messageId, sessionId }` |
 | `stream(id, cursor = 0, session?)` | Every line of the bot's chat from `cursor` on, as NDJSON, then each new line. Cancel the stream to stop it. When the chat starts over, by a provider switch or a plugin's `startOver`, the stream ends with `{"type":"moved","sessionId":"<new>"}`. `session` is the session `cursor` is in: one the chat has moved from answers that line alone. | `ReadableStream<Uint8Array>` |
 | `streamEnd(id)` | The cursor of the newest line in the bot's chat, 0 for none. A stream opened after it replays up to that cursor, then follows. | `number` |
+| `sessionStream(id, session, cursor = 0)` | One of the bot's past sessions, as `stream` gives its chat. A past session never moves. Since 0.15.0. | `ReadableStream<Uint8Array>` |
+| `sessionEnd(id, session)` | Its newest line's cursor, as `streamEnd` gives the chat's. Since 0.15.0. | `number` |
 
 `send` takes a `Message`:
 
@@ -298,6 +302,20 @@ type Profile = Fields & {
 };
 
 type Message = { text: string; messageId: string; files?: Upload[] };
+
+// One of a bot's past sessions, since 0.15.0.
+type PastSession = {
+  id: string;
+  kind: string; // "own", for one of the bot's own chats, or the plugin that started it
+  label: string | null; // what the plugin named it, such as "Discord #general"
+  title: string; // the bot's title for it, or else its first words
+  titled: boolean; // whether `title` is the bot's
+  started: string; // its first message's time
+  last: string; // its newest message's time
+  said: number; // how many messages were said in it, by anyone
+  why?: string; // why the owner can't write in it, such as its provider not being the bot's now
+  handoff?: string; // from profiles.session: the summary an own chat began from
+};
 type Upload = { name: string; type: string; url?: string; data?: string }; // data: base64 on the way in
 
 type Provider = {

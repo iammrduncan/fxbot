@@ -10,7 +10,7 @@ It's built into every bot's chat since fxbot 0.10.0. Before that, it came from t
 1. In a bot's chat, type `/fresh` and where you want to go, such as `/fresh let's plan the Lisbon trip`. Typing `/` lists it with the bot's skills.
 2. Send it. The bot's model writes the summary, which takes as long as a reply, and the message shows **Thinking…** meanwhile.
 
-The chat then shows a **Started over** card, which opens to the summary, then your message without `/fresh`, and the bot's answer. The old chat stays above the card, and the bot finds what was said there with `chat_history`. Every page open on the bot follows to the new chat.
+The chat then shows a **Started over** card, which opens to the summary, then your message without `/fresh`, and the bot's answer. The old chat stays above the card, and the bot finds what was said there with `chat_history`. Every page open on the bot follows to the new chat. The old chat is in **Past sessions** in the bot's panel too, to open and carry on: see [Open an earlier conversation](/docs/how-to/open-an-earlier-conversation/).
 
 <img class="shot dark:sl-hidden" src="/shots/fresh-desktop-light.png" width="1024" height="800" alt="Atlas's chat, with /fre typed in the message box and fresh offered above it" />
 <img class="shot light:sl-hidden" src="/shots/fresh-desktop-dark.png" width="1024" height="800" alt="Atlas's chat, with /fre typed in the message box and fresh offered above it" />

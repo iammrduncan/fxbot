@@ -7,7 +7,7 @@ A bot's panel lists every conversation it has had, under **Details**, below **Ed
 - **Write in the old one.** A session opens as a chat the owner writes in. What they say there and the bot's replies stay in fxbot, even in a Discord channel's conversation.
 - **A short title the bot writes:** one small model request per session, once the session has been quiet for 10 minutes or ended. Until then, its first words show.
 
-Status: planned on 2026-12-07 at the owner's word, with the owner's answers to its questions given the same day. Read against:
+Status: planned on 2026-12-07 at the owner's word, with the owner's answers to its questions given the same day, and **built on 2026-12-07** on `release/0.15.0` ([What the build changed](#what-the-build-changed)). Read against:
 - **fxbot:** release/0.15.0 at `161a637`: the SDK's chats (`deliver`, `restart`, `open`, `lines`, `bot-tools.ts`), the server, the bot panel, the chat page, and the plugins that follow their sessions.
 - **libfx 0.0.18,** as installed.
 - **The references:** Pi at `00ba0b0`, fx at `bfb2382`, fx0, herdr at `fc0f99a`, herdr-app at `a5b0c75`, herdr-core at `23bae62`, eve at `215b89b`, OpenBot at `c3322b8` (its title code from `806a831`), OpenMausBot at `8da3d5f`, hex at `7b1d428`, OpenDuet, openmuse, OpenDots, agent-desktop, and durable-harness, with Grok Bot's pages.
@@ -153,43 +153,43 @@ If the SDK's part passes 300 lines, cut before going on. Title retries go first,
 **The bound:** the list, opening and writing in a session, the tools and the waiting for a running turn, titles, and the migration's backfill, checked on a disposable fxbot with the mock model and the stand-in Discord. It's done when every box below is checked.
 
 **P1. Data and SDK**
-- [ ] Migration `0025_past_sessions.sql`, and `restart()` keeping the chat it leaves in `own_chats`.
-- [ ] The backfill's provider query, run read only against a real database with earlier chats: it finds a provider for each.
-- [ ] `sessions`, `session`, `sessionStream`, the owner's `send` with `session`, and `stop` with `session`, as [above](#sdk).
-- [ ] `toolsFor`: `"past"` for an earlier own chat, and for a plugin's session while the owner's turn runs there.
-- [ ] Titles, as above.
+- [x] Migration `0025_past_sessions.sql`, and `restart()` keeping the chat it leaves in `own_chats`.
+- [x] The backfill's provider query, run read only against a real database with earlier chats: it finds a provider for each.
+- [x] `sessions`, `session`, `sessionStream`, the owner's `send` with `session`, and `stop` with `session`, as [above](#sdk).
+- [x] `toolsFor`: `"past"` for an earlier own chat, and for a plugin's session while the owner's turn runs there.
+- [x] Titles, as above.
 
 **P2. Server, client, and page**
-- [ ] The routes and client calls.
-- [ ] **Past sessions** in Details, and the session's chat page, as [above](#what-the-owner-sees).
+- [x] The routes and client calls.
+- [x] **Past sessions** in Details, and the session's chat page, as [above](#what-the-owner-sees).
 
 **P3. Checked on a disposable fxbot,** with the mock model and the stand-in Discord:
-- [ ] **The list:**
+- [x] **The list:**
   - After two `/fresh`, both earlier chats show, newest first. The current chat doesn't.
   - A subagent's, a routine run's, and a channel's conversation show, marked by kind.
   - A session with no messages doesn't.
-- [ ] **Titles:**
+- [x] **Titles:**
   - An ended chat gets the mock model's title on the next sweep. A quiet channel's conversation gets one after 10 minutes, with the clock moved.
   - An answer of 9 words is dropped, and the first words stay.
   - The request's transcript holds the opening, middle, and end.
-- [ ] **An earlier own chat:**
+- [x] **An earlier own chat:**
   - It replays in full, tools included, and the owner's message gets the reply there.
   - The current chat gets no turn, and its session id doesn't change.
   - The model's request has no `routines_*` or `soul_save`, and has the tools offered everywhere.
-- [ ] **A channel's conversation:**
+- [x] **A channel's conversation:**
   - The owner's message is answered in fxbot, and nothing is posted to the stand-in Discord.
   - A Discord message during the owner's turn runs after it, and shows in Discord with gateways' tools.
   - The owner's message during a Discord turn waits for it to end.
-- [ ] **What can't be written in:**
+- [x] **What can't be written in:**
   - A session from another provider opens, shows its turns, and shows `why` in place of the box.
   - Sending to it anyway answers 409.
-- [ ] **Stop** stops the owner's turn in the session.
-- [ ] **The migration's backfill:** a disposable fxbot on `161a637` with two `/fresh`, then the new code: both chats are listed, with their provider, and can be written in.
-- [ ] **Screenshots** of the list and a session's page, light and dark, desktop and phone, looked at.
+- [x] **Stop** stops the owner's turn in the session.
+- [x] **The migration's backfill:** a disposable fxbot on `161a637` with two `/fresh`, then the new code: both chats are listed, with their provider, and can be written in.
+- [x] **Screenshots** of the list and a session's page, light and dark, desktop and phone, looked at.
 
 **P4. Docs and checks**
-- [ ] The docs [above](#docs), and the README's Phases entry.
-- [ ] `npm run typecheck`, `npm run build`, `npm run build-site`, `git diff --check`, and a look at new files.
+- [x] The docs [above](#docs), and the README's Phases entry.
+- [x] `npm run typecheck`, `npm run build`, `npm run build-site`, `git diff --check`, and a look at new files.
 
 **What only the owner can check:** the list and a session's page on their own bots, and a title's words from their models.
 
@@ -204,3 +204,23 @@ Decided in this plan, from the code and the references, and open to change:
 - A session goes on only on the provider it began on, since libfx runs it only there.
 - A title waits for the session to end or be quiet for 10 minutes, and changes after 20 more messages.
 - No renaming, no archive, and no search in the list.
+
+## What the build changed
+
+Built on 2026-12-07 on `release/0.15.0`, the day it was planned, in two commits: the feature, and its docs. It's as planned, with these differences:
+- **Names and shapes:**
+  - `PastSession` has no `writable`: `why` is there when the owner can't write in it. `profiles.session` adds `handoff`, and a page of the list ends with `next`, the `before` of the page after it, instead of `more`.
+  - The stream is `sessionStream(id, session, cursor)`, with `sessionEnd(id, session)`, beside `stream` and `streamEnd`, rather than under `profiles`.
+- **`session_titles` keeps `through`,** the newest message a title covered. The sweep skips a titled session that hasn't changed since, so many quiet, titled sessions don't keep newer ones waiting. It looks at up to 500 due sessions a run, newest first, and titles 3.
+- **A plugin's message waits for the owner's turn too.** One that comes into a session while the owner's turn runs there, such as a Discord message, waits for that turn to end before it's sent. libfx would run it next anyway, but with the owner's mark still on the session, its turn could start with the `"past"` tools. One that comes in the same moment as the owner's message can still get them, which only gives it fewer.
+- **One plugin change, in Gateways 0.1.0, not yet released:** a channel's message is sent with `shown`. A channel's first message opens with a paragraph for the bot on where it is, and the page now shows the message without it. So do the list's first words and a title's transcript, which read each message as the page shows it (`sent.input`). The plan said no plugin would change; this was found in the checks, where a channel's title came from that paragraph.
+- **Settled in the checks:** a session whose provider was removed replays through the bot's current provider. The plan left this unverified. Only writing needs the provider a session began on.
+- **The backfill's query, on the owner's dev database, read only,** found the provider of 43 of the 44 earlier chats there. The 44th is from before 0.4.0, whose agent was named `fxbot`, so it opens to read.
+- **Size:** about 435 lines of code, near the ~440 planned. The SDK's part is about 290, with the migration's 24 apart.
+
+Checked on a disposable fxbot, from the branch's code, with the mock model and the stand-in Discord:
+- the list, titles, an earlier own chat, a channel's conversation, what can't be written in, and Stop, in 51 checks, all passing;
+- the migration, from chats made on `161a637` with two `/fresh`, in 9 checks, all passing;
+- the screenshots of the list, a session's page, and one that can't be written in, with no page errors, looked at.
+
+A real model's titles, and the list on the owner's own bots, are the owner's to see.

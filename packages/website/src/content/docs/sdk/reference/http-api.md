@@ -187,6 +187,20 @@ The lines' fields are in [Stream lines](/sdk/reference/client/#stream-lines).
 curl -N "http://127.0.0.1:8787/api/profiles/<id>/stream?cursor=0"
 ```
 
+## Past sessions
+
+A bot's past sessions are its own chats that ended and the sessions plugins started for it, such as a chat app's channel or a subagent. The owner reads and writes in them apart from the bot's chat. Since 0.15.0.
+
+| Method | Path | Body or query | Answer |
+| --- | --- | --- | --- |
+| `GET` | `/api/profiles/<id>/sessions` | `before`, the `next` of the page before, and `limit`, 20 by default and at most 50 | `{ "sessions": PastSession[], "next": string \| null }`, newest first by their last message, each with something said in it, but the bot's current chat |
+| `GET` | `/api/profiles/<id>/sessions/<session>` | | `PastSession`, with `handoff` when an own chat kept the summary it began from. 404 for a session that isn't one of the bot's past sessions. |
+| `GET` | `/api/profiles/<id>/sessions/<session>/stream` | `cursor`, default 0 | NDJSON lines, as the chat's stream gives them, with its headers, gzip, and blank lines. A past session never moves. |
+| `POST` | `/api/profiles/<id>/sessions/<session>/messages` | `Message`, as the chat's | `{ messageId, sessionId }`, once the message is stored. It waits for a turn running in the session to end. 409, saying why, for a session that can't be written in, such as one that ran on another provider. |
+| `POST` | `/api/profiles/<id>/sessions/<session>/stop` | | `{ "ok": true }`. Stops the turn running in the session. |
+
+`PastSession` is in the [server API's types](/sdk/reference/server-api/#types).
+
 ## Outside /api
 
 `GET /callback` finishes an MCP sign-in, as above. A `GET` or `HEAD` of every other path serves the page from `packages/ui/dist/`: the file at that path, or `index.html`, so the app's routes load. Any other method gets 405. Without a build, it gets 404, `{ "error": "no build in packages/ui/dist/; run npm run build" }`.

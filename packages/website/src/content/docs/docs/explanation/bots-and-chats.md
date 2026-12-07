@@ -16,6 +16,8 @@ A bot is a name, instructions, a provider and a model, with how hard the model [
 
 Each bot has one long-running chat, a durable libfx session on the server. The page only shows it, so the chat survives a reload, a closed app, and a server restart, and a reply carries on while nobody watches.
 
+Its earlier chats aren't gone when it starts over. They're in its panel's **Past sessions**, with the conversations plugins started for it, such as a Discord channel's or a subagent's, each to read in full and to carry on, apart from its chat with you. See [Open an earlier conversation](/docs/how-to/open-an-earlier-conversation/). Since 0.15.0.
+
 Everything in a chat is also kept in Postgres: what you and other bots said, the bot's replies, its thinking, and its tool calls with their results. Each bot has a `chat_history` tool that searches all of that, across all its chats, and reads it in full around a match, in the order it happened. So a bot can look up what was said in an earlier chat, or long ago, and what it did about it. Each result says who it's from, so another bot's words don't read as yours. It reaches only its own chats. Thinking and tool calls are kept since 0.6.0, each up to 64 KiB.
 
 **A bot knows when each message was sent.** What it reads of each message starts with the time, in your time zone, such as `[Tue, Nov 24, 2026, 11:18 AM CST]`, and its instructions say what that is: the newest message's time is about now, and what's older may be out of date. A chat can sit for days, and without the times, what it said then read as if it came just before. The chat shows each message as written, without the time. `chat_history` gives each match's time the same way. Since 0.11.1.

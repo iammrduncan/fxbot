@@ -37,6 +37,7 @@ export const topics: Topic[] = [
           { slug: "how-to/talk-in-a-room", label: "Talk with several bots in a room" },
           { slug: "how-to/format-a-message", label: "Format a message" },
           { slug: "how-to/start-fresh", label: "Start a chat over with /fresh" },
+          { slug: "how-to/open-an-earlier-conversation", label: "Open an earlier conversation" },
           { slug: "how-to/let-bots-dream", label: "Let bots dream" },
           { slug: "how-to/give-a-bot-a-routine", label: "Give a bot a routine" },
           { slug: "how-to/keep-what-a-bot-writes", label: "Keep what a bot writes" },

@@ -61,6 +61,7 @@ Your bots answer you in the server's other channels too. Write `@` and your app'
 - **There it has what it has for you:** its memories, tools, and plugins, and a subagent it starts there reports back there. Routines, and changes to its soul, are made only in its chat with you. Anyone who calls on it can ask it to use the rest, and what it remembers can come up there. With [Permissions](/docs/how-to/choose-what-a-bot-can-do-alone/), a request that needs your OK comes to the channel as a card, and only your press answers it. To give a bot less in Discord, switch plugins and **Team memories** off for it in its settings.
 - **Your commands there,** which only you can use, typed as a message of their own or picked from Discord's list when you type `/`: `/listen` to answer every message in the channel, not only those that call on a bot, and `/mentions` to go back. `/fresh` starts the bot's conversation in the channel over, `/help` says how it works there, and `/stop` stops it. **Stop** under a reply is yours alone too.
 - **The Gateways tab** lists the conversations, and the channels that answer every message.
+- **In fxbot,** each channel's conversation is in the bot's **Past sessions**, to read in full, and to write in. What you write there, and the bot's replies, stay in fxbot. See [Open an earlier conversation](/docs/how-to/open-an-earlier-conversation/).
 - **Not yet:** someone else's direct message still gets no answer, and a thread gets none either.
 
 ## What works in Discord

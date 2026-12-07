@@ -48,12 +48,14 @@ Each call is one route of the [HTTP API](/sdk/reference/http-api/). They mirror 
 | `profiles.list()` | `GET /api/profiles` | `Profile[]`, without `handoff`, which `profiles.get(id)` has, since 0.11.1 |
 | `profiles.get(id)` | `GET /api/profiles/<id>` | `Profile` |
 | `profiles.create(fields)` | `POST /api/profiles` | `Profile` |
-| `profiles.stop(id)` | `POST /api/profiles/<id>/stop` | `{ ok: true }` |
+| `profiles.stop(id, session?)` | `POST /api/profiles/<id>/stop`, or with `session`, `/api/profiles/<id>/sessions/<session>/stop` | `{ ok: true }` |
 | `profiles.update(id, fields)` | `PATCH /api/profiles/<id>` | `Profile` |
 | `profiles.order(ids)` | `PUT /api/profiles/order` | `Profile[]` |
 | `profiles.remove(id)` | `DELETE /api/profiles/<id>` | `{ ok: true }` |
 | `profiles.earlier(id)` | `GET /api/profiles/<id>/earlier` | `Turn[]` |
 | `profiles.skills(id)` | `GET /api/profiles/<id>/skills` | `BotSkill[]` |
+| `profiles.sessions(id, query?)` | `GET /api/profiles/<id>/sessions?before=&limit=` | `{ sessions: PastSession[], next }`. Since 0.15.0 |
+| `profiles.session(id, session)` | `GET /api/profiles/<id>/sessions/<session>` | `PastSession`. Since 0.15.0 |
 | `profiles.memories.list(id, query?)` | `GET /api/profiles/<id>/memories?query=` | `Memory[]` |
 | `profiles.memories.add(id, text)` | `POST /api/profiles/<id>/memories` | `Memory` |
 | `profiles.memories.update(id, memoryId, text)` | `PATCH /api/profiles/<id>/memories/<memoryId>` | `Memory` |
@@ -70,7 +72,7 @@ Each call is one route of the [HTTP API](/sdk/reference/http-api/). They mirror 
 
 | Call | Route | Returns |
 | --- | --- | --- |
-| `send(id, message)` | `POST /api/profiles/<id>/messages` | `{ messageId, sessionId }`, and `joined`, the running turn's `messageId`, when the message joined it |
+| `send(id, message, options?)` | `POST /api/profiles/<id>/messages`, or with `{ session }`, `/api/profiles/<id>/sessions/<session>/messages`, since 0.15.0 | `{ messageId, sessionId }`, and `joined`, the running turn's `messageId`, when the message joined it |
 | `stream(id, options?)` | `GET /api/profiles/<id>/stream?cursor=` | An async generator of `StreamLine` |
 
 `send` resolves once the server has stored the message. The reply arrives on the stream.
@@ -143,13 +145,14 @@ After `plugins.signIn`, open the attempt's `url`, then call `oauth.get` until th
 ## stream
 
 ```ts
-stream(id: string, options?: { cursor?: number; session?: string; signal?: AbortSignal; onConnection?: (connected: boolean, why?: string) => void; onCaughtUp?: () => void }): AsyncGenerator<StreamLine>
+stream(id: string, options?: { cursor?: number; session?: string; past?: boolean; signal?: AbortSignal; onConnection?: (connected: boolean, why?: string) => void; onCaughtUp?: () => void }): AsyncGenerator<StreamLine>
 ```
 
 | Option | Default | What it does |
 | --- | --- | --- |
 | `cursor` | `0` | Where to start. 0 replays the whole chat. |
 | `session` | None | The session `cursor` is in. When the chat has moved from it since, the stream is the `moved` line alone. Since 0.5.0. |
+| `past` | `false` | `session` is one of the bot's past sessions, from `profiles.sessions`: the stream is that session's, which never moves. Since 0.15.0. |
 | `signal` | None | Stops the stream. The generator then returns. |
 | `onConnection` | None | Hears `true` on each connection, and `false` when one drops, with why: the server's error, the words or HTTP status of what answered in its place, or `unreachable` when nothing did. `why` since 0.11.1. |
 | `onCaughtUp` | None | Hears each connection catch up: every line the chat had when it opened has been yielded, so the lines before were the replay |
