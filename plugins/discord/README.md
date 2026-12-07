@@ -22,6 +22,8 @@ In the first server you own that the bot joined, it makes an **fxbot** category,
 
 A rename in fxbot renames the channel and the webhook, and a new look gives the webhook the new face. A channel you delete is made again at the bot's next message.
 
+**Others:** in the servers' other channels, the plugin hands gateways everyone's messages, which it answers when they call on a bot, from the owner, and from anyone else once the owner turns on **Answer others in its servers** in the Gateways tab. A message calls on a bot with an @mention of the app's bot or its role, a reply to it, or a bot's name first. The app's bot writes the answers there itself, pinging no one. Threads aren't answered, since writing in one takes a permission the link doesn't ask for.
+
 A bot with **discord** switched off under **Plugins** in its settings gets no channel, and the direct messages don't answer as it. A channel it already had stays, and says how to turn it on if you write there.
 
 The app's own bot wears the face of the bot the direct messages answer as when a message names none: your default bot, or, when discord is off for it, the first bot in your sidebar that it's on for. It's set with `PATCH /users/@me` once for each look, in place of the avatar you gave the app in the Developer Portal, and again for another bot's token. Discord documents no limit on avatar changes and refuses those it finds too fast, so a refused one goes again 10 minutes later.

@@ -761,3 +761,20 @@ The checks:
 - The tab now reads a status's **bold** and [links](https://…) as it reads the steps', and Discord's two notes link their own words: "Add the bot to a server you own" and "Add it to one you own".
 - It's the app's link, one for all the bots. The direct messages answer as the bot they're for, as above.
 - **Checked** on a throwaway fxbot against the stand-in Discord, in Chromium, 8 checks: the status's words link to the install link and open a new tab, with no address on the page; the steps' link and bold words are as before; and the note goes once the bot is in a server.
+
+**Later: others in its servers** (2026-12-07): the owner added the Discord bot to a server with other people and wrote, "the bot shoudl answer anyone... if added.. but this said it will only answer me?", about the tab's "Pair your own account, so your bots answer only you." Then, after an @mention in the server got nothing, "boo". The gateways plan had left [groups with other people](gateways.md#0-core-or-plugin) out, from the owner's own stub.
+- **Decided by the owner on 2026-12-07,** in the question tool:
+  - **Who:** anyone in the servers the bot is in, which only the owner can add it to while Public Bot is off.
+  - **Where:** when a message @mentions the bot or replies to it, and every message in channels the owner chooses. Not others' direct messages.
+  - **What it can use:** everything it has for the owner, with what needs approval waiting for the owner.
+  - **Conversations:** one for each channel, apart from the bot's chat with the owner.
+- **Built:**
+  - Gateways has a switch for each app with other people, **Answer others** (`others` on `owners`, `0002_others.sql`), off until the owner turns it on. The owner is answered in the servers' channels either way.
+  - **A room** is a bot's conversation in a channel: a session of gateways' own (`fx.chats.newSession`), apart from the bot's chat, followed while it's in use and kept across a restart (`rooms`). Its first message says where the bot is and that others are there, and each message says who wrote it, the owner marked. What was said there that didn't call on the bot comes along with the next message that does, up to 20, kept in memory.
+  - A message calls on a bot with an @mention of the app's bot or its role, a reply to it, or a bot's name first. `/listen`, from the owner, answers every message in a channel (`listening`), and `/mentions` goes back. `/fresh`, `/help`, and `/stop` are the owner's too, with no mention needed. A message from anyone else goes as written.
+  - **Stop** in a room cancels the room's turn, and only the owner's press counts, on it and on a card. Anyone else's press is told "Only the bot's owner can press this."
+  - Permissions' review in **Auto** judges an action by the owner's own words in the bot's chat, so what someone else asks in a channel mostly comes to the owner as a card there.
+  - The main bot writes unnamed in a channel, since the app's bot wears its face. Another bot's messages start with its name.
+  - Discord hands over every message in its servers' channels, not in threads, which need a permission the install link doesn't ask for (`shared` on `heard`, with the place `#<channel>`), and writes there as the app's bot. The tab lists the conversations.
+- **Checked** on a throwaway fxbot against the stand-in Discord, with the mock model, 33 checks: nothing before pairing; with Others off, only the owner, in a room apart from the bot's chat; with it on, a stranger's mention, reply, and a bot's name first, with what was said before; Bob's own room, named; the owner's `/listen`, `/mentions`, and `/fresh`, and a stranger's `/listen` as words; Stop and a card answered only by the owner; a stranger's direct message ignored; a restart; and the tab's switch and list.
+  - Not checked with a real Discord account, or with a real model in a busy channel.

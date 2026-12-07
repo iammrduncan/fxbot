@@ -28,6 +28,12 @@ While the app is open, the page draws each bot's face once for each look, and se
 
 A turn you start in fxbot stays in fxbot.
 
+**Others,** where an app has other people, such as a Discord server's channels:
+- **The owner is answered there,** and everyone else once the owner turns on **Answer others** for the app in the tab. A message is answered when it calls on a bot, with an @mention, a reply, or the bot's name first, or every message in a place where the owner typed `/listen`.
+- **Each place is a conversation of its own for each bot,** a session of gateways' apart from the bot's own chat, followed while it's in use. Each message comes to the bot with who wrote it, the owner marked, after the messages there that didn't call on it, up to 20. The bot has its usual tools there, and a card waits for the owner's press.
+- **The owner's commands there:** `/listen`, `/mentions`, `/fresh`, `/help`, and `/stop`, and only the owner's press on **Stop** or a card counts.
+- Direct messages from anyone else still get nothing.
+
 ## For a chat app's plugin
 
 A chat app's plugin gives only the app: its connection, how a message looks there, its buttons, and its files. It names gateways under `needs` with `{ "gateway": 1 }`, offers a `Gateway` with `fx.provide`, and reads `Gateways` with `fx.need("gateways")` at each use. The contract is in `fxbot/gateway.ts`:
@@ -40,6 +46,7 @@ type Gateway = {
   pairing(code: string): { link?: string; steps: string };
   owner(account: string | null): void;               // the paired account, at start and on each change
   on?(bot: string): boolean;                         // whether the app's plugin is on for the bot
+  others?: string;                                   // where it has other people, such as "in its servers"
   main?(bot: { id: string; name: string; look?: string; avatar?: { png: Buffer; jpg: Buffer } } | null): void;  // whom the main chat answers as
   textMax: number;                                   // the most Markdown one message takes
   fileMax: number;                                   // the largest file it sends, in bytes
@@ -49,7 +56,8 @@ type Gateway = {
   typing(place: string): void;
 };
 type Gateways = {
-  heard(gateway: string, message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number }): Promise<void>;
+  heard(gateway: string, message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number;
+    shared?: { where: string; handle: string; mentioned: boolean } }): Promise<void>;  // shared: a place others are in
   pressed(gateway: string, press: { from: string; button: string }): Promise<string>;
 };
 ```
@@ -57,6 +65,7 @@ type Gateways = {
 - **Hand gateways every private message,** from anyone, with `heard`. Gateways pairs, ignores, or sends it, so a plugin never decides who the owner is. `id` must be unique in the app, in letters, digits, `.`, `_`, and `-`, such as `<chat>.<message>`: a message handed over again with the same id runs nothing new.
 - **`put` gets each message whole, every time,** under its key: new under a new key, an edit under one it has seen. Keep to the app's own pace, and show the newest version. Throw an error with `gone: true` when the place is gone, and gateways makes it again.
 - **`on`, if the plugin offers it, is its own `fx.bots.on`.** Gateways gives a place, and the main chat, only to the bots both plugins are on for. A message in the place of a bot the app is off for gets how to turn it on.
+- **`others`, if offered, says where the app has other people,** and messages from those places come to `heard` with `shared`: where they are, such as "#general in My server", the sender's handle there, and whether the message calls on the bot. Hand over every one, since one that doesn't call on a bot is what the bot reads before the next that does. `put`, `file`, and `typing` get that place back.
 - **`main`, if offered, hears at each sync which bot the main chat answers as when a message names none,** or null for none, with that bot's face and its `look` once the page has drawn it. Discord's bot wears that face.
 - **`place` answers `""` for a bot with no place of its own,** whose messages then go to the main chat. Gateways asks such a bot's place again each minute, so the app can give it one later, as Discord does once its bot is in a server.
 - **Markdown comes as the bot wrote it,** and the plugin turns it into what its app shows.

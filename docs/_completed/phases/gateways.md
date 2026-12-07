@@ -676,3 +676,5 @@ The checks:
 **Later, 2026-12-06:** the contract's optional `on` and `main`, so a chat app's own switch keeps a bot out of it, and Discord's bot wears the face of the bot its main chat answers as. See [Telegram and Discord](telegram-and-discord.md#what-the-build-changed).
 
 **Later, 2026-12-07:** a status's words, like the pairing steps', take **bold** and [links](https://…), so Discord's install link is a link. See [Telegram and Discord](telegram-and-discord.md#what-the-build-changed).
+
+**Later, 2026-12-07:** others, where an app has them: a switch for each app, and a conversation for each place and bot, apart from the bot's chat, at the owner's word. See [Telegram and Discord](telegram-and-discord.md#what-the-build-changed).

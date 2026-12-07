@@ -53,6 +53,16 @@ In the main chat, a message that starts with a bot's name, such as "Ada, what's 
 
 Your app's bot wears the face of that bot, the one that answers a message that names none, in place of the avatar you gave the app in the Developer Portal. A new look changes it the next time the app is open. Discord limits how often a bot's avatar changes, so a change it refuses goes again 10 minutes later.
 
+## Others in your server
+
+Your bots answer you in the server's other channels too. Write `@` and your app's bot, reply to one of its messages, or start with a bot's name, such as "Ada, what do you think?". To let everyone else in the bot's servers talk with them the same way, turn on **Answer others in its servers** under Discord in **Settings** › **Gateways**. It's off until you turn it on, and the direct messages stay yours either way.
+
+- **Each channel is a conversation of its own** for each bot, apart from its chat with you. The bot is told it's in a channel with other people, and each message comes to it with who wrote it, with you as its owner. Messages that didn't call on it come along with the next one that does, up to 20, so it knows what was said.
+- **There it has everything it has for you:** its memories, tools, and plugins. Anyone who calls on it can ask it to use them, and what it remembers can come up there. With [Permissions](/docs/how-to/choose-what-a-bot-can-do-alone/), a request that needs your OK comes to the channel as a card, and only your press answers it. To give a bot less in Discord, switch plugins and **Team memories** off for it in its settings.
+- **Your commands there,** as a message of their own, which only you can use: `/listen` to answer every message in the channel, not only those that call on a bot, and `/mentions` to go back. `/fresh` starts the bot's conversation in the channel over, `/help` says how it works there, and `/stop` stops it. **Stop** under a reply is yours alone too.
+- **The Gateways tab** lists the conversations, and the channels that answer every message.
+- **Not yet:** someone else's direct message still gets no answer, and a thread gets none either.
+
 ## What works in Discord
 
 - **A reply** shows typing until its first words. They come in one message that grows, at most every 1.2 seconds, with **Stop** until the turn ends. After tools run, the message ends "Working… (3 tools)", and the words after them come in a new one.
@@ -82,4 +92,5 @@ The Gateways tab says what's wrong, beside Discord:
 - **"Public Bot is on":** turn it off on the **Bot** page. If Discord says a private application can't have a default authorization link, set **Install Link** to **None** on the app's **Installation** page first.
 - **"Turn on Message Content Intent":** turn it on on the **Bot** page. Until then, only the direct messages work.
 - **"Add the bot to a server you own"** or **"None of the bot's servers is yours":** follow the link, and add the bot to a server you made.
+- **A bot doesn't answer in a channel:** pair first, and for anyone but you, turn on **Answer others in its servers**. The app's bot needs to see the channel and write there. Without Message Content Intent, it reads only the messages that @mention it.
 - **"Your bots are in My bots, the first of your servers the bot joined":** the bot is in more than one of your servers. Remove it from the ones you don't want it in.
