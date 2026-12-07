@@ -30,7 +30,7 @@ A turn you start in fxbot stays in fxbot.
 
 **Others,** where an app has other people, such as a Discord server's channels:
 - **The owner is answered there,** and everyone else once the owner turns on **Answer others** for the app in the tab. A message is answered when it calls on a bot, with an @mention, a reply, or the bot's name first, or every message in a place where the owner typed `/listen`.
-- **Each place is a conversation of its own for each bot,** a session of gateways' apart from the bot's own chat, followed while it's in use. Each message comes to the bot with who wrote it, the owner marked, after the messages there that didn't call on it, up to 20. The bot has its usual tools there, and a card waits for the owner's press.
+- **Each place is a conversation of its own for each bot,** a session of gateways' apart from the bot's own chat, followed while it's in use. Each message comes to the bot with who wrote it, the owner marked, after the messages there that didn't call on it, up to 20. The bot has its usual tools there, but subagents and routines don't start there, and a card waits for the owner's press.
 - **The owner's commands there:** `/listen`, `/mentions`, `/fresh`, `/help`, and `/stop`, and only the owner's press on **Stop** or a card counts.
 - Direct messages from anyone else still get nothing.
 
