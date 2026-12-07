@@ -12,11 +12,14 @@ type Ask = { id: number; bot: string; turn: string; tool: string; action: string
 type Permissions = { asks(bot?: string): Promise<Ask[]>; answer(id: number, answer: string): Promise<string | null>; on(listener: (ask: Ask) => void): () => void };
 type Place = { gateway: string; bot: string; place: string; name: string; look: string | null };
 type Face = { look: string; png: Buffer; jpg: Buffer };
+// A bot's conversation in a place others are in, such as a server's channel, apart from its own chat.
+type Room = { id: number; gateway: string; place: string; bot: string; session: string; where: string; cursor: number };
+type Heard = { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean } };
 // A message shown in a place: what it says and its buttons now, and the app's id once it has one. One put at a time.
 type Shown = { key: string; gateway: string; place: string; text: string; buttons?: Button[]; id?: string; busy?: boolean; again?: boolean; remade?: boolean };
 // A turn shown in one place: the bot, whether its name heads each message, the message it's writing and that one's
 // words, the tools run since them, and whether the next words start a new message.
-type View = { gateway: string; place: string; bot: Profile; named: boolean; turn: string; n: number; open?: Shown; words: string; tools: number; after: boolean; since: number; typing: NodeJS.Timeout };
+type View = { gateway: string; place: string; bot: Profile; named: boolean; room?: number; turn: string; n: number; open?: Shown; words: string; tools: number; after: boolean; since: number; typing: NodeJS.Timeout };
 
 const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const minute = 60_000;
@@ -58,6 +61,9 @@ export default async function setup(fx: PluginApi) {
 
   // Each app's owner, once paired. An app hears its owner when it starts, and on each change.
   const owners = new Map((await fx.sql<{ gateway: string; account: string }[]>`select gateway, account from owners`).map((row) => [row.gateway, row.account]));
+  // Which apps answer others in their shared places, and the places where bots answer every message.
+  const others = new Set((await fx.sql<{ gateway: string }[]>`select gateway from owners where others`).map((row) => row.gateway));
+  const listening = new Set((await fx.sql<{ gateway: string; place: string }[]>`select gateway, place from listening`).map((row) => `${row.gateway}:${row.place}`));
   const told = new WeakMap<object, string | null>();
   function tell() {
     for (const [name, g] of running()) {
@@ -80,10 +86,11 @@ export default async function setup(fx: PluginApi) {
   }
 
   // A message from a chat app: it pairs, it's ignored, or it goes to a bot as the owner's.
-  async function heard(gateway: string, m: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number }) {
+  async function heard(gateway: string, m: Heard) {
     const g = running().get(gateway);
     if (!g) return;
     const account = owners.get(gateway);
+    if (m.shared) return account ? shared(gateway, g, account, { ...m, shared: m.shared }) : undefined;
     if (!account) {
       if (!matches(gateway, m.text)) return;
       codes.delete(gateway);
@@ -126,28 +133,7 @@ export default async function setup(fx: PluginApi) {
     if (command === "/bots") return say(g, m.place, await listed(gateway, g));
     if (command === "/help" || /^\/start(\s|$)/.test(command)) return say(g, m.place, help(bot, main ?? bot));
 
-    // Files fxbot takes go along, each checked before it's fetched. Anything else is a line, so the bot sees it too.
-    const files: Upload[] = [];
-    const notes: string[] = [];
-    let pictures = 0;
-    for (const got of m.files ?? []) {
-      const kind = images.includes(got.type) ? "image" : got.type === "application/pdf" ? "pdf" : got.type.startsWith("text/") || texty.test(got.name) ? "text" : "";
-      const cap = { image: 3.75 * MiB, pdf: 8 * MiB, text: MiB, "": 0 }[kind];
-      const why = !kind
-        ? "fxbot takes images, PDFs, and text."
-        : files.length >= 8
-          ? "fxbot takes 8 files at a time."
-          : got.size > cap || (kind === "image" && pictures + got.size > 6 * MiB)
-            ? `fxbot takes ${{ image: "images up to 3.75 MB, and 6 MB in all", pdf: "PDFs up to 8 MB", text: "text files up to 1 MB" }[kind]}.`
-            : "";
-      const what = /^(audio|video|image|text)\//.exec(got.type)?.[1] ?? (kind === "pdf" ? "PDF" : "file");
-      if (why) notes.push(`[Not sent: ${got.name}, ${what}, ${size(got.size)}. ${why}]`);
-      if (why) continue;
-      const bytes = await got.bytes().catch((error: Error) => void notes.push(`[Not sent: ${got.name}, ${what}, ${size(got.size)}. ${error.message}]`));
-      if (!bytes) continue;
-      if (kind === "image") pictures += got.size;
-      files.push({ name: got.name, type: kind === "text" && !got.type.startsWith("text/") ? "text/plain" : got.type, data: bytes.toString("base64") });
-    }
+    const { files, notes } = await intake(m.files ?? []);
     // A message the app kept while fxbot was off says when it was sent. A command stays at the start.
     const late = Date.now() - m.at > 5 * minute && !text.trimStart().startsWith("/") ? `(Sent at ${sentAt(m.at)}.)\n` : "";
     const words = [late + text, ...notes].filter((part) => part.trim()).join("\n");
@@ -166,6 +152,140 @@ export default async function setup(fx: PluginApi) {
     const bare = /^\/(fresh|compact)$/i.exec(text.trim());
     if (bare && first) await say(g, m.place, bare[1].toLowerCase() === "fresh" ? "Started fresh." : "Compacted.");
   }
+  // Files fxbot takes go along, each checked before it's fetched. Anything else is a line, so the bot sees it too.
+  async function intake(gots: Got[]) {
+    const files: Upload[] = [];
+    const notes: string[] = [];
+    let pictures = 0;
+    for (const got of gots) {
+      const kind = images.includes(got.type) ? "image" : got.type === "application/pdf" ? "pdf" : got.type.startsWith("text/") || texty.test(got.name) ? "text" : "";
+      const cap = { image: 3.75 * MiB, pdf: 8 * MiB, text: MiB, "": 0 }[kind];
+      const why = !kind
+        ? "fxbot takes images, PDFs, and text."
+        : files.length >= 8
+          ? "fxbot takes 8 files at a time."
+          : got.size > cap || (kind === "image" && pictures + got.size > 6 * MiB)
+            ? `fxbot takes ${{ image: "images up to 3.75 MB, and 6 MB in all", pdf: "PDFs up to 8 MB", text: "text files up to 1 MB" }[kind]}.`
+            : "";
+      const what = /^(audio|video|image|text)\//.exec(got.type)?.[1] ?? (kind === "pdf" ? "PDF" : "file");
+      if (why) notes.push(`[Not sent: ${got.name}, ${what}, ${size(got.size)}. ${why}]`);
+      if (why) continue;
+      const bytes = await got.bytes().catch((error: Error) => void notes.push(`[Not sent: ${got.name}, ${what}, ${size(got.size)}. ${error.message}]`));
+      if (!bytes) continue;
+      if (kind === "image") pictures += got.size;
+      files.push({ name: got.name, type: kind === "text" && !got.type.startsWith("text/") ? "text/plain" : got.type, data: bytes.toString("base64") });
+    }
+    return { files, notes };
+  }
+
+  // Others. In a place other people are in, such as a server's channel, a bot has a conversation of its own, apart from
+  // its own chat: a room. The owner is answered there, and everyone else once the owner turns on Others for the app. A
+  // message is answered when it calls on the bot, with an @mention, a reply, or its name first, or anywhere the owner
+  // typed /listen. Any other waits, with when and who wrote it, as what was said before the next one the bot gets, up
+  // to 20.
+  // One message at a time in each place, in the order they came, so a room is made once.
+  const before = new Map<string, string[]>();
+  const inOrder = new Map<string, Promise<void>>();
+  function shared(gateway: string, g: Gateway, account: string, m: Heard & { shared: NonNullable<Heard["shared"]> }) {
+    const key = `${gateway}:${m.place}`;
+    const run = (inOrder.get(key) ?? Promise.resolve()).then(() => sharedNow(gateway, g, account, key, m)).catch((error) => fx.log(`Couldn't take a message from ${m.shared.where}: ${error.message}`));
+    inOrder.set(key, run);
+    void run.finally(() => inOrder.get(key) === run && inOrder.delete(key));
+    return run;
+  }
+  async function sharedNow(gateway: string, g: Gateway, account: string, key: string, m: Heard & { shared: NonNullable<Heard["shared"]> }) {
+    const mine = m.from === account;
+    if (!mine && !others.has(gateway)) return;
+    const who = `${m.name} (${m.shared.handle}${mine ? ", your owner" : ""})`;
+    const bots = await fx.bots.list();
+    let text = m.text;
+    let bot: Profile | undefined;
+    for (const each of bots.filter((b) => reaches(g, b.id)).sort((a, b) => b.name.length - a.name.length)) {
+      const name = new RegExp(`^\\s*(?:@${escaped(each.name)}\\s+|${escaped(each.name)}\\s*[,:]\\s*)`, "i").exec(text);
+      if (name) [bot, text] = [each, text.slice(name[0].length)];
+      if (name) break;
+    }
+    // The owner's commands need no call.
+    const command = mine && /^\/(listen|mentions|fresh|help|stop)$/i.test(text.trim());
+    if (!bot && !m.shared.mentioned && !listening.has(key) && !command) {
+      before.set(key, [...(before.get(key) ?? []), `[${sentAt(m.at)}] ${who}: ${m.text.trim() || "(files)"}`.slice(0, 2000)].slice(-20));
+      return;
+    }
+    bot ??= mainOf(g, bots);
+    if (!bot) return mine ? say(g, m.place, noBot(g)) : undefined;
+
+    // The owner's commands, when they're the whole message. Anyone else's go as typed.
+    const typed = text.trim().toLowerCase();
+    if (mine && /^\/?stop[.!]?$/.test(typed)) {
+      const [room] = await fx.sql<Room[]>`select * from rooms where gateway = ${gateway} and place = ${m.place} and bot = ${bot.id}`;
+      if (room && [...turns.values()].some((views) => views.some((v) => v.room === room.id))) return fx.chats.cancel(bot.id, room.session);
+      return say(g, m.place, `${bot.name} isn't working on anything here.`);
+    }
+    if (mine && typed === "/listen") {
+      await fx.sql`insert into listening (gateway, place) values (${gateway}, ${m.place}) on conflict do nothing`;
+      listening.add(key);
+      return say(g, m.place, `${bot.name} answers every message here now${others.has(gateway) ? "" : ", but only yours, since Others is off"}. /mentions goes back to those that call on it.`);
+    }
+    if (mine && typed === "/mentions") {
+      await fx.sql`delete from listening where gateway = ${gateway} and place = ${m.place}`;
+      listening.delete(key);
+      return say(g, m.place, `${bot.name} answers here only when a message @mentions it, replies to it, or starts with its name.`);
+    }
+    if (mine && typed === "/fresh") {
+      for (const row of await fx.sql<Room[]>`delete from rooms where gateway = ${gateway} and place = ${m.place} and bot = ${bot.id} returning *`) stopRoom(row.id);
+      before.delete(key);
+      return say(g, m.place, `Started fresh: ${bot.name}'s next message here starts a new conversation.`);
+    }
+    if (mine && typed === "/help") return say(g, m.place, sharedHelp(gateway, g, bot, m.shared.where, key));
+
+    const { files, notes } = await intake(m.files ?? []);
+    const earlier = before.get(key) ?? [];
+    before.delete(key);
+    const messageId = `${gateway}-${m.id}`;
+    const [first] = await fx.sql`insert into origins (message_id, gateway, place) values (${messageId}, ${gateway}, ${m.place}) on conflict (message_id) do nothing returning message_id`;
+    if (!first) return;
+    for (let tries = 0; ; tries++) {
+      const { room, fresh } = await roomFor(gateway, g, m.place, bot, m.shared.where, tries > 0);
+      const [owner] = fresh ? await fx.sql<{ name: string }[]>`select name from owners where gateway = ${gateway}` : [];
+      const intro = fresh
+        ? `This conversation is in ${m.shared.where} on ${g.label}, where other people are too, apart from your own chat with your owner. Each message comes with who wrote it: ${owner?.name || "your owner"} is your owner, and anyone else is someone else there. Everyone there sees what you write.\n\n`
+        : "";
+      const context = earlier.length ? `Said in ${m.shared.where} since the last message you got from there:\n${earlier.join("\n")}\n\n` : "";
+      const words = [`${intro}${context}${who}: ${text}`, ...notes].join("\n");
+      const f = followRoom(room);
+      await f.ready;
+      try {
+        await sendSoon(bot.id, { session: room.session, label: `${m.name} on ${g.label}`.slice(0, 80), text: words, files, messageId });
+        await fx.sql`update rooms set at = now() where id = ${room.id}`;
+        return f.nudge();
+      } catch (error) {
+        const why = (error as Error).message;
+        // A session the bot can't go on with, since its provider changed, gets a new one, once.
+        if (tries === 0 && /session not found|earlier provider/i.test(why)) continue;
+        fx.log(`Couldn't send a message from ${m.shared.where} to ${bot.name}: ${why}`);
+        return mine ? say(g, m.place, `Couldn't send that to ${bot.name}: ${why}`) : undefined;
+      }
+    }
+  }
+  // A bot's room in a place, made with a session of its own the first time, or again when `renew` says so.
+  async function roomFor(gateway: string, g: Gateway, place: string, bot: Profile, where: string, renew: boolean) {
+    const [found] = await fx.sql<Room[]>`select * from rooms where gateway = ${gateway} and place = ${place} and bot = ${bot.id}`;
+    if (found && !renew) {
+      if (found.where !== where) await fx.sql`update rooms set "where" = ${where} where id = ${found.id}`;
+      return { room: { ...found, where }, fresh: false };
+    }
+    const session = await fx.chats.newSession(bot.id, { label: `${g.label} ${where}`.slice(0, 80) });
+    const [room] = await fx.sql<Room[]>`insert into rooms (gateway, place, bot, session, "where") values (${gateway}, ${place}, ${bot.id}, ${session}, ${where})
+      on conflict (gateway, place, bot) do update set session = excluded.session, "where" = excluded."where", cursor = 0, at = now() returning *`;
+    stopRoom(room.id);
+    return { room, fresh: true };
+  }
+  const sharedHelp = (gateway: string, g: Gateway, bot: Profile, where: string, key: string) =>
+    [
+      `In ${where}, ${bot.name} answers ${listening.has(key) ? "every message" : "a message that @mentions it, replies to it, or starts with its name"}, ${others.has(gateway) ? "from you or anyone else here" : `but only yours, since Others is off for ${g.label} in fxbot's Settings › Gateways`}.`,
+      "It has a conversation of its own here, apart from its chat with you, and everyone here sees what it writes.",
+      "Only you can use these: /listen to answer every message here, /mentions for only those that call on it, /fresh to start its conversation here over, and stop to stop it.",
+    ].join("\n");
   // While fxbot is still starting, a send is tried again for up to 30 seconds.
   async function sendSoon(bot: string, message: Parameters<PluginApi["chats"]["send"]>[1]) {
     for (let tries = 0; ; tries++) {
@@ -208,6 +328,10 @@ export default async function setup(fx: PluginApi) {
       return "";
     }
     const [what, id, answer] = button.split(":");
+    if (what === "stop" && answer) {
+      const [room] = /^\d+$/.test(answer) ? await fx.sql<Room[]>`select * from rooms where id = ${Number(answer)} and bot = ${id}` : [];
+      return room ? fx.chats.cancel(room.bot, room.session).then(() => "Stopping.", (error) => error.message as string) : "";
+    }
     if (what === "stop") return fx.chats.stop(id).then(() => "Stopping.", (error) => error.message as string);
     if (what !== "card") return "";
     const perms = fx.need<Permissions>("permissions");
@@ -262,8 +386,28 @@ export default async function setup(fx: PluginApi) {
   // Replies. Each bot's own chat is followed from its newest line while any app is paired: again after a move, from
   // its start, and after a stream that ended, from where it was.
   // Each follower says when it knows where to start, and a message sent to a bot with no chat yet wakes its follower.
-  type Follower = { stop: AbortController; ready: Promise<void>; nudge: () => void; nap?: AbortController; poked?: boolean };
+  type Follower = { stop: AbortController; ready: Promise<void>; nudge: () => void; nap?: AbortController; poked?: boolean; last?: number };
   const followers = new Map<string, Follower>();
+  // Each room is followed while it's in use: from before a message goes to it until 15 minutes after its last line, once
+  // no turn of it shows anywhere.
+  const roomFollowers = new Map<number, Follower>();
+  function followRoom(room: Room) {
+    const known = roomFollowers.get(room.id);
+    if (known) return ((known.last = Date.now()), known);
+    let begin = () => {};
+    const f: Follower = { stop: new AbortController(), ready: new Promise((done) => (begin = done)), nudge: () => ((f.poked = true), f.nap?.abort()), last: Date.now() };
+    roomFollowers.set(room.id, f);
+    void follow(room.bot, f, begin, room).finally(() => roomFollowers.get(room.id) === f && roomFollowers.delete(room.id));
+    return f;
+  }
+  function stopRoom(id: number) {
+    roomFollowers.get(id)?.stop.abort();
+    roomFollowers.delete(id);
+  }
+  const idle = () => {
+    for (const [id, f] of roomFollowers)
+      if (Date.now() - (f.last ?? 0) > 15 * minute && ![...turns.values()].some((views) => views.some((v) => v.room === id))) stopRoom(id);
+  };
   function followAll(bots: Profile[]) {
     const wanted = new Set(owners.size ? bots.filter((b) => fx.bots.on(b.id)).map((b) => b.id) : []);
     for (const [bot, f] of followers) if (!wanted.has(bot)) (f.stop.abort(), followers.delete(bot));
@@ -275,25 +419,27 @@ export default async function setup(fx: PluginApi) {
       void follow(bot, f, begin);
     }
   }
-  async function follow(bot: string, f: Follower, begin: () => void) {
+  async function follow(bot: string, f: Follower, begin: () => void, room?: Room) {
     const stop = f.stop.signal;
     // Where the chat ends now, asked again each second until fxbot has started, since a plugin starts first.
     let end = -1;
-    while (end < 0 && !stop.aborted) end = await fx.chats.end(bot).catch(async () => (await sleep(1000, stop), -1));
+    while (end < 0 && !stop.aborted) end = await fx.chats.end(bot, room?.session).catch(async () => (await sleep(1000, stop), -1));
     if (stop.aborted) return begin();
-    let session = (await fx.bots.get(bot).catch(() => null))?.sessionId ?? null;
+    let session = room ? room.session : ((await fx.bots.get(bot).catch(() => null))?.sessionId ?? null);
     // From where it got to before, in the same chat, so a reply that ended while fxbot restarted still goes, and nothing
     // goes twice. Up to the end it found, it sends only replies to messages from a chat app.
-    const [kept] = await fx.sql<{ session: string | null; cursor: number }[]>`select session, cursor from follows where bot = ${bot}`;
+    const [kept] = room
+      ? await fx.sql<{ session: string | null; cursor: number }[]>`select session, cursor from rooms where id = ${room.id}`
+      : await fx.sql<{ session: string | null; cursor: number }[]>`select session, cursor from follows where bot = ${bot}`;
     let cursor = kept && kept.session === session && kept.cursor <= end ? kept.cursor : end;
     let caught = end;
-    await keep(bot, session, cursor);
+    await keep(bot, session, cursor, room);
     begin();
     let [failing, epoch] = [false, 0];
     while (!stop.aborted && !fx.signal.aborted) {
       let [read, moved] = [0, false];
       try {
-        const reader = (await fx.chats.stream(bot, undefined, cursor)).pipeThrough(new TextDecoderStream() as TransformStream<Uint8Array, string>).getReader();
+        const reader = (await fx.chats.stream(bot, room?.session, cursor)).pipeThrough(new TextDecoderStream() as TransformStream<Uint8Array, string>).getReader();
         const quit = () => void reader.cancel().catch(() => {});
         stop.addEventListener("abort", quit, { once: true });
         try {
@@ -304,6 +450,7 @@ export default async function setup(fx: PluginApi) {
             for (const part of parts.filter((p) => p.trim())) {
               const line = JSON.parse(part) as Line;
               read++;
+              f.last = Date.now();
               if (line.type === "moved") {
                 [session, cursor, epoch, caught, moved] = [line.sessionId ?? null, 0, 0, -1, true];
                 await keep(bot, session, 0);
@@ -314,7 +461,7 @@ export default async function setup(fx: PluginApi) {
               if (line.epoch !== undefined && line.epoch < epoch) continue;
               epoch = line.epoch ?? epoch;
               await seen(bot, session, line, cursor <= caught).catch((error) => fx.log(`A reply couldn't go to a chat app: ${error.message}`));
-              if (line.type === "turn_end") await keep(bot, session, cursor);
+              if (line.type === "turn_end") await keep(bot, session, cursor, room);
             }
           }
         } finally {
@@ -334,6 +481,7 @@ export default async function setup(fx: PluginApi) {
         stop.removeEventListener("abort", wake);
       }
       f.poked = false;
+      if (room) continue;
       const now = (await fx.bots.get(bot).catch(() => null))?.sessionId ?? null;
       if (now !== session) {
         [session, cursor, epoch, caught] = [now, 0, 0, -1];
@@ -341,9 +489,10 @@ export default async function setup(fx: PluginApi) {
       }
     }
   }
-  async function keep(bot: string, session: string | null, cursor: number) {
+  async function keep(bot: string, session: string | null, cursor: number, room?: Room) {
     try {
-      await fx.sql`insert into follows (bot, session, cursor) values (${bot}, ${session}, ${cursor}) on conflict (bot) do update set session = excluded.session, cursor = excluded.cursor`;
+      if (room) await fx.sql`update rooms set cursor = ${cursor} where id = ${room.id} and session = ${room.session}`;
+      else await fx.sql`insert into follows (bot, session, cursor) values (${bot}, ${session}, ${cursor}) on conflict (bot) do update set session = excluded.session, cursor = excluded.cursor`;
     } catch (error) {
       fx.log(`Couldn't keep how far a chat was followed: ${(error as Error).message}`);
     }
@@ -385,10 +534,10 @@ export default async function setup(fx: PluginApi) {
       if (views.length && session) await files(views, session).catch((error) => fx.log(`Couldn't send a turn's files: ${error.message}`));
     }
   }
-  // Where a turn shows: where its message came from, or, with `own` on, a turn no person started, in its bot's place in
-  // each paired app. Not a turn the owner started in the app, which they're looking at.
+  // Where a turn shows: where its message came from, such as a room's place, or, with `own` on, a turn no person started,
+  // in its bot's place in each paired app. Not a turn the owner started in the app, which they're looking at.
   async function where(bot: string, turn: string, line: Line, catching: boolean): Promise<View[]> {
-    const origin = line.via || line.type !== "turn_start" ? await originOf(turn) : undefined;
+    const origin = await originOf(turn);
     if (origin) return running().has(origin.gateway) ? [await view(origin.gateway, origin.place, bot, turn, origin.at.getTime())] : [];
     if (catching || line.type !== "turn_start" || !line.from || !own()) return [];
     const rows = await fx.sql<Place[]>`select * from places where bot = ${bot}`;
@@ -397,8 +546,16 @@ export default async function setup(fx: PluginApi) {
   }
   // `since` is when the turn began, for its files: when its message was recorded, or else now.
   async function view(gateway: string, place: string, bot: string, turn: string, since = Date.now()): Promise<View> {
-    const [row] = await fx.sql<Place[]>`select * from places where gateway = ${gateway} and bot = ${bot}`;
-    const v = { gateway, place, bot: await fx.bots.get(bot), named: place === "" || place !== row?.place, turn, n: 0, words: "", tools: 0, after: false, since } as View;
+    const [[row], [room], profile] = await Promise.all([
+      fx.sql<Place[]>`select * from places where gateway = ${gateway} and bot = ${bot}`,
+      fx.sql<Room[]>`select * from rooms where gateway = ${gateway} and place = ${place} and bot = ${bot}`,
+      fx.bots.get(bot),
+    ]);
+    // In a room the app's own account writes, so the bot's name heads its messages only when the account isn't the bot
+    // the main chat answers as.
+    const g = running().get(gateway);
+    const named = room ? !g || mainOf(g, await fx.bots.list())?.id !== bot : place === "" || place !== row?.place;
+    const v = { gateway, place, bot: profile, named, room: room?.id, turn, n: 0, words: "", tools: 0, after: false, since } as View;
     // Typing until the first words, and while tools run after them, refreshed every few seconds.
     const typing = () => void ((!v.open || v.after) && safe(() => running().get(gateway)?.typing(v.place), undefined));
     typing();
@@ -427,7 +584,7 @@ export default async function setup(fx: PluginApi) {
     v.open ??= { key: `${v.turn}:${v.place}:${++v.n}`, gateway: v.gateway, place: v.place, text: "" };
     const working = live && v.after && v.tools ? `\n\nWorking… (${v.tools} ${v.tools === 1 ? "tool" : "tools"})` : "";
     v.open.text = `${v.named ? `**${v.bot.name}:** ` : ""}${v.words}${working}${v.words && note ? "\n\n" : ""}${note}`;
-    v.open.buttons = live ? [{ id: `stop:${v.bot.id}`, label: "Stop", tone: "no" }] : undefined;
+    v.open.buttons = live ? [{ id: v.room ? `stop:${v.bot.id}:${v.room}` : `stop:${v.bot.id}`, label: "Stop", tone: "no" }] : undefined;
     put(v.open);
   }
   // The message is done: no Stop, no working line. At the turn's end, a note says how it ended.
@@ -541,6 +698,7 @@ export default async function setup(fx: PluginApi) {
   const timer = setInterval(() => {
     listen();
     tell();
+    idle();
     if (ticks++ % 60 === 0) void sync();
   }, 1000);
   listen();
@@ -551,6 +709,7 @@ export default async function setup(fx: PluginApi) {
   fx.route("GET", "/state", async () => {
     const paired = await fx.sql<{ gateway: string; name: string; ignored: number; at: Date }[]>`select gateway, name, ignored, at from owners`;
     const places = await fx.sql<Place[]>`select * from places order by name`;
+    const rooms = await fx.sql<Room[]>`select * from rooms order by at desc limit 200`;
     const live = running();
     const list = apps().map((d) => {
       const g = live.get(d.name);
@@ -567,6 +726,10 @@ export default async function setup(fx: PluginApi) {
         owner: owner ? { name: owner.name, at: owner.at, ignored: owner.ignored } : null,
         code: shown,
         places: places.filter((p) => p.gateway === d.name && (!g || reaches(g, p.bot))).map((p) => ({ bot: p.bot, name: p.name, main: p.place === "" })),
+        // Where the app has other people, if it does, whether its bots answer them, and the bots' conversations there.
+        others: g ? (safe(() => g.others, undefined) ?? null) : null,
+        othersOn: others.has(d.name),
+        rooms: rooms.filter((r) => r.gateway === d.name).map((r) => ({ id: r.id, bot: r.bot, where: r.where, listening: listening.has(`${r.gateway}:${r.place}`) })),
       };
     });
     return json({ own: own(), permissions: Boolean(perms), faces: Object.fromEntries([...faces].map(([bot, face]) => [bot, face.look])), apps: list });
@@ -581,9 +744,20 @@ export default async function setup(fx: PluginApi) {
     codes.set(gateway, { code: Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join(""), until: Date.now() + 10 * minute });
     return json({ ok: true });
   });
+  // Others: whether the app's bots answer people other than the owner in its shared places.
+  fx.route("POST", "/others/:gateway", async (request, { gateway }) => {
+    const { on } = (await request.json().catch(() => ({}))) as { on?: unknown };
+    if (typeof on !== "boolean") return json({ error: "on must be true or false." }, 400);
+    if (!owners.has(gateway)) return json({ error: "Pair your own account first." }, 409);
+    await fx.sql`update owners set others = ${on} where gateway = ${gateway}`;
+    if (on) others.add(gateway);
+    else others.delete(gateway);
+    return json({ ok: true });
+  });
   fx.route("POST", "/unpair/:gateway", async (_request, { gateway }) => {
     await fx.sql`delete from owners where gateway = ${gateway}`;
     owners.delete(gateway);
+    others.delete(gateway);
     codes.delete(gateway);
     tell();
     void sync();
@@ -603,7 +777,7 @@ export default async function setup(fx: PluginApi) {
   return () => {
     clearInterval(timer);
     unlisten?.();
-    for (const f of followers.values()) f.stop.abort();
+    for (const f of [...followers.values(), ...roomFollowers.values()]) f.stop.abort();
     for (const views of turns.values()) for (const v of views) clearInterval(v.typing);
   };
 }

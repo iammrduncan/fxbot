@@ -52,6 +52,40 @@ function Status({ app }) {
   );
 }
 
+// Others: whether a paired app's bots answer people other than the owner where the app has them, such as a Discord
+// server's channels, and the bots' conversations there.
+function Others({ app, refresh, bots }) {
+  const { Switch } = ui;
+  const [error, setError] = useState("");
+  const set = (on) => (setError(""), call(`others/${app.name}`, "POST", { on }).then(refresh, (e) => setError(e.message)));
+  const id = `gw-others-${app.name}`;
+  return (
+    <div className="grid gap-2 text-sm">
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={id} className="grid gap-0.5">
+          <span>Answer others {app.others}</span>
+          <span className="text-xs text-muted-foreground">
+            Anyone there can call on your bots with an @mention, a reply, or a bot's name first. Each channel is a conversation of its own, with everything the bot
+            can do, and what needs your OK waits for you. In a channel, /listen answers every message there.
+          </span>
+        </label>
+        <Switch id={id} checked={app.othersOn} onCheckedChange={set} />
+      </div>
+      {error && <p className="text-xs text-destructive">{error}</p>}
+      {app.rooms.length > 0 && (
+        <ul className="grid gap-1 text-xs text-muted-foreground" aria-label="Conversations with others">
+          {app.rooms.slice(0, 10).map((r) => (
+            <li key={r.id}>
+              {bots.find((b) => b.id === r.bot)?.name ?? "A bot"} in {r.where}
+              {r.listening ? ", every message" : ""}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function App({ app, refresh, bots }) {
   const { Button } = ui;
   const [error, setError] = useState("");
@@ -90,12 +124,13 @@ function App({ app, refresh, bots }) {
         </div>
       ) : (
         <div className="flex items-center justify-between gap-3 text-sm">
-          <span className="text-muted-foreground">Pair your own account, so your bots answer only you.</span>
+          <span className="text-muted-foreground">Pair your own account: your bots answer you, and others only where you let them.</span>
           <Button size="sm" disabled={!app.running || app.missing.length > 0} onClick={() => act(`pair/${app.name}`)}>
             Pair
           </Button>
         </div>
       )}
+      {app.owner && app.others && <Others app={app} refresh={refresh} bots={bots} />}
       {app.places.length > 0 && (
         <ul className="grid gap-1 text-sm">
           {app.places.map((p) => {

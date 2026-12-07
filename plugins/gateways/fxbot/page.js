@@ -2617,6 +2617,46 @@ function Status({ app }) {
 		children: words(problem)
 	})] });
 }
+function Others({ app, refresh, bots }) {
+	const { Switch } = _fxbot_app.ui;
+	const [error, setError] = (0, react.useState)("");
+	const set = (on) => (setError(""), call(`others/${app.name}`, "POST", { on }).then(refresh, (e) => setError(e.message)));
+	const id = `gw-others-${app.name}`;
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+		className: "grid gap-2 text-sm",
+		children: [
+			/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: "flex items-center justify-between gap-3",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+					htmlFor: id,
+					className: "grid gap-0.5",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: ["Answer others ", app.others] }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "text-xs text-muted-foreground",
+						children: "Anyone there can call on your bots with an @mention, a reply, or a bot's name first. Each channel is a conversation of its own, with everything the bot can do, and what needs your OK waits for you. In a channel, /listen answers every message there."
+					})]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Switch, {
+					id,
+					checked: app.othersOn,
+					onCheckedChange: set
+				})]
+			}),
+			error && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				className: "text-xs text-destructive",
+				children: error
+			}),
+			app.rooms.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+				className: "grid gap-1 text-xs text-muted-foreground",
+				"aria-label": "Conversations with others",
+				children: app.rooms.slice(0, 10).map((r) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", { children: [
+					bots.find((b) => b.id === r.bot)?.name ?? "A bot",
+					" in ",
+					r.where,
+					r.listening ? ", every message" : ""
+				] }, r.id))
+			})
+		]
+	});
+}
 function App({ app, refresh, bots }) {
 	const { Button } = _fxbot_app.ui;
 	const [error, setError] = (0, react.useState)("");
@@ -2674,13 +2714,18 @@ function App({ app, refresh, bots }) {
 				className: "flex items-center justify-between gap-3 text-sm",
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 					className: "text-muted-foreground",
-					children: "Pair your own account, so your bots answer only you."
+					children: "Pair your own account: your bots answer you, and others only where you let them."
 				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
 					size: "sm",
 					disabled: !app.running || app.missing.length > 0,
 					onClick: () => act(`pair/${app.name}`),
 					children: "Pair"
 				})]
+			}),
+			app.owner && app.others && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Others, {
+				app,
+				refresh,
+				bots
 			}),
 			app.places.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
 				className: "grid gap-1 text-sm",

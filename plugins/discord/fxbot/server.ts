@@ -4,7 +4,8 @@ import type { Button, Gateway, Gateways, Got } from "../../gateways/fxbot/gatewa
 // discord: Discord for gateways (docs/_completed/phases/telegram-and-discord.md). It's only the app. The owner's direct
 // messages with the Discord bot are the main chat, and each fxbot bot gets a channel in the owner's server, where it
 // speaks through a webhook with its own name and face. The Discord bot wears the face of the bot the direct messages
-// answer as. Pairing, which bot a message is for, replies, cards, and Stop are gateways'. Every connection goes out:
+// answer as. In the servers' other channels, it hands gateways everyone's messages, which it answers when the owner
+// lets it. Pairing, which bot a message is for, replies, cards, and Stop are gateways'. Every connection goes out:
 // Discord's gateway over a WebSocket, and its API.
 
 // Another address than Discord's, read once at start, for checks only. The gateway's address comes from it.
@@ -33,9 +34,25 @@ const shownByMessage = new Set(["Stopping.", "Allowed", "Always allowed", "Denie
 
 type User = { id: string; username: string; global_name?: string | null; bot?: boolean };
 type Channel = { id: string; type: number; name?: string; parent_id?: string | null };
-type Guild = { id: string; name: string; owner_id: string; joined_at: string; channels: Map<string, Channel> };
+// `role` is the bot's own role there, which an @mention can name, and `roles` every role's name.
+type Guild = { id: string; name: string; owner_id: string; joined_at: string; channels: Map<string, Channel>; roles: Map<string, string>; role?: string };
+type Role = { id: string; name: string; tags?: { bot_id?: string } };
 type Attachment = { filename: string; content_type?: string; size: number; url: string };
-type Message = { id: string; channel_id: string; guild_id?: string; author: User; content: string; timestamp: string; webhook_id?: string; attachments?: Attachment[] };
+type Message = {
+  id: string;
+  channel_id: string;
+  guild_id?: string;
+  author: User;
+  content: string;
+  timestamp: string;
+  webhook_id?: string;
+  attachments?: Attachment[];
+  type?: number;
+  member?: { nick?: string | null };
+  mentions?: User[];
+  mention_roles?: string[];
+  referenced_message?: { author?: User } | null;
+};
 type Interaction = { id: string; token: string; type: number; data?: { custom_id?: string }; user?: User; member?: { user: User } };
 type Application = { id: string; name: string; bot_public: boolean; flags: number };
 // A bot's channel, and the webhook it speaks through there.
@@ -265,7 +282,16 @@ export default async function setup(fx: PluginApi) {
     } else if (t === "RESUMED") [ready, resumes, problem, until] = [true, 0, "", 0];
     else if (t === "GUILD_CREATE" || t === "GUILD_UPDATE") {
       const known = guilds.get(d.id);
-      guilds.set(d.id, { id: d.id, name: d.name, owner_id: d.owner_id, joined_at: d.joined_at ?? known?.joined_at ?? "", channels: d.channels ? new Map(d.channels.map((c: Channel) => [c.id, c])) : (known?.channels ?? new Map()) });
+      const roles: Role[] | undefined = d.roles;
+      guilds.set(d.id, {
+        id: d.id,
+        name: d.name,
+        owner_id: d.owner_id,
+        joined_at: d.joined_at ?? known?.joined_at ?? "",
+        channels: d.channels ? new Map(d.channels.map((c: Channel) => [c.id, c])) : (known?.channels ?? new Map()),
+        roles: roles ? new Map(roles.map((r) => [r.id, r.name])) : (known?.roles ?? new Map()),
+        role: roles ? roles.find((r) => r.tags?.bot_id && r.tags.bot_id === me?.id)?.id : known?.role,
+      });
       pending.delete(d.id);
     } else if (t === "GUILD_DELETE") {
       if (!d.unavailable) guilds.delete(d.id);
@@ -358,18 +384,58 @@ export default async function setup(fx: PluginApi) {
     }
   }
 
-  // Messages in: the owner's direct messages and fxbot's channels, not a bot's or a webhook's, which is how the
-  // plugin's own come back.
+  // Messages in: the owner's direct messages, fxbot's channels, and the servers' other channels, not a bot's or a
+  // webhook's, which is how the plugin's own come back.
   async function message(m: Message) {
     if (m.author.bot || m.webhook_id) return;
-    const place = m.guild_id ? (hookIn(m.channel_id) ? m.channel_id : null) : "";
-    if (place === null) return;
+    if (m.guild_id && !hookIn(m.channel_id)) return shared(m);
+    const place = m.guild_id ? m.channel_id : "";
     if (!m.guild_id && m.author.id === owner) dm = m.channel_id;
     if ((m.guild_id || m.author.id === owner) && (!seen.has(m.channel_id) || BigInt(m.id) > BigInt(seen.get(m.channel_id)!))) {
       seen.set(m.channel_id, m.id);
       await fx.sql`insert into seen (channel, message_id) values (${m.channel_id}, ${m.id}) on conflict (channel) do update set message_id = excluded.message_id`;
     }
-    const files: Got[] = (m.attachments ?? []).map((a) => ({
+    await gateways()
+      ?.heard("discord", { from: m.author.id, name: m.author.global_name || m.author.username, place, id: m.id, text: m.content, files: filesOf(m), at: Date.parse(m.timestamp) })
+      .catch(log("Couldn't hand a message to gateways"));
+  }
+  // A message in one of the servers' other channels, from anyone there, for gateways to answer when the owner lets it.
+  // Its place is the channel's id after "#", and it calls on the bot with an @mention of it or its role, or a reply to it.
+  // Only people's own messages, and replies: not a join, a pin, or a boost. Not in a thread, which isn't one of the
+  // server's channels, since writing there takes a permission the install link doesn't ask for.
+  async function shared(m: Message) {
+    if (!me || (m.type !== undefined && m.type !== 0 && m.type !== 19)) return;
+    const guild = guilds.get(m.guild_id!);
+    const channel = guild?.channels.get(m.channel_id);
+    if (!guild || !channel) return;
+    const mentioned = Boolean(m.mentions?.some((u) => u.id === me!.id) || (guild.role && m.mention_roles?.includes(guild.role)) || m.referenced_message?.author?.id === me.id);
+    const where = `#${channel.name ?? "a channel"} in ${guild.name}`;
+    await gateways()
+      ?.heard("discord", {
+        from: m.author.id,
+        name: m.member?.nick || m.author.global_name || m.author.username,
+        place: `#${m.channel_id}`,
+        id: m.id,
+        text: readable(m, guild),
+        files: filesOf(m),
+        at: Date.parse(m.timestamp),
+        shared: { where, handle: `@${m.author.username}`, mentioned },
+      })
+      .catch(log("Couldn't hand a message to gateways"));
+  }
+  // A message's words as people read them: each mention by its name, a custom emoji by its, and the bot's own gone.
+  function readable(m: Message, guild?: Guild) {
+    const users = new Map((m.mentions ?? []).map((u) => [u.id, u.global_name || u.username]));
+    return m.content
+      .replace(/<@!?(\d+)>( ?)/g, (all, id: string, space: string) => (id === me?.id ? "" : users.has(id) ? `@${users.get(id)}${space}` : all))
+      .replace(/<@&(\d+)>( ?)/g, (all, id: string, space: string) => (id === guild?.role ? "" : guild?.roles.has(id) ? `@${guild.roles.get(id)}${space}` : all))
+      .replace(/<#(\d+)>/g, (all, id: string) => (guild?.channels.get(id)?.name ? `#${guild.channels.get(id)!.name}` : all))
+      .replace(/<a?:(\w+):\d+>/g, ":$1:")
+      .trim();
+  }
+  // A message's files, each fetched only when gateways takes it.
+  const filesOf = (m: Message): Got[] =>
+    (m.attachments ?? []).map((a) => ({
       name: a.filename,
       type: a.content_type?.split(";")[0] ?? "application/octet-stream",
       size: a.size,
@@ -379,10 +445,6 @@ export default async function setup(fx: PluginApi) {
         return Buffer.from(await res.arrayBuffer());
       },
     }));
-    await gateways()
-      ?.heard("discord", { from: m.author.id, name: m.author.global_name || m.author.username, place, id: m.id, text: m.content, files, at: Date.parse(m.timestamp) })
-      .catch(log("Couldn't hand a message to gateways"));
-  }
   // After a new session, each place's messages since the last one seen: up to 50 from the last day, oldest first. A
   // resume needs none of this, since Discord replays what it missed.
   async function catchUp() {
@@ -402,7 +464,7 @@ export default async function setup(fx: PluginApi) {
     const user = i.member?.user ?? i.user;
     const answer = (body: unknown) => rest("POST", `/interactions/${i.id}/${i.token}/callback`, body, { bot: false }).catch(log("Couldn't answer a press"));
     if (!user || user.id !== owner || !i.data?.custom_id?.startsWith("f1:")) {
-      await answer({ type: 4, data: { content: "This bot is private.", flags: ephemeral } });
+      await answer({ type: 4, data: { content: "Only the bot's owner can press this.", flags: ephemeral } });
       if (user) await gateways()?.pressed("discord", { from: user.id, button: "" }).catch(() => "");
       return;
     }
@@ -413,7 +475,7 @@ export default async function setup(fx: PluginApi) {
   }
 
   // Messages out. Each channel's requests one after another, 1.2 seconds after the one before ended, through
-  // the bot's webhook in its channel, and as the Discord bot in the direct messages. An id from put is the channel's and
+  // the bot's webhook in its channel, and as the Discord bot in the direct messages and the servers' other channels. An id from put is the channel's and
   // the message's, so a later run edits it.
   const queues = new Map<string, { queue: Promise<unknown>; last: number }>();
   function paced<T>(channel: string, work: () => Promise<T>): Promise<T> {
@@ -432,6 +494,8 @@ export default async function setup(fx: PluginApi) {
   }
   async function target(place: string) {
     if (!place) return { channel: await direct() };
+    // A channel others are in, where the Discord bot writes itself.
+    if (place.startsWith("#")) return { channel: place.slice(1) };
     const hook = hookIn(place);
     if (!hook) throw gone("That bot's channel is gone.");
     return { channel: place, hook };
@@ -461,7 +525,7 @@ export default async function setup(fx: PluginApi) {
       if (shown.size > 2000) shown.delete(shown.keys().next().value!);
       return `${channel}:${id}`;
     } catch (error) {
-      if (m.place && refused(error, 404, 10003, 10015)) throw gone("That bot's channel is gone.");
+      if (m.place && refused(error, 404, 10003, 10015)) throw gone(m.place.startsWith("#") ? "That channel is gone." : "That bot's channel is gone.");
       throw error;
     }
   }
@@ -510,6 +574,7 @@ export default async function setup(fx: PluginApi) {
       owner = account;
     },
     on: (bot) => fx.bots.on(bot),
+    others: "in its servers",
     main: (bot) => {
       wanted = bot?.look && bot.avatar ? { look: bot.look, png: bot.avatar.png } : null;
       void wear();

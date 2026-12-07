@@ -29,6 +29,9 @@ export type Gateway = {
    * is its face once the page has drawn it, and `look` names that face. An app whose own account shows a face, such as
    * Discord's bot, can wear it. */
   main?(bot: { id: string; name: string; look?: string; avatar?: { png: Buffer; jpg: Buffer } } | null): void;
+  /** Where the app has other people, such as "in its servers", if it hands gateways their messages there (`shared` in
+   * heard). The Gateways tab offers the owner a switch to answer them, named with these words. */
+  others?: string;
   /** The bot's place: made, renamed, or found, and its id. "" is the main chat, and a bot there is asked again each
    * minute, so it can get a place of its own later. A place that waits on the owner, such as a Telegram contact they
    * confirm, answers its id at once, and the app shows its messages in its main chat until it's made. `avatar` is the
@@ -53,8 +56,12 @@ export type Got = { name: string; type: string; size: number; bytes(): Promise<B
 export type Gateways = {
   /** A message in a private chat, from anyone: gateways decides whether it pairs, runs, or is ignored. `id` is unique in
    * the app, such as "<chat>.<message>", in letters, digits, ".", "_", and "-": a message handed over again with the
-   * same id runs nothing new. `at` is when it was sent, in milliseconds. */
-  heard(gateway: string, message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number }): Promise<void>;
+   * same id runs nothing new. `at` is when it was sent, in milliseconds.
+   * `shared` marks a message in a place other people are in, such as a channel of a Discord server, which `place` names
+   * for put: `where` names it for the bot, such as "#general in My server", `handle` is the sender's own name there,
+   * such as "@sam", and `mentioned` is whether it calls on the bot, with an @mention of it or a reply to it. Gateways
+   * answers the owner there, and others when the owner lets it; it doesn't count anyone's as ignored. */
+  heard(gateway: string, message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean } }): Promise<void>;
   /** A button pressed: what to say back, briefly, such as "Allowed". */
   pressed(gateway: string, press: { from: string; button: string }): Promise<string>;
 };
