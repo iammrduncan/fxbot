@@ -1,5 +1,5 @@
 import type { PluginApi } from "@fxbot/sdk";
-import type { Button, Gateway, Gateways, Got } from "../../gateways/fxbot/gateway.ts";
+import type { Button, Earlier, Gateway, Gateways, Got } from "../../gateways/fxbot/gateway.ts";
 
 // discord: Discord for gateways (docs/_completed/phases/telegram-and-discord.md). It's only the app. The owner's direct
 // messages with the Discord bot are the main chat, and each fxbot bot gets a channel in the owner's server, where it
@@ -396,6 +396,28 @@ export default async function setup(fx: PluginApi) {
   const hookIn = (channel: string) => [...hooks.values()].find((h) => h.channel === channel);
   // The servers' text and announcement channels, which the owner can pick for a bot to answer every message in, in
   // Discord's order: by category, then place. Not fxbot's own channels, nor threads.
+  // A channel's messages before one, for what a bot reads with it: people's, as gateways gets them, by the nickname last
+  // seen for each, since a fetched message carries none.
+  const nicks = new Map<string, string>();
+  async function recent(place: string, range: { before: string; after?: string; limit: number }): Promise<Earlier[]> {
+    const channel = place.slice(1);
+    const guild = [...guilds.values()].find((g) => g.channels.has(channel));
+    if (!place.startsWith("#") || !guild) throw new Error("It isn't one of the servers' channels now.");
+    const got = await rest<Message[]>("GET", `/channels/${channel}/messages?before=${range.before}&limit=${Math.min(Math.max(range.limit, 1), 100)}`);
+    return got
+      .filter((m) => !m.author.bot && !m.webhook_id && (m.type === undefined || m.type === 0 || m.type === 19) && (!range.after || BigInt(m.id) > BigInt(range.after)))
+      .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
+      .map((m) => ({
+        from: m.author.id,
+        name: nicks.get(m.author.id) || m.author.global_name || m.author.username,
+        handle: `@${m.author.username}`,
+        id: m.id,
+        text: readable({ ...m, content: m.content ?? "" }, guild),
+        files: filesOf(m),
+        at: Date.parse(m.timestamp),
+        replyTo: replyOf(m, guild),
+      }));
+  }
   function sharedPlaces() {
     const order = (g: Guild, c: Channel) => [c.parent_id ? (g.channels.get(c.parent_id)?.position ?? 0) + 1 : 0, c.position ?? 0];
     return [...guilds.values()]
@@ -460,6 +482,7 @@ export default async function setup(fx: PluginApi) {
     const guild = guilds.get(m.guild_id!);
     const channel = guild?.channels.get(m.channel_id);
     if (!guild || !channel) return;
+    if (m.member?.nick) nicks.set(m.author.id, m.member.nick);
     const mentioned = Boolean(m.mentions?.some((u) => u.id === me!.id) || (guild.role && m.mention_roles?.includes(guild.role)) || m.referenced_message?.author?.id === me.id);
     const where = `#${channel.name ?? "a channel"} in ${guild.name}`;
     await gateways()
@@ -673,6 +696,7 @@ export default async function setup(fx: PluginApi) {
     on: (bot) => fx.bots.on(bot),
     others: "in its servers",
     sharedPlaces,
+    recent,
     main: (bot) => {
       mainBot = bot?.id ?? null;
       wanted = bot?.look && bot.avatar ? { look: bot.look, png: bot.avatar.png } : null;

@@ -15,7 +15,8 @@
         { "name": "own", "description": "Send what bots do on their own, such as a routine's report, to their chats in chat apps", "default": "off", "options": [
           { "value": "off", "label": "Off" },
           { "value": "on", "label": "On" }
-        ] }
+        ] },
+        { "name": "earlier", "description": "How many of a channel's earlier messages a bot reads with one that calls on it, with their images, 0 to 100", "default": "20" }
       ]
     }
   }

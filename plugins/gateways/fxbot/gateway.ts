@@ -36,6 +36,11 @@ export type Gateway = {
    * to pick one for a bot to answer every message in: each one's place and where, as heard's `place` and `shared.where`
    * give them. */
   sharedPlaces?(): { place: string; where: string }[];
+  /** One of those places' messages from before `before`, the newest `limit`, and only those after `after` when it's
+   * given, oldest first: people's, not a bot's, each as `heard` gets it, with the sender's handle. A bot reads them
+   * before a message that calls on it, so they come from the app, and outlast a restart. Throw when it can't, and
+   * gateways uses those it kept. */
+  recent?(place: string, range: { before: string; after?: string; limit: number }): Promise<Earlier[]>;
   /** The bot's place: made, renamed, or found, and its id. "" is the main chat, and a bot there is asked again each
    * minute, so it can get a place of its own later. A place that waits on the owner, such as a Telegram contact they
    * confirm, answers its id at once, and the app shows its messages in its main chat until it's made. `avatar` is the
@@ -57,6 +62,8 @@ export type Gateway = {
 export type Button = { id: string; label: string; tone?: "yes" | "no" };
 /** A file the owner sent, fetched only when gateways takes it. */
 export type Got = { name: string; type: string; size: number; bytes(): Promise<Buffer> };
+/** A message from before, which `recent` gives. */
+export type Earlier = { from: string; name: string; handle: string; id: string; text: string; files: Got[]; at: number; replyTo?: { name: string; text: string } };
 
 /** What gateways offers each chat app's plugin. */
 export type Gateways = {

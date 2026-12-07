@@ -1,6 +1,6 @@
 import { randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { PluginApi, Profile, Upload } from "@fxbot/sdk";
-import type { Button, Gateway, Got } from "./gateway.ts";
+import type { Button, Earlier, Gateway, Got } from "./gateway.ts";
 
 // Gateways: the owner's bots in chat apps, such as Telegram and Discord. Each chat app's plugin gives only the app: its
 // connection, how a message looks there, its buttons, and its files (gateway.ts). This does the rest, once for every
@@ -264,19 +264,18 @@ export default async function setup(fx: PluginApi) {
     }
     if (mine && typed === "/help") return say(g, m.place, sharedHelp(gateway, g, bot, m.shared.where, listenerOf(g, key, bots)?.id === bot.id));
 
-    const { files, notes } = await intake(m.files ?? []);
     const messageId = `${gateway}-${m.id}`;
     const [first] = await fx.sql`insert into origins (message_id, gateway, place) values (${messageId}, ${gateway}, ${m.place}) on conflict (message_id) do nothing returning message_id`;
     if (!first) return;
-    const earlier = before.get(key) ?? [];
-    before.delete(key);
+    const earlier = await earlierIn(gateway, g, account, key, m, bot);
+    const { files, notes } = await intake([...(m.files ?? []), ...earlier.images]);
     for (let tries = 0; ; tries++) {
       const { room, fresh } = await roomFor(gateway, g, m.place, bot, m.shared.where, tries > 0);
       const [owner] = fresh ? await fx.sql<{ name: string }[]>`select name from owners where gateway = ${gateway}` : [];
       const intro = fresh
         ? `This conversation is in ${m.shared.where} on ${g.label}, where other people are too, apart from your own chat with your owner. Each message comes with who wrote it: ${owner?.name || "your owner"} is your owner, and anyone else is someone else there. Everyone there sees what you write.\n\n`
         : "";
-      const context = earlier.length ? `Said in ${m.shared.where} since the last message you got from there:\n${earlier.join("\n")}\n\n` : "";
+      const context = earlier.lines.length ? `Said in ${m.shared.where} ${earlier.since ? "since the last message you got from there" : "before this"}:\n${earlier.lines.join("\n")}\n\n` : "";
       const words = [`${intro}${context}${who}: ${text}`, ...replying(m), ...notes].join("\n");
       const f = followRoom(room);
       await f.ready;
@@ -284,7 +283,7 @@ export default async function setup(fx: PluginApi) {
         // fxbot's page, where the owner can open the conversation, shows it without the intro, which is for the bot.
         const shown = [`${context}${who}: ${text}`, ...replying(m), ...notes].join("\n");
         await sendSoon(bot.id, { session: room.session, label: `${m.name} on ${g.label}`.slice(0, 80), text: words, shown, files, messageId });
-        await fx.sql`update rooms set at = now() where id = ${room.id}`;
+        await fx.sql`update rooms set at = now(), last = ${m.id} where id = ${room.id}`;
         return f.nudge();
       } catch (error) {
         const why = (error as Error).message;
@@ -294,6 +293,48 @@ export default async function setup(fx: PluginApi) {
         return mine ? say(g, m.place, `Couldn't send that to ${bot.name}: ${why}`) : undefined;
       }
     }
+  }
+  // What was said in a place before a message that calls on a bot, since the last one the bot got there: the newest of
+  // them, up to the earlier setting, read from the app, each with who wrote it and when, and their images, which go
+  // after the message's own files, the newest first while they fit. An app that can't give them has those gateways kept
+  // since it started, without files. With Others off, only the owner's.
+  function earlierLimit() {
+    const value = Number((fx.settings.earlier ?? "").trim() || "20");
+    return Number.isInteger(value) && value >= 0 && value <= 100 ? value : 20;
+  }
+  async function earlierIn(gateway: string, g: Gateway, account: string, key: string, m: Heard & { shared: NonNullable<Heard["shared"]> }, bot: Profile) {
+    const kept = before.get(key) ?? [];
+    before.delete(key);
+    const limit = earlierLimit();
+    const [room] = await fx.sql<{ last: string | null }[]>`select last from rooms where gateway = ${gateway} and place = ${m.place} and bot = ${bot.id}`;
+    const since = Boolean(room?.last);
+    if (!limit) return { lines: [] as string[], images: [] as Got[], since };
+    let got: Earlier[];
+    try {
+      if (!g.recent) throw new Error("");
+      got = await g.recent(m.place, { before: m.id, ...(room?.last ? { after: room.last } : {}), limit });
+    } catch (error) {
+      if ((error as Error).message) fx.log(`${g.label} couldn't give what was said in ${m.shared.where} before a message, so it has what gateways kept: ${(error as Error).message}`);
+      return { lines: kept.slice(-limit), images: [] as Got[], since };
+    }
+    // With Others off, only the owner's, as no one else reaches a bot then.
+    got = got.filter((e) => e.from === account || others.has(gateway)).slice(-limit);
+    // The images that fit beside the message's own files: 8 files and 6 MB of images in all.
+    let room8 = 8 - (m.files?.length ?? 0);
+    let bytes = 6 * MiB - (m.files ?? []).filter((f) => images.includes(f.type)).reduce((sum, f) => sum + f.size, 0);
+    const taken = new Set<Got>();
+    for (const file of got.flatMap((e) => e.files).reverse()) {
+      if (room8 <= 0 || !images.includes(file.type) || file.size > Math.min(3.75 * MiB, bytes)) continue;
+      taken.add(file);
+      room8--;
+      bytes -= file.size;
+    }
+    const lines = got.map((e) => {
+      const files = e.files.map((f) => (taken.has(f) ? ` [${f.name}, attached]` : ` [${f.name}, ${f.type}, not sent]`)).join("");
+      const reply = e.replyTo ? ` (replying to ${e.replyTo.name || "a message"})` : "";
+      return `[${sentAt(e.at)}] ${e.name} (${e.handle}${e.from === account ? ", your owner" : ""})${reply}: ${e.text.trim()}${files}`.slice(0, 2000);
+    });
+    return { lines, images: got.flatMap((e) => e.files).filter((f) => taken.has(f)), since };
   }
   // A bot's room in a place, made with a session of its own the first time, or again when `renew` says so.
   async function roomFor(gateway: string, g: Gateway, place: string, bot: Profile, where: string, renew: boolean) {
