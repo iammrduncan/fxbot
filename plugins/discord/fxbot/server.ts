@@ -44,7 +44,7 @@ const stops: Record<number, string> = {
 const shownByMessage = new Set(["Stopping.", "Allowed", "Always allowed", "Denied"]);
 
 type User = { id: string; username: string; global_name?: string | null; bot?: boolean };
-type Channel = { id: string; type: number; name?: string; parent_id?: string | null };
+type Channel = { id: string; type: number; name?: string; parent_id?: string | null; position?: number };
 // `role` is the bot's own role there, which an @mention can name, and `roles` every role's name.
 type Guild = { id: string; name: string; owner_id: string; joined_at: string; channels: Map<string, Channel>; roles: Map<string, string>; role?: string };
 type Role = { id: string; name: string; tags?: { bot_id?: string } };
@@ -185,10 +185,25 @@ export default async function setup(fx: PluginApi) {
     }
   }
   // Discord's list of the commands, set only when it isn't what Discord has, since it counts the ones it makes each day.
+  // It replaces any another program gave the app, which only fxbot answers as now.
   async function listCommands(id: string) {
     const have = await rest<{ name: string; description: string; contexts?: number[] | null; default_member_permissions?: string | null }[]>("GET", `/applications/${id}/commands`);
     const same = (c: (typeof commands)[number]) => have.some((h) => h.name === c.name && h.description === c.description && String(h.contexts ?? []) === String(c.contexts) && h.default_member_permissions === c.default_member_permissions);
-    if (have.length !== commands.length || !commands.every(same)) await rest("PUT", `/applications/${id}/commands`, commands);
+    if (have.length === commands.length && commands.every(same)) return;
+    await rest("PUT", `/applications/${id}/commands`, commands);
+    const others = have.filter((h) => !commands.some((c) => c.name === h.name)).map((h) => `/${h.name}`);
+    fx.log(`Gave Discord the commands to list${others.length ? `, in place of ${others.join(", ")}` : ""}.`);
+  }
+  // A server's own commands for the app, which fxbot never makes: another program's, which Discord lists there beside
+  // fxbot's, and which fxbot doesn't answer. Cleared once for each server while it runs.
+  const cleared = new Set<string>();
+  async function clearServerCommands(guild: { id: string; name: string }) {
+    if (!app || cleared.has(`${app.id}:${guild.id}`)) return;
+    cleared.add(`${app.id}:${guild.id}`);
+    const have = await rest<{ name: string }[]>("GET", `/applications/${app.id}/guilds/${guild.id}/commands`);
+    if (!have.length) return;
+    await rest("PUT", `/applications/${app.id}/guilds/${guild.id}/commands`, []);
+    fx.log(`Cleared ${have.map((h) => `/${h.name}`).join(", ")} from ${guild.name}: another program gave the Discord app those commands there.`);
   }
   const install = () => `https://discord.com/oauth2/authorize?client_id=${app?.id ?? ""}&scope=bot+applications.commands&permissions=${permissions}&integration_type=0`;
 
@@ -311,6 +326,7 @@ export default async function setup(fx: PluginApi) {
         role: roles ? roles.find((r) => r.tags?.bot_id && r.tags.bot_id === me?.id)?.id : known?.role,
       });
       pending.delete(d.id);
+      if (t === "GUILD_CREATE") void clearServerCommands(d).catch(log(`Couldn't check ${d.name}'s commands`));
     } else if (t === "GUILD_DELETE") {
       if (!d.unavailable) guilds.delete(d.id);
       pending.delete(d.id);
@@ -377,6 +393,22 @@ export default async function setup(fx: PluginApi) {
     return channel.id;
   }
   const hookIn = (channel: string) => [...hooks.values()].find((h) => h.channel === channel);
+  // The servers' text and announcement channels, which the owner can pick for a bot to answer every message in, in
+  // Discord's order: by category, then place. Not fxbot's own channels, nor threads.
+  function sharedPlaces() {
+    const order = (g: Guild, c: Channel) => [c.parent_id ? (g.channels.get(c.parent_id)?.position ?? 0) + 1 : 0, c.position ?? 0];
+    return [...guilds.values()]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .flatMap((g) =>
+        [...g.channels.values()]
+          .filter((c) => (c.type === 0 || c.type === 5) && !hookIn(c.id))
+          .sort((a, b) => {
+            const [x, y] = [order(g, a), order(g, b)];
+            return x[0] - y[0] || x[1] - y[1];
+          })
+          .map((c) => ({ place: `#${c.id}`, where: `#${c.name ?? "a channel"} in ${g.name}` })),
+      );
+  }
 
   // The Discord bot's own face: that of the bot the direct messages answer as, which gateways gives each minute. It's
   // sent once for each new look, and again for another bot's token. Discord refuses an avatar changed too often, so a
@@ -633,6 +665,7 @@ export default async function setup(fx: PluginApi) {
     },
     on: (bot) => fx.bots.on(bot),
     others: "in its servers",
+    sharedPlaces,
     main: (bot) => {
       mainBot = bot?.id ?? null;
       wanted = bot?.look && bot.avatar ? { look: bot.look, png: bot.avatar.png } : null;

@@ -2632,7 +2632,7 @@ function Others({ app, refresh, bots }) {
 					className: "grid gap-0.5",
 					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: ["Answer others ", app.others] }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: "text-xs text-muted-foreground",
-						children: "Anyone there can call on your bots with an @mention, a reply, or a bot's name first. Each channel is a conversation of its own, with everything the bot can do, and what needs your OK waits for you. In a channel, /listen answers every message there."
+						children: "Anyone there can call on your bots with an @mention, a reply, or a bot's name first. Each channel is a conversation of its own, with everything the bot can do, and what needs your OK waits for you. For a bot to answer every message in a channel, pick the channel in the bot's settings, or type /listen there."
 					})]
 				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Switch, {
 					id,
@@ -2644,17 +2644,95 @@ function Others({ app, refresh, bots }) {
 				className: "text-xs text-destructive",
 				children: error
 			}),
-			app.rooms.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+			app.rooms.length + app.listening.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("ul", {
 				className: "grid gap-1 text-xs text-muted-foreground",
 				"aria-label": "Conversations with others",
-				children: app.rooms.slice(0, 10).map((r) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", { children: [
+				children: [app.listening.map((p) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", { children: [
+					bots.find((b) => b.id === p.bot)?.name ?? "A bot",
+					" in ",
+					p.where,
+					", every message"
+				] }, p.place)), app.rooms.slice(0, 10).map((r) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", { children: [
 					bots.find((b) => b.id === r.bot)?.name ?? "A bot",
 					" in ",
 					r.where,
 					r.listening ? ", every message" : ""
-				] }, r.id))
+				] }, r.id))]
 			})
 		]
+	});
+}
+function BotChannels({ bot }) {
+	const { Button, NativeSelect, NativeSelectOption } = _fxbot_app.ui;
+	const bots = (0, _fxbot_app.useBots)() ?? [];
+	const [state, setState] = (0, react.useState)(null);
+	const [error, setError] = (0, react.useState)("");
+	const load = () => call("listening").then(setState, (e) => setError(e.message));
+	(0, react.useEffect)(() => void load(), [bot.id]);
+	const set = (app, place, to) => (setError(""), call(`listening/${app}`, "POST", {
+		place,
+		bot: to
+	}).then(load, (e) => setError(e.message)));
+	const nameOf = (id) => bots.find((b) => b.id === id)?.name ?? "another bot";
+	return (state?.apps ?? []).filter((app) => app.bots.includes(bot.id)).map((app) => {
+		const mine = app.places.filter((p) => p.bot === bot.id);
+		const rest = app.places.filter((p) => p.bot !== bot.id);
+		return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+			className: "grid gap-2 text-sm",
+			"aria-label": `${app.label} channels`,
+			children: [
+				/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("h2", {
+					className: "font-medium",
+					children: [app.label, " channels"]
+				}),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+					className: "text-xs text-muted-foreground",
+					children: [
+						bot.name,
+						" answers every message in these",
+						app.othersOn ? ", from anyone there" : ", but only yours, until you turn on Answer others in Settings › Gateways",
+						", keeping one conversation going in each."
+					]
+				}),
+				mine.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+					className: "grid gap-1",
+					children: mine.map((p) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+						className: "flex items-center justify-between gap-3",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: p.where }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
+							type: "button",
+							size: "sm",
+							variant: "outline",
+							onClick: () => set(app.name, p.place, null),
+							children: "Remove"
+						})]
+					}, p.place))
+				}),
+				rest.length > 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(NativeSelect, {
+					"aria-label": `Add a ${app.label} channel`,
+					className: "w-full",
+					value: "",
+					onChange: (e) => e.target.value && set(app.name, e.target.value, bot.id),
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(NativeSelectOption, {
+						value: "",
+						children: "Add a channel…"
+					}), rest.map((p) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(NativeSelectOption, {
+						value: p.place,
+						children: [p.where, p.bot ? `, now ${nameOf(p.bot)}'s` : ""]
+					}, p.place))]
+				}) : !mine.length && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+					className: "text-xs text-muted-foreground",
+					children: [
+						"No channels to pick now. See ",
+						app.label,
+						" in Settings › Gateways."
+					]
+				}),
+				error && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: "text-xs text-destructive",
+					children: error
+				})
+			]
+		}, app.name);
 	});
 }
 function App({ app, refresh, bots }) {
@@ -2892,5 +2970,6 @@ function Avatars() {
 function setup(app) {
 	app.settings(Gateways);
 	app.sidebar(Avatars);
+	app.botSettings(BotChannels);
 }
 module.exports = setup;

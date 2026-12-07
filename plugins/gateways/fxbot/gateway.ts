@@ -32,6 +32,10 @@ export type Gateway = {
   /** Where the app has other people, such as "in its servers", if it hands gateways their messages there (`shared` in
    * heard). The Gateways tab offers the owner a switch to answer them, named with these words. */
   others?: string;
+  /** The places other people are in where it hands gateways their messages, such as a server's channels, for the owner
+   * to pick one for a bot to answer every message in: each one's place and where, as heard's `place` and `shared.where`
+   * give them. */
+  sharedPlaces?(): { place: string; where: string }[];
   /** The bot's place: made, renamed, or found, and its id. "" is the main chat, and a bot there is asked again each
    * minute, so it can get a place of its own later. A place that waits on the owner, such as a Telegram contact they
    * confirm, answers its id at once, and the app shows its messages in its main chat until it's made. `avatar` is the

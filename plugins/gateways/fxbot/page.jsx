@@ -66,14 +66,20 @@ function Others({ app, refresh, bots }) {
           <span>Answer others {app.others}</span>
           <span className="text-xs text-muted-foreground">
             Anyone there can call on your bots with an @mention, a reply, or a bot's name first. Each channel is a conversation of its own, with everything the bot
-            can do, and what needs your OK waits for you. In a channel, /listen answers every message there.
+            can do, and what needs your OK waits for you. For a bot to answer every message in a channel, pick the channel in the bot's settings, or type /listen
+            there.
           </span>
         </label>
         <Switch id={id} checked={app.othersOn} onCheckedChange={set} />
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
-      {app.rooms.length > 0 && (
+      {app.rooms.length + app.listening.length > 0 && (
         <ul className="grid gap-1 text-xs text-muted-foreground" aria-label="Conversations with others">
+          {app.listening.map((p) => (
+            <li key={p.place}>
+              {bots.find((b) => b.id === p.bot)?.name ?? "A bot"} in {p.where}, every message
+            </li>
+          ))}
           {app.rooms.slice(0, 10).map((r) => (
             <li key={r.id}>
               {bots.find((b) => b.id === r.bot)?.name ?? "A bot"} in {r.where}
@@ -84,6 +90,60 @@ function Others({ app, refresh, bots }) {
       )}
     </div>
   );
+}
+
+// A bot's channels, in its settings: for each paired chat app with places others are in, such as Discord's servers,
+// those where the bot answers every message, keeping one conversation going in each, and the others to add.
+function BotChannels({ bot }) {
+  const { Button, NativeSelect, NativeSelectOption } = ui;
+  const bots = useBots() ?? [];
+  const [state, setState] = useState(null);
+  const [error, setError] = useState("");
+  const load = () => call("listening").then(setState, (e) => setError(e.message));
+  useEffect(() => void load(), [bot.id]);
+  const set = (app, place, to) => (setError(""), call(`listening/${app}`, "POST", { place, bot: to }).then(load, (e) => setError(e.message)));
+  const nameOf = (id) => bots.find((b) => b.id === id)?.name ?? "another bot";
+  return (state?.apps ?? [])
+    .filter((app) => app.bots.includes(bot.id))
+    .map((app) => {
+      const mine = app.places.filter((p) => p.bot === bot.id);
+      const rest = app.places.filter((p) => p.bot !== bot.id);
+      return (
+        <section key={app.name} className="grid gap-2 text-sm" aria-label={`${app.label} channels`}>
+          <h2 className="font-medium">{app.label} channels</h2>
+          <p className="text-xs text-muted-foreground">
+            {bot.name} answers every message in these{app.othersOn ? ", from anyone there" : ", but only yours, until you turn on Answer others in Settings › Gateways"}, keeping
+            one conversation going in each.
+          </p>
+          {mine.length > 0 && (
+            <ul className="grid gap-1">
+              {mine.map((p) => (
+                <li key={p.place} className="flex items-center justify-between gap-3">
+                  <span>{p.where}</span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => set(app.name, p.place, null)}>
+                    Remove
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {rest.length > 0 ? (
+            <NativeSelect aria-label={`Add a ${app.label} channel`} className="w-full" value="" onChange={(e) => e.target.value && set(app.name, e.target.value, bot.id)}>
+              <NativeSelectOption value="">Add a channel…</NativeSelectOption>
+              {rest.map((p) => (
+                <NativeSelectOption key={p.place} value={p.place}>
+                  {p.where}
+                  {p.bot ? `, now ${nameOf(p.bot)}'s` : ""}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          ) : (
+            !mine.length && <p className="text-xs text-muted-foreground">No channels to pick now. See {app.label} in Settings › Gateways.</p>
+          )}
+          {error && <p className="text-xs text-destructive">{error}</p>}
+        </section>
+      );
+    });
 }
 
 function App({ app, refresh, bots }) {
@@ -252,4 +312,5 @@ function Avatars() {
 export default function setup(app) {
   app.settings(Gateways);
   app.sidebar(Avatars);
+  app.botSettings(BotChannels);
 }
