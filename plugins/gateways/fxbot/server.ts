@@ -7,7 +7,7 @@ import type { Button, Earlier, Gateway, Got } from "./gateway.ts";
 // app: pairing, which bot a message is for, following replies, cards, Stop, and files
 // (docs/_completed/phases/gateways.md).
 
-type Line = { type: string; messageId?: string; id?: string; from?: string; via?: string; delta?: string; stopReason?: string; error?: { message: string }; cursor?: number; epoch?: number; sessionId?: string };
+type Line = { type: string; messageId?: string; id?: string; from?: string; via?: string; delta?: string; stopReason?: string; error?: { message: string }; cursor?: number; epoch?: number; sessionId?: string; name?: string; input?: unknown; inputPreview?: string; isError?: boolean };
 type Ask = { id: number; bot: string; turn: string; tool: string; action: string; always: string; reason: string; state: string };
 type Permissions = { asks(bot?: string): Promise<Ask[]>; answer(id: number, answer: string): Promise<string | null>; on(listener: (ask: Ask) => void): () => void };
 type Place = { gateway: string; bot: string; place: string; name: string; look: string | null };
@@ -26,7 +26,39 @@ function replying(m: Heard) {
 type Shown = { key: string; gateway: string; place: string; text: string; buttons?: Button[]; id?: string; busy?: boolean; again?: boolean; remade?: boolean; made?: () => void };
 // A turn shown in one place: the bot, whether its name heads each message, the message it's writing and that one's
 // words, the tools run since them, whether the next words start a new message, and its typing, until it's over.
-type View = { gateway: string; place: string; bot: Profile; named: boolean; room?: number; turn: string; n: number; open?: Shown; words: string; tools: number; after: boolean; since: number; typing?: NodeJS.Timeout; over?: boolean };
+type View = { gateway: string; place: string; bot: Profile; named: boolean; room?: number; turn: string; n: number; open?: Shown; words: string; calls: Call[]; after: boolean; since: number; typing?: NodeJS.Timeout; over?: boolean };
+// A tool call a message shows: its tool, a short hint of what it's for, and how it's going.
+type Call = { id: string; name: string; hint: string; state: "run" | "ok" | "err" };
+const marks = { run: "⏳", ok: "✓", err: "✗" };
+// A call that saves or writes words shows its tool alone, so those words stay out of the chat.
+const writes = /(?:^|_)(?:save|write|edit|html|data|forget|remember|send|prompt|keys|post|move|start)$/;
+// Search words, a page's address, a path, or a command, cut at 60 characters, from the first of these the input has.
+function hintOf(name: string, input: unknown) {
+  if (writes.test(name) || !input || typeof input !== "object") return "";
+  const value = ["query", "q", "url", "path", "command"].map((key) => (input as Record<string, unknown>)[key]).find((v) => typeof v === "string" && v.trim());
+  if (typeof value !== "string") return "";
+  const text = value.replace(/^https?:\/\//, "").replace(/\s+/g, " ").replace(/[`*_~|<>\\]/g, "").replace(/@/g, "@\u200b").trim();
+  return text.length > 60 ? `${text.slice(0, 59)}…` : text;
+}
+// While the message is live, a line for each call, the last 8 that fit in `room`; once it's done, one line of the tools
+// it used.
+function callLines(calls: Call[], live: boolean, room: number) {
+  if (!live) {
+    const counts = new Map<string, number>();
+    for (const c of calls) counts.set(c.name, (counts.get(c.name) ?? 0) + 1);
+    const failed = calls.filter((c) => c.state === "err").length;
+    const line = `-# 🔧 Used ${[...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(", ")}${failed ? `, ${failed} failed` : ""}`;
+    return line.length > room ? `${line.slice(0, Math.max(0, room - 1))}…` : line;
+  }
+  const lines: string[] = [];
+  let used = 30;
+  for (const c of calls.slice(-8).reverse()) {
+    const line = `-# 🔧 ${c.name}${c.hint ? ` · ${c.hint}` : ""} ${marks[c.state]}`;
+    if (used + line.length + 1 > room && lines.length) break;
+    (used += line.length + 1), lines.unshift(line);
+  }
+  return [...(calls.length > lines.length ? [`-# … and ${calls.length - lines.length} before`] : []), ...lines].join("\n");
+}
 
 const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const minute = 60_000;
@@ -664,7 +696,12 @@ export default async function setup(fx: PluginApi) {
     } else if (line.type === "text_delta" && line.delta) {
       for (const v of views) write(v, line.delta);
     } else if (line.type === "tool_start") {
-      for (const v of views) if (v.open) (v.tools++, (v.after = true), show(v, true));
+      for (const v of views) called(v, line);
+    } else if (line.type === "tool_end") {
+      for (const v of views) {
+        const call = v.calls.find((c) => c.id === line.id);
+        if (call) (call.state = line.isError ? "err" : "ok"), show(v, true);
+      }
     } else if (line.type === "turn_end") {
       turns.delete(turn);
       // A provider's HTTP error ends a turn as refused, with the error as its words.
@@ -694,7 +731,7 @@ export default async function setup(fx: PluginApi) {
     // the main chat answers as.
     const g = running().get(gateway);
     const named = room ? !g || mainOf(g, await fx.bots.list())?.id !== bot : place === "" || place !== row?.place;
-    const v = { gateway, place, bot: profile, named, room: room?.id, turn, n: 0, words: "", tools: 0, after: false, since } as View;
+    const v = { gateway, place, bot: profile, named, room: room?.id, turn, n: 0, words: "", calls: [], after: false, since } as View;
     typing(v, 0);
     return v;
   }
@@ -727,20 +764,31 @@ export default async function setup(fx: PluginApi) {
     }
     show(v, true);
   }
-  // The view's message, made if it isn't yet: its words, and while the turn runs a Stop button, and after tools, the
-  // working line.
+  // A tool call, shown in the view's message, which is made if it isn't yet. A message near what the app takes ends
+  // first, and the calls go in a new one.
+  function called(v: View, line: Line) {
+    const g = running().get(v.gateway);
+    if (v.open && g && v.words.length > g.textMax - Math.min(1000, g.textMax / 2)) finish(v, "", false);
+    v.calls.push({ id: line.id ?? "", name: line.name ?? "tool", hint: hintOf(line.name ?? "", line.input), state: "run" });
+    v.after = true;
+    show(v, true);
+  }
+  // The view's message, made if it isn't yet: its words, and while the turn runs a Stop button, and its tool calls, each
+  // as it goes, and once it's done, one line of the tools it used.
   function show(v: View, live: boolean, note = "") {
     v.open ??= { key: `${v.turn}:${v.place}:${++v.n}`, gateway: v.gateway, place: v.place, text: "", made: () => typing(v, 1000) };
-    const working = live && v.after && v.tools ? `\n\nWorking… (${v.tools} ${v.tools === 1 ? "tool" : "tools"})` : "";
-    v.open.text = `${v.named ? `**${v.bot.name}:** ` : ""}${v.words}${working}${v.words && note ? "\n\n" : ""}${note}`;
+    const head = v.named ? `**${v.bot.name}:**${!v.words && v.calls.length ? "\n" : " "}` : "";
+    const room = (running().get(v.gateway)?.textMax ?? 2000) - head.length - v.words.length - note.length - 4;
+    const calls = v.calls.length ? `${v.words ? "\n\n" : ""}${callLines(v.calls, live, room)}` : "";
+    v.open.text = `${head}${v.words}${calls}${(v.words || calls) && note ? "\n\n" : ""}${note}`;
     v.open.buttons = live ? [{ id: v.room ? `stop:${v.bot.id}:${v.room}` : `stop:${v.bot.id}`, label: "Stop", tone: "no" }] : undefined;
     put(v.open);
   }
-  // The message is done: no Stop, no working line. At the turn's end, a note says how it ended.
+  // The message is done: no Stop, and its calls as one line. At the turn's end, a note says how it ended.
   function finish(v: View, note: string, end = true) {
     if (v.open || note) show(v, false, note);
     if (end) (v.over = true), clearTimeout(v.typing);
-    [v.open, v.words, v.tools] = [undefined, "", 0];
+    [v.open, v.words, v.calls] = [undefined, "", []];
   }
   function put(s: Shown) {
     if (s.busy) return void (s.again = true);

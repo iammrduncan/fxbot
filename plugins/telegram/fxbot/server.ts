@@ -528,6 +528,8 @@ export function toHtml(markdown: string) {
     if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1] ?? "")) out.push(`<pre>${escape(group(/^\s*\|/).join("\n"))}</pre>`);
     else if (/^\s*>/.test(line)) out.push(`<blockquote>${group(/^\s*>/).map((l) => inline(l.replace(/^\s*>\s?/, ""))).join("\n")}</blockquote>`);
     else if (/^#{1,6}\s/.test(line)) out.push(`<b>${inline(line.replace(/^#+\s+/, ""))}</b>`);
+    // Discord's small text, which a message's tool calls are in, as italics.
+    else if (/^-#\s/.test(line)) out.push(`<i>${inline(line.replace(/^-#\s+/, ""))}</i>`);
     else if (/^\s*(?:[-*_]\s*){3,}$/.test(line)) out.push("");
     else out.push(inline(line.replace(/^(\s*)[-*+]\s+/, "$1• ")));
   }
