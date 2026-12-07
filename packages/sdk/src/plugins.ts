@@ -116,6 +116,15 @@ const part = (value: unknown, field: string) => {
   return (value as string).replace(/^\.\//, "");
 };
 
+// Whether a tool is offered in a chat, by its own answer: true unless it says no.
+function offers(tool: PluginTool, chat: string) {
+  try {
+    return tool.offered!(chat) !== false;
+  } catch {
+    return true;
+  }
+}
+
 // plugin.json, checked. A manifest that fxbot can't use says why.
 export function parseManifest(text: string): Manifest {
   let json: Record<string, unknown>;
@@ -569,6 +578,7 @@ export async function createPlugins(options: {
         if (typeof tool?.name !== "string" || !/^[a-z0-9_]+$/.test(tool.name) || name.length > 64) throw new Error(`A tool's name must be lowercase letters, digits, and _, and ${record.name}_<name> at most 64 characters.`);
         if (typeof tool.execute !== "function" || typeof tool.description !== "string" || typeof tool.idempotent !== "boolean" || typeof tool.inputSchema !== "object")
           throw new Error(`${name} needs a description, an inputSchema, idempotent, and execute.`);
+        if (tool.offered !== undefined && typeof tool.offered !== "function") throw new Error(`${name}'s offered must be a function of the chat.`);
         if (loaded.tools.some((t) => t.name === tool.name)) throw new Error(`${name} is added already.`);
         loaded.tools.push(tool);
         if (plugin.loaded === loaded) onChange();
@@ -948,6 +958,10 @@ export async function createPlugins(options: {
     tools: () => [...plugins.values()].flatMap(toolsOf),
     // The tools of the plugins that are off for a bot, which its model isn't sent.
     offFor: (bot: string) => [...plugins.values()].filter((p) => p.loaded && !applies(p, bot)).flatMap((p) => p.loaded!.tools.map((t) => `${p.record.name}_${t.name}`)),
+    // The tools that aren't offered in a chat: "own", a bot's own, or the name of the plugin that started it. One whose
+    // answer fails is offered.
+    notIn: (chat: string) =>
+      [...plugins.values()].filter((p) => p.loaded).flatMap((p) => p.loaded!.tools.filter((t) => t.offered && !offers(t, chat)).map((t) => `${p.record.name}_${t.name}`)),
     list: () => [...plugins.values()].map(view),
     log: (id: string) => get(id).log,
     async change(id: string, input: { enabled?: unknown; bots?: unknown }) {

@@ -48,6 +48,10 @@ export type PluginTool = {
   idempotent: boolean;
   /** It only reads, or writes the bot's own notes, and reaches nothing outside. Since 0.6.0. */
   safe?: boolean;
+  /** Whether bots are offered it in a chat: "own", a bot's own chat with the owner, or the name of the plugin that
+   * started the session, such as "chat-rooms". A tool that works only in some chats says which, so a bot's model isn't
+   * sent it anywhere else. Left out, it's offered in every chat. Since 0.15.0: an older fxbot offers it everywhere. */
+  offered?: (chat: string) => boolean;
   execute: (input: any, call: { bot: string; session: string; label: string | null; messageId: string; signal: AbortSignal }) => unknown;
 };
 

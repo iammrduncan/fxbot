@@ -253,7 +253,7 @@ export async function createFxbot(options: FxbotOptions) {
           if (label !== undefined && (typeof label !== "string" || !label.trim() || label.length > 80)) fail(400, "label must be 1 to 80 characters");
           if (effort !== undefined && (typeof effort !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(effort.trim()))) fail(400, "effort must be a level's name, such as high");
           const id = await (await providers.agentFor(profile.provider, "")).newSessionId();
-          const kept = { label: label?.trim() ?? null, effort: effort?.trim() ?? null };
+          const kept = { label: label?.trim() ?? null, effort: effort?.trim() ?? null, plugin };
           await store.sql`insert into plugin_sessions (id, profile_id, provider, plugin, label, effort) values (${id}, ${bot}, ${profile.provider}, ${plugin}, ${kept.label}, ${kept.effort})`;
           sessionsKept.set(id, kept);
           return id;
@@ -352,23 +352,24 @@ export async function createFxbot(options: FxbotOptions) {
   // its own word, and a read can carry data out in its query.
   const toolsNow = async () =>
     [...[history.tool, ...memories.tools, ...library.tools, ...(skills.any() ? [skills.tool] : [])].map((tool) => packages.wrap(tool, true)), ...(await mcp.tools()).map((tool) => packages.wrap(tool)), ...packages.tools()].map(keepAnswer);
-  // The bot each session is for, so its model is sent that bot's tools alone: each session is opened for its bot below,
-  // and one a restart left running is found by its row.
-  const sessionBots = new Map<string, string>();
+  // The bot each session is for, and its chat: "own", the bot's own, or the plugin that started it. So its model is sent
+  // that bot's tools alone, and only those offered there. Each session is opened for its bot below, and one a restart
+  // left running is found by its row.
+  const sessionBots = new Map<string, { bot: string; chat: string }>();
   async function botOf(sessionId: string) {
     if (!sessionBots.has(sessionId)) {
-      const [row] = await store.sql<{ bot: string }[]>`select profile_id as bot from plugin_sessions where id = ${sessionId}
-        union all select id from profiles where session_id = ${sessionId} limit 1`;
-      if (row) sessionBots.set(sessionId, row.bot);
+      const [row] = await store.sql<{ bot: string; chat: string }[]>`select profile_id as bot, plugin as chat from plugin_sessions where id = ${sessionId}
+        union all select id, 'own' from profiles where session_id = ${sessionId} limit 1`;
+      if (row) sessionBots.set(sessionId, row);
     }
     return sessionBots.get(sessionId);
   }
   // What a session's model is sent of the agents' tools: none of a plugin, MCP server, or skill that's off for its bot,
   // and with team memories off, memory tools that say nothing of the team's.
   async function toolsFor(sessionId: string): Promise<ToolView | undefined> {
-    const bot = await botOf(sessionId);
-    if (!bot) return undefined;
-    return { hidden: new Set([...packages.offFor(bot), ...mcp.offFor(bot), ...skills.offFor(bot)]), changed: (await memories.teamFor(bot)) ? new Map() : memories.teamless };
+    const { bot, chat } = (await botOf(sessionId)) ?? {};
+    if (!bot || !chat) return undefined;
+    return { hidden: new Set([...packages.offFor(bot), ...packages.notIn(chat), ...mcp.offFor(bot), ...skills.offFor(bot)]), changed: (await memories.teamFor(bot)) ? new Map() : memories.teamless };
   }
   const providers = await createProviders({ store, secretKey: key, durability: sessions.durability, vercelClientId, hfClientId: options.hfClientId, catalog, fetch, tools: await toolsNow(), toolsFor });
   // Vectors that rows lack, from where Settings says, in the background.
@@ -409,11 +410,11 @@ export async function createFxbot(options: FxbotOptions) {
   // leaves. They change only when a memory does, so the prompt cache holds.
   // Plugins' instructions hooks change the list last.
   // A plugin session's label, which each of its tool calls gets: read once, and null for a bot's own chat.
-  // And its thinking level, which takes the bot's place there, or null for the bot's.
-  const sessionsKept = new Map<string, { label: string | null; effort: string | null }>();
+  // And its thinking level, which takes the bot's place there, or null for the bot's, and the plugin that started it.
+  const sessionsKept = new Map<string, { label: string | null; effort: string | null; plugin: string | null }>();
   async function sessionOf(sessionId: string) {
     if (!sessionsKept.has(sessionId))
-      sessionsKept.set(sessionId, (await store.sql<{ label: string | null; effort: string | null }[]>`select label, effort from plugin_sessions where id = ${sessionId}`)[0] ?? { label: null, effort: null });
+      sessionsKept.set(sessionId, (await store.sql<{ label: string | null; effort: string | null; plugin: string }[]>`select label, effort, plugin from plugin_sessions where id = ${sessionId}`)[0] ?? { label: null, effort: null, plugin: null });
     return sessionsKept.get(sessionId)!;
   }
 
@@ -465,7 +466,7 @@ export async function createFxbot(options: FxbotOptions) {
     if (Buffer.byteLength(instructions.join("\n\n")) > 64 * 1024) fail(400, "instructions are over 64 KiB");
     const session = await sessionOf(sessionId);
     const effort = await effortOf(profile, model, level ?? session.effort ?? profile.effort);
-    sessionBots.set(sessionId, profile.id);
+    sessionBots.set(sessionId, { bot: profile.id, chat: session.plugin ?? "own" });
     return agent.session(sessionId, { model: effort ? { id: model, effort } : model || undefined, instructions, context: { bot: profile.id, messageId, label: session.label } });
   }
 
