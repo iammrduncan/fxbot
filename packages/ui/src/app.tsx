@@ -41,6 +41,7 @@ import { useReorder } from "./reorder.ts";
 import { maxFiles, maxTogether, readFile, sizeOf } from "./attachments.ts";
 import { Blob } from "./blob.tsx";
 import { BotForm } from "./bot-form.tsx";
+import { ImportBot, MoveBot } from "./move-bot.tsx";
 import { LookDialog, type BotLook } from "./look-picker.tsx";
 import { Fold, PillEntry, type Folded } from "./fold.tsx";
 import { Onboarding } from "./onboarding.tsx";
@@ -193,18 +194,28 @@ export function App() {
 
 // The create dialog: a name and a look, with the new bot watching as you choose.
 function NewBot({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (profile: Profile) => void }) {
+  // Or a bot from another fxbot, from the file its settings made (move-bot.tsx).
+  const [importing, setImporting] = useState(false);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(opened) => (onOpenChange(opened), opened || setImporting(false))}>
       <DialogContent aria-describedby={undefined} className="gap-0 p-0 sm:max-w-3xl">
         <DialogHeader className="border-b px-6 py-4">
-          <DialogTitle className="text-lg">New bot</DialogTitle>
+          <DialogTitle className="text-lg">{importing ? "Import a bot" : "New bot"}</DialogTitle>
         </DialogHeader>
+        {importing ? (
+          <div className="h-[min(70dvh,34rem)] overflow-y-auto px-4 py-6 sm:px-6">
+            <ImportBot onImported={(profile) => (setImporting(false), onCreated(profile))} onCancel={() => setImporting(false)} />
+          </div>
+        ) : (
         <BotForm
           id="new-bot"
           className="grid h-[min(70dvh,34rem)] content-start gap-6 overflow-y-auto px-4 pb-6 sm:px-6 @2xl:pt-6"
           onCreated={onCreated}
           footer={(disabled) => (
             <DialogFooter className="mx-0 mb-0 px-6 py-4">
+              <Button type="button" variant="ghost" className="rounded-full sm:mr-auto" onClick={() => setImporting(true)}>
+                Import a bot
+              </Button>
               <DialogClose asChild>
                 <Button variant="outline" className="rounded-full">
                   Cancel
@@ -216,6 +227,7 @@ function NewBot({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange
             </DialogFooter>
           )}
         />
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -318,8 +330,8 @@ function BotSidebar({ profiles, offline, active, onNew, onChange }: { profiles: 
                         className="grid justify-items-center gap-1.5 rounded-2xl px-1 pt-3 pb-2 hover:bg-sidebar-accent data-active:bg-sidebar-accent"
                       >
                         {/* Bigger than the list's 40, and three still fit across. */}
-                        {blob(profile, 64)}
-                        <span className="w-full truncate text-center text-sm">{profile.name}</span>
+                        {blob(profile, 64, profile.movedAt ? "opacity-50" : "")}
+                        <span className={`w-full truncate text-center text-sm ${profile.movedAt ? "text-muted-foreground" : ""}`}>{profile.name}</span>
                       </a>
                       <button
                         type="button"
@@ -347,10 +359,10 @@ function BotSidebar({ profiles, offline, active, onNew, onChange }: { profiles: 
                     <SidebarMenuButton asChild size="lg" isActive={profile.id === active} className="h-auto gap-3 py-2 pr-9">
                       <a href={`/profiles/${profile.id}`} onClick={open} {...watch(profile.id)}>
                         {/* size-10!: the sidebar button sizes every svg in it as an icon. */}
-                        {blob(profile, 40, "size-10!")}
+                        {blob(profile, 40, `size-10! ${profile.movedAt ? "opacity-50" : ""}`)}
                         <span className="grid min-w-0 gap-0.5 leading-tight">
-                          <span className="truncate text-base">{profile.name}</span>
-                          <span className="truncate text-muted-foreground">{profile.preview ?? "No messages yet"}</span>
+                          <span className={`truncate text-base ${profile.movedAt ? "text-muted-foreground" : ""}`}>{profile.name}</span>
+                          <span className="truncate text-muted-foreground">{profile.movedAt ? "Moved to another fxbot" : (profile.preview ?? "No messages yet")}</span>
                         </span>
                       </a>
                     </SidebarMenuButton>
@@ -639,6 +651,7 @@ function ProfileForm({ id, onSaved }: { id: string; onSaved: () => void }) {
             <BotMemories profile={bot} version={0} onChange={(saved) => (setBot(saved), onSaved())} />
           </section>
         )}
+        {bot && <MoveBot profile={bot} onMoved={(moved) => (setBot(moved), onSaved())} />}
       </main>
     </>
   );
@@ -758,7 +771,23 @@ function Chat({ id, past, profiles, onChange, onShown }: { id: string; past?: st
   // A bot with no provider cannot send: it points to Settings instead of offering the composer. Nor can a past session
   // that ran on another provider, which says why in the composer's place.
   const why = past ? pastSession?.why : undefined;
-  const stuck = !profile || !profile.provider || (Boolean(past) && (!pastSession || Boolean(why)));
+  // A bot moved to another fxbot runs nothing here: its chat reads as it was, with Bring back and Delete in the box's
+  // place.
+  const away = !past && profile?.movedAt ? profile : null;
+  const stuck = !profile || !profile.provider || Boolean(away) || (Boolean(past) && (!pastSession || Boolean(why)));
+  const [awayProblem, setAwayProblem] = useState("");
+  const bringBack = () =>
+    client.profiles.back(id).then(
+      (back) => (setProfile(back), setAwayProblem(""), onChange()),
+      (e: Error) => setAwayProblem(e.message),
+    );
+  const removeAway = () =>
+    away &&
+    confirm(`Delete ${away.name}? Its library items stay in the library. The other fxbot keeps the bot it imported.`) &&
+    void client.profiles.remove(id).then(
+      () => (onChange(), go("/")),
+      (e: Error) => setAwayProblem(e.message),
+    );
 
   // On a narrow screen the box's buttons fold behind one, and open in a row above the text, so the text has the width.
   const [tools, setTools] = useState(false);
@@ -968,8 +997,8 @@ function Chat({ id, past, profiles, onChange, onShown }: { id: string; past?: st
                   </div>
                 ) : (
                   <div className="grid justify-items-center gap-4">
-                    {profile && <Blob {...profile} size={112} follow busy={running} />}
-                    <h2 className="text-center text-2xl font-semibold">{profile ? `Talk to ${profile.name}` : "Loading…"}</h2>
+                    {profile && <Blob {...profile} size={112} follow busy={running} className={away ? "opacity-50" : ""} />}
+                    <h2 className="text-center text-2xl font-semibold">{away ? `${away.name} moved to another fxbot` : profile ? `Talk to ${profile.name}` : "Loading…"}</h2>
                   </div>
                 )}
               </>
@@ -993,7 +1022,24 @@ function Chat({ id, past, profiles, onChange, onShown }: { id: string; past?: st
               </div>
             )}
             {why && <p className="mx-auto w-full max-w-3xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm text-muted-foreground">{why}</p>}
-            <form ref={form} onSubmit={submit} className={`relative mx-auto w-full max-w-3xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))] ${why ? "hidden" : ""}`}>
+            {away && (
+              <div className="mx-auto grid w-full max-w-3xl gap-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm">
+                <p className="text-muted-foreground">
+                  {away.name} moved to another fxbot on {new Date(away.movedAt!).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}, and runs nothing here. Bring it back to use it here again,
+                  or delete it once it's settled there.
+                </p>
+                {awayProblem && <Problem>{awayProblem}</Problem>}
+                <div className="flex gap-2">
+                  <Button type="button" onClick={() => void bringBack()}>
+                    Bring back
+                  </Button>
+                  <Button type="button" variant="destructive" onClick={removeAway}>
+                    Delete
+                  </Button>
+                </div>
+              </div>
+            )}
+            <form ref={form} onSubmit={submit} className={`relative mx-auto w-full max-w-3xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))] ${why || away ? "hidden" : ""}`}>
               <SkillMenu picker={skills} />
               {notice && <p className="px-4 pb-2 text-sm text-destructive">{notice}</p>}
               {/* Wraps so the files take the first row and the text and buttons the second; the buttons stay at the bottom as the text grows. */}
