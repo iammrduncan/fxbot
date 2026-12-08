@@ -122,7 +122,7 @@ cat >"$client" <<EOF
 [Interface]
 PrivateKey = $key
 Address = $net.$host/32
-DNS = 9.9.9.9, 149.112.112.112
+DNS = 1.1.1.1, 1.0.0.1
 
 [Peer]
 PublicKey = $(wg show fxbot public-key)

@@ -17,7 +17,7 @@
 #   --exit isolated                    from a network of their own, straight out through this machine's connection
 #   --exit off                         through this machine's network, as before
 #   --exit show                        which, and from what address
-#   --dns <address>[,<address>]        with an exit, the DNS the computers use, in place of the file's or Quad9's
+#   --dns <address>[,<address>]        with an exit, the DNS the computers use, in place of the file's or Cloudflare's
 set -euo pipefail
 
 name=fxbot-computer engine="" login="" install=/opt/fxbot remove="" way="" config="" node="" server="" dns=""
@@ -284,11 +284,11 @@ exit_set() {
     addrs=${ok% }
     [ -n "$addrs" ] || { exit_off; die "$config has no Address"; }
   fi
-  # DNS: --dns, or the file's, or Quad9's. Names in a file's DNS line are search domains, which the computers don't need.
+  # DNS: --dns, or the file's, or Cloudflare's. Names in a file's DNS line are search domains, which the computers don't need.
   [ -z "$dns" ] || servers=${dns//,/ }
   local keep=""
   for a in $servers; do if ipv4 "$a" || ipv6 "$a"; then keep+="$a "; fi; done
-  servers=${keep:-9.9.9.9 149.112.112.112 }
+  servers=${keep:-1.1.1.1 1.0.0.1 }
   servers=${servers% }
   for a in $servers; do echo "nameserver $a"; done | head -n 3 >"$exits/resolv.conf"
   mkdir -p "/etc/netns/$name" && cp "$exits/resolv.conf" "/etc/netns/$name/resolv.conf"
@@ -456,14 +456,15 @@ EOF
   if [ "$way" = tailscale ]; then
     systemctl enable --now "$tailscale_unit" >/dev/null 2>&1
     for _ in $(seq 100); do [ -S "$tssock" ] && break; sleep 0.2; done
-    # Signed in as a node of its own: a URL to open, the first time. Then the exit node, which needs the tailnet's map.
-    ts up --reset --hostname="$(hostname -s)-computers" --accept-dns=false --accept-routes=false --shields-up --netfilter-mode=off ${server:+--login-server="$server"} ||
-      die "Tailscale didn't sign in. Run this again, or take the exit away: --exit off"
+    # Signed in as a node of its own: a URL to open, the first time, for up to 10 minutes, so a sign-in nobody finishes
+    # doesn't hold up the machine's other requests. Then the exit node, which needs the tailnet's map.
+    ts up --reset --timeout=10m --hostname="$(hostname -s)-computers" --accept-dns=false --accept-routes=false --shields-up --netfilter-mode=off ${server:+--login-server="$server"} ||
+      die "Tailscale didn't sign in within 10 minutes. Run this again, or take the exit away: --exit off"
     ts set --exit-node="$node" --exit-node-allow-lan-access=false || die "Tailscale has no exit node $node. See them with: sudo tailscale --socket $tssock exit-node list"
   fi
   for _ in $(seq 100); do curl -fsS --unix-socket "$sock" http://engine/_ping >/dev/null 2>&1 && break; sleep 0.2; done
   case $way in
-    wireguard) echo "The computers' exit is WireGuard, from $config. That file can go: a copy of what it needs is in $exits." ;;
+    wireguard) echo "The computers' exit is WireGuard. What it needs from the file is in $exits, so the file can go." ;;
     tailscale) echo "The computers' exit is the Tailscale exit node $node." ;;
     isolated) echo "The computers have a network of their own." ;;
   esac

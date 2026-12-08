@@ -7,7 +7,7 @@ The owner sets, on the machine, where the bots' computers reach the internet fro
 - **WireGuard first:** the owner's own VM (a $5 DigitalOcean droplet, set up by a script that comes with the plugin), Mullvad, or any WireGuard VPN, from a WireGuard file.
 - **Tailscale:** an exit node on the owner's tailnet, or a Mullvad exit node through Tailscale's add-on.
 
-Status: planned on 2026-12-08 at the owner's word, with the open questions decided by default (below), and **built on 2026-12-08** on `release/0.15.0` ([What the build changed](#what-the-build-changed)). Read against:
+Status: planned on 2026-12-08 at the owner's word, with the open questions decided by default, **built on 2026-12-08**, then the questions answered by the owner the same day (below), which moved DNS to Cloudflare and added setting the exit from **Settings** › **Computer**, on `release/0.15.0` ([What the build changed](#what-the-build-changed)). Read against:
 - **fxbot:** release/0.15.0 at `80c4e7c`: the computer plugin (`plugins/computer`, 0.6.3), its `host/setup.sh`, and the two `fxbot` commands (`deploy/fxbot`, `deploy/app/fxbot.ts`).
 - **The references:** eve, fx, fx0, durable-harness, agent-browser, agent-desktop, OpenBot, OpenDuet, openmuse, OpenDots, OpenMausBot, Pi, openclaw, Hermes Agent, herdr, herdr-app, herdr-core, hex, and Grok Bot's pages, as cloned for earlier phases.
 - **Prototypes, 2026-12-08:** a stand-in machine (Debian 13 under systemd, in a privileged container, with the computer's real setup) and a stand-in exit VM beside it.
@@ -20,13 +20,11 @@ On 2026-12-08: "lets go ahead and add exit node capability for computer. phase `
 
 **Plugin: the computer's own.** The core never touches a computer. The computers' network already belongs to the computer plugin: its `host/setup.sh` makes their user and the firewall that keeps them to the internet. The exit changes that same user's systemd and firewall, so it goes in that script, as a mode beside `--remove`. A plugin of its own would have to know the computer's user, its systemd, and its firewall.
 
-- **What changes:** the script, a second script for the owner's exit VM, the two `fxbot` commands (`computer exit`, beside `on` and `off`), and docs.
-- **What doesn't:**
-  - the plugin's server code and its page
-  - the plugin API
-  - the core
+- **What changes:** the script, a second script for the owner's exit VM, the two `fxbot` commands (`computer exit`, beside `on` and `off`), the plugin's server code and page for **Settings** › **Computer**, and docs.
+- **A core seam, for Settings:** the plugin API's `fx.machine`, the machine's `fxbot` command, has one job, `computer`. Setting the exit from the page needs a second, `computer-exit`, which the server writes as a request and the machine's command carries out as root, as it does `computer`. That's the smallest hook: no new route in the core, and no new way to reach root.
+- **What doesn't:** the core's own pages, and every other plugin.
 
-The exit is set on the machine, as root, and fxbot can't change it: not a bot, not its tools, not the app. That's what the owner asked for.
+The exit is set on the machine, as root, out of the computers' reach: no bot and none of its tools can change it. The owner sets it with the command, or from **Settings** › **Computer**, which asks the machine.
 
 ## 1. Research
 
@@ -151,7 +149,7 @@ A mode like `--remove`: it runs only the exit's part, after checking that the co
 - **In:** only replies, and loopback.
 
 **DNS:**
-- **The servers:** the WireGuard file's `DNS` line (Mullvad's 10.64.0.1), or `--dns`, or Quad9 (9.9.9.9, 149.112.112.112).
+- **The servers:** the WireGuard file's `DNS` line (Mullvad's 10.64.0.1), or `--dns`, or Cloudflare (1.1.1.1, 1.0.0.1). Quad9 until the owner chose Cloudflare on 2026-12-08.
 - **Where they're written:** into `resolv.conf` in the exit's folder, which is bind-mounted for the user's systemd and tailscaled.
   - Where `/etc/resolv.conf` is a link into `/run` (systemd-resolved's or NetworkManager's), the folder it's in is covered instead. Those programs replace the file by renaming it, which would drop a bind mount on the file itself.
 - **Who reads them:** podman's containers, rootless Docker's, and the engine's own image pulls.
@@ -170,10 +168,31 @@ For a fresh Debian or Ubuntu VM, such as a DigitalOcean droplet, run as root. Ea
   - Clients can't reach the VM's own services through the tunnel: incoming traffic from them is replies only.
 - **Each client:**
   - It gets a new key pair and the next address.
-  - Its file has the VM's public IPv4 as the endpoint, `DNS = 9.9.9.9`, and `AllowedIPs = 0.0.0.0/0, ::/0`. IPv6 goes into the tunnel and stops there, so nothing reaches the internet over IPv6 around it.
+  - Its file has the VM's public IPv4 as the endpoint, `DNS = 1.1.1.1, 1.0.0.1`, and `AllowedIPs = 0.0.0.0/0, ::/0`. IPv6 goes into the tunnel and stops there, so nothing reaches the internet over IPv6 around it.
   - The printed file goes to `fxbot computer exit wireguard <file>`.
 
 The owner opens UDP 51820 in the droplet's cloud firewall, when it has one.
+
+### From Settings › Computer
+
+Decided by the owner on 2026-12-08: the exit can be set from **Settings** › **Computer** too, through the same root requests `computer on` uses.
+
+- **The plugin API:**
+  - `fx.machine.ask("computer-exit", exit)`, where `exit` is `{ way: "wireguard", config, dns? }`, `{ way: "tailscale", node, loginServer?, dns? }`, `{ way: "isolated", dns? }`, or `{ way: "off" }` or `{ way: "show" }`.
+  - `fx.machine.status("computer-exit")` is `{ state, error?, said?, at? }`: `said` is the script's last lines, and `at` is when it ended.
+  - It's an addition, with nothing removed. On fxbot 0.14.0, `ask` throws for a job it doesn't know: the plugin catches that and says to update fxbot or use the command, so its `minFxbot` stays 0.10.0.
+- **The request:** the server writes `computer-exit.json` into the control folder, readable only by its owner, with the WireGuard file base64-encoded. The page sends the file once, and never gets it back.
+- **Who carries it out:**
+  - **On a server,** `fxbot apply`. It takes each field only from its own characters, writes the file into a temporary file only root reads, runs the script, and deletes the file.
+  - **On a Mac,** the app, in the computer's VM. Tailscale isn't there, so the page doesn't offer it.
+  - **On Linux and in WSL 2,** the app has no root, so the request fails with the command to run.
+  - **In a checkout run as root,** the plugin runs the script itself, as it does the setup. In a checkout run as another user, the page shows the command.
+- **What it said:** the run's output goes to `computer-exit-status.json` as it comes, so Tailscale's URL to sign in shows in the page, as a link. `fxbot computer exit` writes the same file, so the page shows an exit set from the terminal too.
+- **The page:**
+  - The last run's lines and when it ended, with **Check**, which asks for `show`.
+  - A choice of this machine's network, a network of their own, WireGuard with a file picker, or a Tailscale exit node and an optional control server, plus DNS.
+  - **Set**, which asks first, since running computers stop.
+- **Who can change it:** anyone signed in to fxbot, as with every setting there. The computers still can't reach fxbot's page or API, since the firewall refuses the machine.
 
 ### What it doesn't cover
 
@@ -229,6 +248,14 @@ About 200 lines of shell in `setup.sh`, 70 in `exit-server.sh`, 30 in each `fxbo
 - [x] **A rerun of plain `setup.sh`** keeps the exit.
 - [x] **Rootless Docker,** in place of podman: the WireGuard exit, with a pull through it, a computer at the VM's address, and the LAN refused.
 
+**P5. From Settings › Computer** (decided by the owner on 2026-12-08)
+- [x] `fx.machine`'s `computer-exit` job in the plugin API and the server's control folder.
+- [x] `fxbot apply` and the app carry it out. `fxbot computer exit` in both installs writes its status. The app's side is typechecked only: its Mac path and its Linux refusal aren't run.
+- [x] The plugin's `/exit` route, its checks, the status, and the checkout's own run as root.
+- [x] The page's Exit block, built into `page.js`.
+- [x] Checked on a stand-in server machine: a request with a WireGuard file, through `fxbot apply`, sets the exit and its status says the VM's address, the temporary file is gone, and `show` and `off` work the same way. A request with a bad field changes nothing.
+- [x] Checked on a disposable fxbot: the route writes the request (mode 0600, the file base64-encoded) and refuses bad input, and the page shows a status the machine wrote, live while it runs, with a URL as a link.
+
 **P4. Docs and checks**
 - [x] The docs, as above.
 - [x] `npm run typecheck`, `npm run build-site`, and `git diff --check`, from a clean clone.
@@ -237,11 +264,12 @@ About 200 lines of shell in `setup.sh`, 70 in `exit-server.sh`, 30 in each `fxbo
 
 ## 5. Open questions
 
-Decided by default on 2026-12-08, for the owner to change:
-1. **The default stays the machine's network.** `isolated` is a choice, not the new default: a change to every install's computers can come once it has run for a while.
-2. **DNS defaults to Quad9** when the WireGuard file names none, and for `isolated` and Tailscale. `--dns` changes it.
-3. **Mullvad comes in as its WireGuard file,** or through Tailscale's add-on. A key made from an account number, through Mullvad's API, can come later.
-4. **One exit for all of a machine's computers.** One for each bot would need an engine for each.
+First decided by default on 2026-12-08, while the build ran, then answered by the owner in the question tool the same day:
+1. **The default stays the machine's network.** Decided by the owner on 2026-12-08. `isolated` and the tunnels are a choice.
+2. **DNS defaults to Cloudflare,** 1.1.1.1 and 1.0.0.1, when the WireGuard file names none, and for `isolated` and Tailscale. `exit-server.sh`'s files name it too. `--dns` changes it. Decided by the owner on 2026-12-08, in place of Quad9.
+3. **Mullvad comes in as its WireGuard file,** or through Tailscale's add-on. Decided by the owner on 2026-12-08. A key made from an account number, through Mullvad's API, isn't built.
+4. **One exit for all of a machine's computers.** Decided by the owner on 2026-12-08. One for each bot would need an engine for each.
+5. **Set from Settings › Computer too,** through the machine's requests, where the machine can do it as root: a server, a Mac, and a checkout run as root. On Linux and in WSL 2, the app has no root, so the page says to run the command. Decided by the owner on 2026-12-08, in place of command-only. See [From Settings › Computer](#from-settings--computer).
 
 ## What the build changed
 
@@ -255,3 +283,17 @@ Built on 2026-12-08, as planned, with these differences and findings:
 - **What the stand-ins were:** Debian 13 under systemd in privileged podman containers, with podman 5.4.2 and passt 2025-05-03. One was the machine, with the computer's real setup. One was the exit VM, with `exit-server.sh`, and a stand-in Mullvad relay on a second WireGuard port with 10.64.0.1 forwarded to Quad9. The third was an echo host on 198.51.100.1, which says the address a request came from. Each computer was an Alpine container started through the engine's socket, as the plugin starts them.
 
 What only the owner can check: their droplet, a real Mullvad account, their tailnet, and a Mac's VM.
+
+### Setting it from Settings (2026-12-08, after the owner's answers)
+
+- **What ran, end to end, on stand-ins.** A new pair: a stand-in server machine (Debian 13 under systemd, the computer's real setup, a stand-in release folder with this branch's `deploy/fxbot`, its files served as `file://`) and a stand-in exit VM with `exit-server.sh`. A disposable fxbot from the branch, on this machine with its own Postgres, shared the stand-in's control folder and reached its engine through the engine socket in its volume. In headless Chromium, in **Settings** › **Computer**:
+  - A WireGuard file chosen in the page became a request, mode 600, with the file in base64. The stand-in's `fxbot apply` set the exit, left no temporary file, and the page showed what the script said: through WireGuard to the VM, the handshake, Cloudflare's DNS, and the address. A computer started there sent its traffic through the VM's tunnel.
+  - **Check** asked for `show`, and the page showed the answer. With the VM's WireGuard stopped, the status failed with "They can't reach the internet now", and passed again once it was back.
+  - `isolated` with `--dns 9.9.9.9`, then `off`, went the same way, and `off` left no namespace or exit files.
+  - A bad exit node was refused in the page with why, and wrote no request. Hand-written requests with a bad way, no file, a file that isn't base64, or an exit node with a `;` each failed with why, and the exit stayed as it was.
+  - A status the machine writes while Tailscale waits showed its URL as a link, live, with **Set** waiting; a failure showed once.
+  - `fxbot computer exit` in the terminal wrote the same status.
+- **The checkout run as root,** dev's case, ran the plugin's real server code inside the stand-in with a stub `fx` (`fx.machine` null): bad DNS, four DNS servers, a text that isn't a WireGuard file, a bad node, a bad control server, and no way were each refused with why. WireGuard, `show`, and `off` ran the script, a second request while one ran was refused, and the folder with the file was gone after.
+- **Found and fixed while checking:** the status's last-20-lines slice gave nothing when there were fewer than 20 (bash's `${a[@]: -20}`); the script named the WireGuard file it read, which from Settings is a temporary one already gone; a request whose run stopped early, such as when the script didn't download, stayed in the control folder with the file's key, so `fxbot apply` now removes it whatever happens; and `justify-items-start` isn't in the app's CSS, so the block's buttons stretched. It uses the app's classes only. The plugin's other sections use that class in five places, which predates this work.
+- **Tailscale's sign-in waits up to 10 minutes** (`tailscale up --timeout=10m`). The control service is a oneshot with no start timeout, so a sign-in nobody finishes would otherwise hold up every later request, updates too.
+- **Not run:** the app's side, on a Mac and on Linux, which is typechecked only; Tailscale end to end, as before.

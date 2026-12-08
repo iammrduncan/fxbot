@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { request, type IncomingHttpHeaders } from "node:http";
-import { userInfo } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join, posix, resolve } from "node:path";
-import type { PluginApi } from "@fxbot/sdk";
+import type { ComputerExit, MachineJob, PluginApi } from "@fxbot/sdk";
 
 // A Linux computer for each bot, in the machine's own container engine, podman or docker, which host/setup.sh runs
 // rootless for a user of its own. The plugin speaks the Docker API, which both engines answer, over the engine's
@@ -220,6 +220,82 @@ export default async function setup(fx: PluginApi) {
       if (state === "failed") return;
       if (state === "done" && (await check(), engine.state === "ready")) return;
     }
+  }
+
+  // The computers' exit, from Settings: set as root by the machine's fxbot command, or the Mac's app in its VM, through
+  // fx.machine; in a checkout run as root, by the setup script, here. Elsewhere Settings shows the command. fxbot before
+  // 0.15.0 has no such job for the machine.
+  let exitHere: MachineJob | null = null;
+  const exitState = () => (fx.machine ? fx.machine.status("computer-exit") : exitHere);
+  const exitBy = () => (fx.machine ? "machine" : process.getuid?.() === 0 ? "here" : "command");
+  function exitOf(body: Record<string, unknown>): ComputerExit {
+    const text = (name: string) => (typeof body[name] === "string" ? (body[name] as string).trim() : "");
+    const dns = text("dns").replace(/[\s,]+/g, ",").replace(/^,|,$/g, "");
+    if (dns && (!/^[0-9A-Fa-f.:,]{1,200}$/.test(dns) || dns.split(",").length > 3)) throw new Error("DNS is up to three IP addresses, such as 1.1.1.1, 1.0.0.1.");
+    const servers = dns ? { dns } : {};
+    const way = text("way");
+    if (way === "wireguard") {
+      const config = text("config");
+      if (!config || config.length > 16_384 || !/^\s*\[Interface\]\s*$/im.test(config) || !/^\s*PrivateKey\s*=/im.test(config))
+        throw new Error("Choose a WireGuard file: a .conf with an [Interface] and its PrivateKey.");
+      return { way, config, ...servers };
+    }
+    if (way === "tailscale") {
+      if (vmSocket) throw new Error("On a Mac, the computers' exit is WireGuard, or a network of their own: Tailscale isn't in the computer's VM.");
+      const node = text("node");
+      const loginServer = text("loginServer");
+      if (!/^[A-Za-z0-9._:-]{1,253}$/.test(node)) throw new Error("Name the Tailscale exit node, by its name or its Tailscale address.");
+      if (loginServer && !/^https?:\/\/[A-Za-z0-9._:/-]{1,200}$/.test(loginServer)) throw new Error("The control server is a URL, such as https://headscale.example.com.");
+      return { way, node, ...(loginServer ? { loginServer } : {}), ...servers };
+    }
+    if (way === "isolated") return { way, ...servers };
+    if (way === "off" || way === "show") return { way };
+    throw new Error("Choose where the computers go out: wireguard, tailscale, isolated, or off.");
+  }
+  function setExit(exit: ComputerExit) {
+    if (["asked", "working"].includes(exitState()?.state ?? "")) throw new Error("The computers' exit is being set already. Wait for it to finish.");
+    if (fx.machine) {
+      try {
+        fx.machine.ask("computer-exit", exit);
+      } catch {
+        throw new Error("This fxbot can't set the computers' exit from Settings: update fxbot to 0.15.0 or newer, or run fxbot computer exit on the machine.");
+      }
+      return fx.log(`Asked the machine to ${exit.way === "show" ? "check" : "set"} the computers' exit: ${exit.way}.`);
+    }
+    if (process.getuid?.() !== 0) throw new Error(`Run this on the machine, as root: sudo bash ${script} --exit ${exit.way}`);
+    // The WireGuard file goes in a folder only root reads, for the script, which keeps what it needs, and then it goes.
+    let folder = "";
+    const args = [script, "--name", user, "--exit", exit.way];
+    if (exit.way === "wireguard") {
+      folder = mkdtempSync(join(tmpdir(), "fxbot-exit-"));
+      writeFileSync(join(folder, "wg.conf"), exit.config, { mode: 0o600 });
+      args.push("--config", join(folder, "wg.conf"));
+    }
+    if (exit.way === "tailscale") args.push("--exit-node", exit.node, ...(exit.loginServer ? ["--login-server", exit.loginServer] : []));
+    if ("dns" in exit && exit.dns) args.push("--dns", exit.dns);
+    const said: string[] = [];
+    exitHere = { state: "working", said };
+    fx.log(`Setting the computers' exit: bash ${folder ? args.join(" ").replace(folder, "<folder>") : args.join(" ")}`);
+    const run = spawn("bash", args, { stdio: ["ignore", "pipe", "pipe"] });
+    let rest = "";
+    const take = (chunk: Buffer) => {
+      const lines = (rest + chunk.toString("utf8")).split("\n");
+      rest = lines.pop()!;
+      said.push(...lines);
+      said.splice(0, Math.max(0, said.length - 20));
+    };
+    run.stdout.on("data", take);
+    run.stderr.on("data", take);
+    const end = (code: number, error?: string) => {
+      if (exitHere?.state !== "working") return;
+      if (rest) said.push(rest);
+      if (folder) rmSync(folder, { recursive: true, force: true });
+      const failed = error ?? (code === 0 ? undefined : (said.at(-1) ?? `It ended with exit ${code}.`));
+      exitHere = { state: failed ? "failed" : "done", said: said.slice(-20), at: new Date().toISOString(), ...(failed ? { error: failed } : {}) };
+      fx.log(failed ? `Setting the computers' exit failed: ${failed}` : `The computers' exit: ${said.at(-1) ?? exit.way}`);
+    };
+    run.on("error", (error) => end(1, error.message));
+    run.on("close", (code) => end(code ?? 1));
   }
 
   // One call to the engine. A streamed answer goes to `stream` as it comes.
@@ -1156,7 +1232,7 @@ export default async function setup(fx: PluginApi) {
     if (engine.state !== "ready" && vmSocket) await wake(false);
     const inContainer = existsSync("/run/.containerenv") || existsSync("/.dockerenv");
     const command = `sudo bash ${script}${inContainer ? "" : ` --user ${userInfo().username}`}`;
-    const answer: Record<string, unknown> = { engine, command, setup: setupState(), vm: Boolean(vmSocket), building: build?.lines.slice(-40) ?? null, buildError };
+    const answer: Record<string, unknown> = { engine, command, setup: setupState(), vm: Boolean(vmSocket), building: build?.lines.slice(-40) ?? null, buildError, exit: exitState(), exitBy: exitBy(), exitScript: script };
     if (engine.state !== "ready") return answer;
     const tag = tagOf(steps());
     const made = await call("GET", `/images/${tag}/json`);
@@ -1194,6 +1270,11 @@ export default async function setup(fx: PluginApi) {
   // Try again, after a setup that failed.
   fx.route("POST", "/setup", () => answer(async () => setUp(true)));
   fx.route("POST", "/rebuild", () => answer(async () => void image(true).catch(() => {})));
+  // The computers' exit: { way, config, node, loginServer, dns }, or { way: "show" } to check it.
+  fx.route("POST", "/exit", async (request) => {
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    return answer(async () => setExit(exitOf(body)));
+  });
   // One computer, by its key: a bot's id, or a key a plugin that needs the computer lists. Another gets 404.
   const one = (key: string, work: (computer: Computer & { name: string }) => Promise<unknown>) =>
     answer(async () => {

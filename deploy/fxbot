@@ -351,6 +351,12 @@ apply() {
         rm -f "$control/.$name"
         (embedder "$version") || true
         ;;
+      # The computers' exit, from Settings › Computer, read by computer exit. It's removed whatever happens, as it can
+      # hold a WireGuard file's key.
+      computer-exit.json)
+        (computer exit --request "$control/.$name") || true
+        rm -f "$control/.$name"
+        ;;
       # The app asks only to set the computer up; taking it away is the owner's, with fxbot computer off.
       computer.json)
         version=$(sed -n 's/.*"to" *: *"\([a-z]*\)".*/\1/p' "$control/.$name" | head -n 1)
@@ -370,6 +376,62 @@ computer_status() {
   printf '{"state":%s%s}\n' "$(quote "$1")" "${2:+,\"error\":$(quote "$2")}" | publish computer-status.json
 }
 
+# What the computers' exit said as it went, its last 20 lines, in computer-exit-status.json for Settings › Computer,
+# with the time it ended and why it failed.
+exit_lines=()
+exit_status() {
+  local said="" line ended="" from=$((${#exit_lines[@]} > 20 ? ${#exit_lines[@]} - 20 : 0))
+  for line in "${exit_lines[@]:from}"; do said+="${said:+,}$(quote "$line")"; done
+  [ "$1" = working ] || ended=",\"at\":$(quote "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
+  printf '{"state":%s,"said":[%s]%s%s}\n' "$(quote "$1")" "$said" "$ended" "${2:+,\"error\":$(quote "$2")}" | publish computer-exit-status.json
+}
+
+# The computers' exit, set as root by the computer's setup script, with what it says shown as it goes and kept for
+# Settings › Computer, where Tailscale's URL to sign in shows too.
+exit_run() {
+  exit_lines=()
+  exit_status working
+  { bash "$script" --name "${FXBOT_COMPUTER_NAME:-fxbot-computer}" --exit "$@" 2>&1 && echo "fxbot-exit-end 0" || echo "fxbot-exit-end $?"; } | {
+    local line rc=1
+    while IFS= read -r line; do
+      case $line in
+        "fxbot-exit-end "*) rc=${line#fxbot-exit-end } ;;
+        *) printf '%s\n' "$line" && exit_lines+=("$line") && exit_status working ;;
+      esac
+    done
+    if [ "$rc" = 0 ]; then exit_status done; else exit_status failed "$([ ${#exit_lines[@]} -eq 0 ] && echo "It ended with exit $rc." || printf '%s' "${exit_lines[-1]}")"; fi
+    exit "$rc"
+  }
+}
+
+# The computers' exit asked from Settings › Computer: each field taken only from its own characters, and the WireGuard
+# file, in base64, written for the script into a file only root reads, which goes after.
+exit_request() {
+  local file=$1 way config node server dns tmp="" args=() rc=0
+  pick() { sed -n "s#.*\"$1\" *: *\"\([$2]*\)\".*#\1#p" "$file" | head -n 1; }
+  way=$(pick way a-z) config=$(pick config 'A-Za-z0-9+/=') node=$(pick node 'A-Za-z0-9._:-') server=$(pick server 'A-Za-z0-9._:/-') dns=$(pick dns '0-9A-Fa-f.:,')
+  rm -f "$file"
+  exit_lines=()
+  case $way in
+    wireguard)
+      tmp=$(umask 077 && mktemp /run/fxbot-exit.XXXXXXXX)
+      if [ -z "$config" ] || ! printf '%s' "$config" | base64 -d >"$tmp" 2>/dev/null; then
+        rm -f "$tmp" && exit_status failed "The request had no WireGuard file." && return 1
+      fi
+      args=(wireguard --config "$tmp") ;;
+    tailscale)
+      [ -n "$node" ] || { exit_status failed "The request named no exit node." && return 1; }
+      args=(tailscale --exit-node "$node")
+      [ -z "$server" ] || args+=(--login-server "$server") ;;
+    isolated | off | show) args=("$way") ;;
+    *) exit_status failed "The request named no way out: wireguard, tailscale, isolated, off, or show." && return 1 ;;
+  esac
+  [ -z "$dns" ] || args+=(--dns "$dns")
+  exit_run "${args[@]}" || rc=$?
+  [ -z "$tmp" ] || rm -f "$tmp"
+  return "$rc"
+}
+
 # The computer plugin's engine, set up or taken away by the plugin's own setup script, from this release's files: never
 # from the plugin's folder, which the app can write. The script writes compose.computer.yaml, which gives the app the
 # engine's socket, and starts fxbot again. FXBOT_COMPUTER_NAME names its user, for checks beside a real install.
@@ -380,13 +442,14 @@ computer() {
   [ "$to" = exit ] || computer_status working
   if ! curl -fsSL "$files/v$FXBOT_VERSION/plugins/computer/host/setup.sh" -o "$script.next"; then
     rm -f "$script.next"
-    [ "$to" = exit ] || computer_status failed "Couldn't download the computer's setup script for $FXBOT_VERSION from $files."
+    if [ "$to" = exit ]; then exit_status failed "Couldn't download the computer's setup script for $FXBOT_VERSION from $files."; else computer_status failed "Couldn't download the computer's setup script for $FXBOT_VERSION from $files."; fi
     die "couldn't download the computer's setup script for $FXBOT_VERSION from $files"
   fi
   mv "$script.next" "$script"
   # The computers' exit, as the script says it as it goes: Tailscale's sign-in prints a URL there.
   if [ "$to" = exit ]; then
     shift
+    if [ "${1:-}" = --request ]; then exit_request "$2"; return; fi
     local way=${1:-show} more=()
     [ $# -eq 0 ] || shift
     case $way in
@@ -397,7 +460,8 @@ computer() {
       isolated | off | show) ;;
       *) die "fxbot computer exit takes wireguard <file>, tailscale <exit node>, isolated, or off" ;;
     esac
-    exec bash "$script" --name "${FXBOT_COMPUTER_NAME:-fxbot-computer}" --exit "$way" "${more[@]}" "$@"
+    exit_run "$way" "${more[@]}" "$@"
+    return
   fi
   if ! log=$(bash "$script" --install "$here" --name "${FXBOT_COMPUTER_NAME:-fxbot-computer}" "${remove[@]}" 2>&1); then
     computer_status failed "$(printf '%s\n' "$log" | tail -n 5)"

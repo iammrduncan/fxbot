@@ -8,13 +8,24 @@ The bots' [computers](/docs/how-to/give-bots-a-computer/) reach the internet fro
 - a VPN such as Mullvad
 - a Tailscale exit node
 
-You set it on the machine, with `fxbot computer exit`, which asks for your password. Once it's set, the computers run in a network of their own, and their only way out is the exit:
+You set it in **Settings** › **Computer**, or on the machine with `fxbot computer exit`. Either way the machine sets it, as root. Once it's set, the computers run in a network of their own, and their only way out is the exit:
 - **Nothing a bot does on its computer turns it off.**
 - **When the exit goes down, the computers reach nothing** until it's back. Their traffic never goes out your own connection instead.
 
 Only the computers go through the exit. fxbot's own requests, such as to your models, still go out from your machine.
 
-You need the computer set up first. The commands below are the app's. On a server, run them with `sudo`, as `sudo fxbot computer exit …`. On a Mac, the exit is set inside the computer's VM, and it can be WireGuard or a network of their own, but not Tailscale. Running computers stop when the exit changes, and start again on their bot's next call.
+You need the computer set up first. Running computers stop when the exit changes, and start again on their bot's next call.
+
+## In Settings, or with the command
+
+In **Settings** › **Computer**, under **Where the computers reach the internet from**, choose a way out, and for WireGuard its file, then choose **Set**. The page shows what the machine says as it sets it, and **Check** asks again where the computers go out from. The file goes to the machine once, and the page never shows it again.
+
+Where Settings can't set it, it says so, and you run the command on the machine:
+- **On Linux and in WSL 2,** the app doesn't run as root, so it's the command, which asks for your password: `fxbot computer exit …`, as below.
+- **On a server,** both work. The command is `sudo fxbot computer exit …`.
+- **On a Mac,** both work, and the exit is set inside the computer's VM. It can be WireGuard or a network of their own, but not Tailscale.
+
+The steps below give the command. Settings does the same, with the same choices.
 
 ## Through a VM of your own
 
@@ -60,7 +71,7 @@ On Linux, with [Tailscale](https://tailscale.com) installed on the machine. The 
    fxbot computer exit tailscale my-exit-node
    ```
 
-3. It prints a URL. Open it to sign the computers' node in, and the exit is set.
+3. It prints a URL, which Settings shows as a link. Open it to sign the computers' node in within 10 minutes, and the exit is set.
 
 `--login-server <url>` signs in to another control server, such as your own Headscale.
 
@@ -80,9 +91,9 @@ The computers' engine and every computer run in a network of their own, with not
 fxbot computer exit
 ```
 
-This shows which exit is set, and the address and country the computers reach the internet from. It finds them by asking fxbot.sh through the exit. With WireGuard, it also says when the tunnel last heard from the other end.
+This shows which exit is set, and the address and country the computers reach the internet from, as **Check** in Settings does. It finds them by asking fxbot.sh through the exit. With WireGuard, it also says when the tunnel last heard from the other end.
 
-The computers' DNS goes through the exit too: to the WireGuard file's DNS server, such as Mullvad's 10.64.0.1, or else to Quad9's, 9.9.9.9. To use others, add `--dns`, as in `fxbot computer exit wireguard <file> --dns 1.1.1.1,1.0.0.1`.
+The computers' DNS goes through the exit too: to the WireGuard file's DNS server, such as Mullvad's 10.64.0.1, or else to Cloudflare's, 1.1.1.1. To use others, add `--dns`, as in `fxbot computer exit wireguard <file> --dns 9.9.9.9,149.112.112.112`.
 
 ## Turn it off
 

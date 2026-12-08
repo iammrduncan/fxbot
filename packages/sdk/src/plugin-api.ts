@@ -76,14 +76,23 @@ export type PluginSocket = {
 // A socket under `/api/plugins/<plugin>/`, such as `/desktop/:bot`, with the request that opened it.
 export type PluginSocketHandler = (socket: PluginSocket, request: Request, params: Record<string, string>) => unknown;
 
-/** How a job the machine does as root went: asked and not taken yet, working, done, or failed and why. */
-export type MachineJob = { state: "asked" | "working" | "done" | "failed"; error?: string };
-/** The machine's fxbot command, in an install made by setup.sh. Its only job for plugins is `computer`, which sets up
- * the computer plugin's engine. */
+/** How a job the machine does as root went: asked and not taken yet, working, done, or failed and why. For
+ * `computer-exit`, since 0.15.0, `said` is the last lines it printed, as it goes, and `at` when it ended. */
+export type MachineJob = { state: "asked" | "working" | "done" | "failed"; error?: string; said?: string[]; at?: string };
+/** Where the computers reach the internet from, as the computer's setup script's `--exit` sets it: `config` is a
+ * WireGuard file's text, `node` a Tailscale exit node, and `dns` up to three addresses, comma-separated. Since 0.15.0. */
+export type ComputerExit =
+  | { way: "wireguard"; config: string; dns?: string }
+  | { way: "tailscale"; node: string; loginServer?: string; dns?: string }
+  | { way: "isolated"; dns?: string }
+  | { way: "off" | "show" };
+/** The machine's fxbot command, in an install made by setup.sh, for the computer plugin: `computer` sets up its engine,
+ * and `computer-exit`, since 0.15.0, sets the computers' exit. */
 export type PluginMachine = {
   ask(job: "computer"): void;
+  ask(job: "computer-exit", exit: ComputerExit): void;
   /** How the job went, or null when it was never asked for. */
-  status(job: "computer"): MachineJob | null;
+  status(job: "computer" | "computer-exit"): MachineJob | null;
 };
 
 export type PluginApi = {

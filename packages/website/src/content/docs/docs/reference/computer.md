@@ -190,7 +190,7 @@ A refused connection fails at once. To let a computer reach one address on your 
 
 ## An exit
 
-With an exit, set by `fxbot computer exit` ([how](/docs/how-to/send-computers-through-a-vpn/)), the user's systemd, and with it the engine, every computer, and the image pulls, runs in a network namespace of its own, `fxbot-computer`, whose only way out is the exit:
+With an exit, set in **Settings** › **Computer** or by `fxbot computer exit` ([how](/docs/how-to/send-computers-through-a-vpn/)), the user's systemd, and with it the engine, every computer, and the image pulls, runs in a network namespace of its own, `fxbot-computer`, whose only way out is the exit:
 
 | Exit | The way out, in the namespace |
 | --- | --- |
@@ -204,7 +204,7 @@ The namespace's own firewall, `inet fxbot_exit`:
 - **Out:** only by the way out, and there only to the exit's DNS on port 53, or to addresses the table above doesn't refuse. Anything else is refused, such as the computers' traffic on `uplink0` once tailscaled stops and takes its routes.
 - **In:** only replies.
 
-The computers' DNS is the WireGuard file's, or `--dns`, or else Quad9's, 9.9.9.9 and 149.112.112.112, in a `resolv.conf` the user's systemd reads in place of the machine's.
+The computers' DNS is the WireGuard file's, or `--dns`, or else Cloudflare's, 1.1.1.1 and 1.0.0.1, in a `resolv.conf` the user's systemd reads in place of the machine's.
 
 | Thing | Where |
 | --- | --- |
@@ -214,7 +214,19 @@ The computers' DNS is the WireGuard file's, or `--dns`, or else Quad9's, 9.9.9.9
 | The uplink | `fxbot-computer-uplink.service`, with `tailscale` and `isolated`. pasta joins through `/proc/<pid>/ns/net` of the user's systemd, which AppArmor's profile for it allows, and keeps the capability that takes, `CAP_SYS_ADMIN`, inside its own seccomp filter. |
 | Tailscale | `fxbot-computer-tailscale.service`, with its state in `/var/lib/fxbot-computer-exit`, and its socket at `/run/fxbot-computer-exit/tailscaled.sock` |
 
-`--exit off` takes it all away, signs a Tailscale node out, and starts the user's systemd again on the machine's network. A rerun of the script without `--exit`, such as after an update, leaves the exit as it is.
+`--exit off` takes it all away, signs a Tailscale node out, and starts the user's systemd again on the machine's network. A rerun of the script without `--exit`, such as after an update, leaves the exit as it is. Tailscale's sign-in waits up to 10 minutes.
+
+**Settings** › **Computer** sets it through fxbot's requests, as it asks for the setup:
+
+| fxbot runs | What sets it |
+| --- | --- |
+| From the container release | `fxbot apply`, from `computer-exit.json` in fxbot's control folder. The server writes it readable only by fxbot's own user, with the WireGuard file in base64. The command takes each field only from the characters it allows, writes the file to a file in `/run` that only root reads, runs the script, and deletes the file. |
+| From the app, on a Mac | The app, inside the computer's VM, with the file copied in and then removed |
+| From the app, on Linux or in WSL 2 | Nobody: it has no root, so **Settings** says to run `fxbot computer exit` |
+| From a checkout, as root | The plugin, with the setup script in its folder |
+| From a checkout, as another user | Nobody: **Settings** shows the command, to run as root |
+
+What the script says goes to `computer-exit-status.json` in the control folder as it runs, its last 20 lines, which **Settings** shows. `fxbot computer exit` writes it too, so an exit set from the terminal shows there as well.
 
 ## The image
 

@@ -752,7 +752,7 @@ async function apply() {
   try {
     const requests = join(control, "requests");
     for (const name of existsSync(requests) ? readdirSync(requests).filter((n) => n.endsWith(".json") && !n.startsWith(".")) : []) {
-      let body: { to?: string } = {};
+      let body: { to?: string } & Record<string, unknown> = {};
       try {
         body = JSON.parse(readFileSync(join(requests, name), "utf8"));
       } catch {}
@@ -760,6 +760,7 @@ async function apply() {
       if (name === "update.json") await update(String(body.to ?? ""));
       else if (name === "embedder.json") await embedder(String(body.to ?? ""));
       else if (name === "computer.json") await computer();
+      else if (name === "computer-exit.json") await exitRequest(body);
       else log(`No such request: ${name}`);
     }
   } finally {
@@ -935,7 +936,59 @@ async function main() {
 }
 
 // The computers' exit: where they reach the internet from, which the computer's setup script sets as root, on the
-// machine, or on a Mac in the computer's VM, out of the computers' reach. With no way named, it says which.
+// machine, or on a Mac in the computer's VM, out of the computers' reach. What it says goes to the terminal, when it's
+// the owner's command, and its last 20 lines to computer-exit-status.json for Settings › Computer, as it goes:
+// Tailscale's URL to sign in is there too.
+const exitStatus = (state: string, said: string[], error?: string) =>
+  existsSync(control) &&
+  publish(join(control, "computer-exit-status.json"), JSON.stringify({ state, said: said.slice(-20), ...(state === "working" ? {} : { at: new Date().toISOString() }), ...(error ? { error } : {}) }));
+
+async function exitRun(way: string, more: string[], echo: boolean): Promise<number> {
+  const said: string[] = [];
+  const ended = (code: number) => (exitStatus(code === 0 ? "done" : "failed", said, code === 0 ? undefined : (said.at(-1) ?? `It ended with exit ${code}.`)), code);
+  exitStatus("working", said);
+  const name = setting("FXBOT_COMPUTER_NAME") ? ["--name", computerUser] : [];
+  const script = join(here, "computer", "setup.sh");
+  // The WireGuard file goes into the VM for the script, which keeps what it needs, and then it goes.
+  const inside = `/tmp/fxbot-exit-${process.pid}.conf`;
+  if (vm) {
+    try {
+      await vmUp();
+      if (way === "wireguard") lima("copy", more[1], `fxbot:${inside}`);
+    } catch (error) {
+      said.push(`The computer's VM didn't start: ${(error as Error).message}`);
+      return ended(1);
+    }
+  }
+  const args = [...name, "--exit", way, ...(vm && way === "wireguard" ? ["--config", inside, ...more.slice(2)] : more)];
+  const child = vm
+    ? spawn(limactl(), ["shell", "fxbot", "sudo", "bash", "-s", "--", ...args], { env: limaEnv(), stdio: ["pipe", "pipe", "pipe"] })
+    : spawn("sudo", ["bash", script, ...args], { stdio: ["inherit", "pipe", "pipe"] });
+  if (vm) child.stdin!.end(readFileSync(script));
+  let rest = "";
+  const take = (chunk: Buffer) => {
+    const lines = (rest + chunk.toString("utf8")).split("\n");
+    rest = lines.pop()!;
+    for (const line of lines) {
+      if (echo) console.log(line);
+      said.push(line);
+    }
+    if (lines.length) exitStatus("working", said);
+  };
+  child.stdout!.on("data", take);
+  child.stderr!.on("data", take);
+  const code = await new Promise<number>((done) => {
+    child.on("error", (error) => (said.push(error.message), done(1)));
+    child.on("close", (status) => done(status ?? 1));
+  });
+  if (rest) {
+    said.push(rest);
+    if (echo) console.log(rest);
+  }
+  if (vm && way === "wireguard") quiet(() => lima("shell", "fxbot", "rm", "-f", inside));
+  return ended(code);
+}
+
 async function computerExit([way = "show", ...rest]: string[]) {
   const more: string[] = [];
   if (way === "wireguard") {
@@ -946,27 +999,36 @@ async function computerExit([way = "show", ...rest]: string[]) {
     if (vm) die("On a Mac, the computers' exit is WireGuard, or isolated: Tailscale isn't in the computer's VM.");
     more.push("--exit-node", rest.shift()!);
   } else if (!["isolated", "off", "show"].includes(way)) die("fxbot computer exit takes wireguard <file>, tailscale <exit node>, isolated, or off");
-  const name = setting("FXBOT_COMPUTER_NAME") ? ["--name", computerUser] : [];
-  const script = join(here, "computer", "setup.sh");
-  if (!vm) {
-    const done = spawnSync("sudo", ["bash", script, ...name, "--exit", way, ...more, ...rest], { stdio: "inherit" });
-    if (done.status !== 0) process.exit(done.status ?? 1);
-    return;
-  }
-  await vmUp();
-  // The WireGuard file goes into the VM for the script, which keeps what it needs, and then it goes.
-  const inside = `/tmp/fxbot-exit-${process.pid}.conf`;
+  const code = await exitRun(way, [...more, ...rest], true);
+  if (code !== 0) process.exit(code);
+}
+
+// The computers' exit asked from Settings › Computer, with each field checked as the server did. On Linux and in WSL 2,
+// the app has no root, so it says to run the command; on a Mac, the VM's root sets it. A WireGuard file comes in base64,
+// and goes into a file only the owner reads, for the run, and then it goes.
+async function exitRequest(body: Record<string, unknown>) {
+  const field = (name: string, pattern: RegExp) => (typeof body[name] === "string" && pattern.test(body[name] as string) ? (body[name] as string) : "");
+  const way = field("way", /^(wireguard|tailscale|isolated|off|show)$/);
+  const [node, server, dns] = [field("node", /^[A-Za-z0-9._:-]{1,253}$/), field("server", /^https?:\/\/[A-Za-z0-9._:\/-]{1,200}$/), field("dns", /^[0-9A-Fa-f.:,]{1,200}$/)];
+  const fail = (error: string) => exitStatus("failed", [], error);
+  if (!way) return fail("The request named no way out: wireguard, tailscale, isolated, off, or show.");
+  if (!vm) return fail(`Setting the computers' exit needs root, which the app doesn't have on Linux. In a terminal, run: fxbot computer exit ${way === "show" ? "" : way === "wireguard" ? "wireguard <file>" : way === "tailscale" ? `tailscale ${node || "<exit node>"}` : way}`.trim());
+  if (way === "tailscale") return fail("On a Mac, the computers' exit is WireGuard, or isolated: Tailscale isn't in the computer's VM.");
+  const more: string[] = [];
+  let file = "";
   if (way === "wireguard") {
-    lima("copy", more[1], `fxbot:${inside}`);
-    more[1] = inside;
+    const config = field("config", /^[A-Za-z0-9+/=]+$/);
+    if (!config) return fail("The request had no WireGuard file.");
+    file = join(control, `.exit-${process.pid}.conf`);
+    writeFileSync(file, Buffer.from(config, "base64"), { mode: 0o600 });
+    more.push("--config", file);
   }
-  const done = spawnSync(limactl(), ["shell", "fxbot", "sudo", "bash", "-s", "--", ...name, "--exit", way, ...more, ...rest], {
-    env: limaEnv(),
-    input: readFileSync(script),
-    stdio: ["pipe", "inherit", "inherit"],
-  });
-  if (way === "wireguard") quiet(() => lima("shell", "fxbot", "rm", "-f", inside));
-  if (done.status !== 0) process.exit(done.status ?? 1);
+  if (dns) more.push("--dns", dns);
+  try {
+    await exitRun(way, more, false);
+  } finally {
+    if (file) rmSync(file, { force: true });
+  }
 }
 
 async function computerCommand(to?: string) {

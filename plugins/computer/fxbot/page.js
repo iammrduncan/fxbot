@@ -15,18 +15,19 @@ async function call(path, method = "GET", body) {
 	return answer;
 }
 const settingUp = (status) => ["asked", "working"].includes(status?.setup?.state) && status.engine.state !== "ready";
+const settingExit = (status) => ["asked", "working"].includes(status?.exit?.state);
 function useStatus() {
 	const [status, setStatus] = (0, react.useState)(null);
 	const [error, setError] = (0, react.useState)("");
 	const load = () => call("status").then((next) => (setStatus(next), setError("")), (e) => setError(e.message));
 	(0, react.useEffect)(() => void load(), []);
-	const waiting = Boolean(status?.building) || settingUp(status);
+	const waiting = Boolean(status?.building) || settingUp(status) || settingExit(status);
 	(0, react.useEffect)(() => {
 		if (!waiting) return;
 		const timer = setInterval(load, 2e3);
 		return () => clearInterval(timer);
 	}, [waiting]);
-	const act = (path, method = "POST") => call(path, method).then(setStatus, (e) => setError(e.message));
+	const act = (path, method = "POST", body) => call(path, method, body).then(setStatus, (e) => setError(e.message));
 	return {
 		status,
 		error,
@@ -512,6 +513,179 @@ function Engine({ status, act }) {
 		]
 	});
 }
+const ways = [
+	["off", "This machine's network"],
+	["isolated", "A network of their own"],
+	["wireguard", "WireGuard, from a file"],
+	["tailscale", "A Tailscale exit node"]
+];
+const linked = (line, n) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [line.split(/(https?:\/\/[^\s"']+)/).map((part, i) => i % 2 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("a", {
+	href: part,
+	target: "_blank",
+	rel: "noreferrer",
+	className: "underline",
+	children: part
+}, i) : part), "\n"] }, n);
+function Exit({ status, act }) {
+	const { Button, Input, NativeSelect, NativeSelectOption } = _fxbot_app.ui;
+	const { exit, exitBy, exitScript, vm } = status;
+	const [way, setWay] = (0, react.useState)("wireguard");
+	const [file, setFile] = (0, react.useState)(null);
+	const [node, setNode] = (0, react.useState)("");
+	const [loginServer, setLoginServer] = (0, react.useState)("");
+	const [dns, setDns] = (0, react.useState)("");
+	const busy = settingExit(status);
+	const offered = ways.filter(([w]) => !(vm && w === "tailscale"));
+	const ready = way === "wireguard" ? Boolean(file) : way === "tailscale" ? Boolean(node.trim()) : true;
+	const set = () => confirm("Set the computers' exit now? Running computers stop.") && act("exit", "POST", {
+		way,
+		...way === "wireguard" ? { config: file.text } : {},
+		...way === "tailscale" ? {
+			node,
+			loginServer
+		} : {},
+		...way === "off" ? {} : { dns }
+	});
+	const lines = exit?.said?.filter((line) => line.trim()) ?? [];
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+		className: "grid gap-2 text-sm",
+		children: [
+			/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				className: "font-medium",
+				children: "Where the computers reach the internet from"
+			}),
+			lines.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Code, { children: lines.map(linked) }),
+			exit?.state === "failed" && exit.error && !lines.includes(exit.error) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				className: "text-destructive",
+				children: exit.error
+			}),
+			/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: "flex flex-wrap items-center gap-3",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "text-muted-foreground",
+					children: busy ? exit.state === "asked" ? "Asked the machine…" : "Working…" : exit?.at ? `${exit.state === "failed" ? "Failed" : "Checked"} ${ago(Date.parse(exit.at))}.` : "Not checked from here yet."
+				}), exitBy !== "command" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
+					size: "sm",
+					variant: "outline",
+					disabled: busy,
+					onClick: () => act("exit", "POST", { way: "show" }),
+					children: "Check"
+				})]
+			}),
+			exitBy === "command" ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", { children: "fxbot can't change it from here, as it doesn't run as root. Run this on the machine, as root:" }),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Code, { children: `sudo bash ${exitScript} --exit wireguard --config <file>` }),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+					className: "text-xs text-muted-foreground",
+					children: [
+						"Or ",
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "font-mono",
+							children: "--exit tailscale --exit-node <node>"
+						}),
+						", ",
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "font-mono",
+							children: "--exit isolated"
+						}),
+						",",
+						" ",
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "font-mono",
+							children: "--exit off"
+						}),
+						", or ",
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "font-mono",
+							children: "--exit show"
+						}),
+						"."
+					]
+				})
+			] }) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: "grid gap-2",
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "flex flex-wrap items-center gap-2",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: "Change it to" }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(NativeSelect, {
+							"aria-label": "Where the computers go out",
+							value: way,
+							onChange: (e) => setWay(e.target.value),
+							disabled: busy,
+							children: offered.map(([w, label]) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(NativeSelectOption, {
+								value: w,
+								children: label
+							}, w))
+						})]
+					}),
+					way === "wireguard" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Input, {
+						type: "file",
+						accept: ".conf,text/plain",
+						"aria-label": "WireGuard file",
+						disabled: busy,
+						onChange: (e) => {
+							const chosen = e.target.files?.[0];
+							if (chosen) chosen.text().then((text) => setFile({
+								name: chosen.name,
+								text
+							}));
+							else setFile(null);
+						}
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+						className: "text-xs text-muted-foreground",
+						children: [
+							"From your own VM's ",
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: "font-mono",
+								children: "exit-server.sh"
+							}),
+							", from Mullvad, or another VPN. It goes to the machine once, and isn't shown again."
+						]
+					})] }),
+					way === "tailscale" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Input, {
+							"aria-label": "Exit node",
+							placeholder: "Exit node, by name or Tailscale address",
+							value: node,
+							disabled: busy,
+							onChange: (e) => setNode(e.target.value)
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Input, {
+							"aria-label": "Control server",
+							placeholder: "Control server, for Headscale (optional)",
+							value: loginServer,
+							disabled: busy,
+							onChange: (e) => setLoginServer(e.target.value)
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+							className: "text-xs text-muted-foreground",
+							children: "The computers join your tailnet as a device of their own. Open the link that shows above to sign it in."
+						})
+					] }),
+					way !== "off" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Input, {
+						"aria-label": "DNS",
+						placeholder: "DNS: the file's, or 1.1.1.1, 1.0.0.1",
+						value: dns,
+						disabled: busy,
+						onChange: (e) => setDns(e.target.value)
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "flex flex-wrap items-center gap-3",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
+							size: "sm",
+							disabled: busy || !ready,
+							onClick: set,
+							children: "Set"
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "text-xs text-muted-foreground",
+							children: "Running computers stop, and start again on their bot's next call."
+						})]
+					})
+				]
+			})
+		]
+	});
+}
 const describe = (c) => [
 	c.running ? "Running" : "Stopped",
 	c.owner ? c.owner.reason ? "asking for you" : "yours now" : "",
@@ -527,6 +701,10 @@ function SettingsSection() {
 		"aria-label": "Computer",
 		children: [
 			status && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Engine, {
+				status,
+				act
+			}),
+			status && (ready || status.vm && status.setup?.state === "done") && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Exit, {
 				status,
 				act
 			}),

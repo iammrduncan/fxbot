@@ -1,7 +1,8 @@
 // The computer in the app:
 // - a Computer screen for each computer, at /computer/computers/:key, and a bot's at /computer/bots/:id too, with its
 //   desktop and its terminal, live, Take over, and an arrow where each bot last pointed
-// - a Settings section with the engine, the image, and each bot's computer, and a section in each bot's settings
+// - a Settings section with the engine, where the computers reach the internet from, the image, and each bot's computer,
+//   and a section in each bot's settings
 // - a view of computer_desktop's calls in a reply, with the screenshot each one returned
 // - a Computer button beside the message box, which adds $computer to the message
 // - the computer's screen, small, in each bot's panel
@@ -16,8 +17,9 @@ async function call(path, method = "GET", body) {
   return answer;
 }
 
-// Whether the machine is setting the engine up.
+// Whether the machine is setting the engine up, or the computers' exit.
 const settingUp = (status) => ["asked", "working"].includes(status?.setup?.state) && status.engine.state !== "ready";
+const settingExit = (status) => ["asked", "working"].includes(status?.exit?.state);
 
 // The plugin's status, read again every 2 seconds while the image builds or the engine is set up. A setup in a release
 // install starts fxbot again, so a read that fails then doesn't stop the next.
@@ -26,13 +28,13 @@ function useStatus() {
   const [error, setError] = useState("");
   const load = () => call("status").then((next) => (setStatus(next), setError("")), (e) => setError(e.message));
   useEffect(() => void load(), []);
-  const waiting = Boolean(status?.building) || settingUp(status);
+  const waiting = Boolean(status?.building) || settingUp(status) || settingExit(status);
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(load, 2000);
     return () => clearInterval(timer);
   }, [waiting]);
-  const act = (path, method = "POST") => call(path, method).then(setStatus, (e) => setError(e.message));
+  const act = (path, method = "POST", body) => call(path, method, body).then(setStatus, (e) => setError(e.message));
   return { status, error, act };
 }
 
@@ -381,6 +383,126 @@ function Engine({ status, act }) {
   );
 }
 
+// Where the computers reach the internet from: what the setup script last said, and a way to change it, which the
+// machine sets as root. A URL in what it said, such as Tailscale's to sign in, is a link.
+const ways = [
+  ["off", "This machine's network"],
+  ["isolated", "A network of their own"],
+  ["wireguard", "WireGuard, from a file"],
+  ["tailscale", "A Tailscale exit node"],
+];
+const linked = (line, n) => (
+  <span key={n}>
+    {line.split(/(https?:\/\/[^\s"']+)/).map((part, i) =>
+      i % 2 ? (
+        <a key={i} href={part} target="_blank" rel="noreferrer" className="underline">
+          {part}
+        </a>
+      ) : (
+        part
+      ),
+    )}
+    {"\n"}
+  </span>
+);
+
+function Exit({ status, act }) {
+  const { Button, Input, NativeSelect, NativeSelectOption } = ui;
+  const { exit, exitBy, exitScript, vm } = status;
+  const [way, setWay] = useState("wireguard");
+  const [file, setFile] = useState(null);
+  const [node, setNode] = useState("");
+  const [loginServer, setLoginServer] = useState("");
+  const [dns, setDns] = useState("");
+  const busy = settingExit(status);
+  const offered = ways.filter(([w]) => !(vm && w === "tailscale"));
+  const ready = way === "wireguard" ? Boolean(file) : way === "tailscale" ? Boolean(node.trim()) : true;
+  const set = () =>
+    confirm("Set the computers' exit now? Running computers stop.") &&
+    act("exit", "POST", { way, ...(way === "wireguard" ? { config: file.text } : {}), ...(way === "tailscale" ? { node, loginServer } : {}), ...(way === "off" ? {} : { dns }) });
+  const lines = exit?.said?.filter((line) => line.trim()) ?? [];
+  return (
+    <div className="grid gap-2 text-sm">
+      <p className="font-medium">Where the computers reach the internet from</p>
+      {lines.length > 0 && <Code>{lines.map(linked)}</Code>}
+      {exit?.state === "failed" && exit.error && !lines.includes(exit.error) && <p className="text-destructive">{exit.error}</p>}
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-muted-foreground">
+          {busy
+            ? exit.state === "asked"
+              ? "Asked the machine…"
+              : "Working…"
+            : exit?.at
+              ? `${exit.state === "failed" ? "Failed" : "Checked"} ${ago(Date.parse(exit.at))}.`
+              : "Not checked from here yet."}
+        </span>
+        {exitBy !== "command" && (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => act("exit", "POST", { way: "show" })}>
+            Check
+          </Button>
+        )}
+      </div>
+      {exitBy === "command" ? (
+        <>
+          <p>fxbot can't change it from here, as it doesn't run as root. Run this on the machine, as root:</p>
+          <Code>{`sudo bash ${exitScript} --exit wireguard --config <file>`}</Code>
+          <p className="text-xs text-muted-foreground">
+            Or <span className="font-mono">--exit tailscale --exit-node &lt;node&gt;</span>, <span className="font-mono">--exit isolated</span>,{" "}
+            <span className="font-mono">--exit off</span>, or <span className="font-mono">--exit show</span>.
+          </p>
+        </>
+      ) : (
+        <div className="grid gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>Change it to</span>
+            <NativeSelect aria-label="Where the computers go out" value={way} onChange={(e) => setWay(e.target.value)} disabled={busy}>
+              {offered.map(([w, label]) => (
+                <NativeSelectOption key={w} value={w}>
+                  {label}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
+          {way === "wireguard" && (
+            <>
+              <Input
+                type="file"
+                accept=".conf,text/plain"
+                aria-label="WireGuard file"
+                disabled={busy}
+                onChange={(e) => {
+                  const chosen = e.target.files?.[0];
+                  if (chosen) void chosen.text().then((text) => setFile({ name: chosen.name, text }));
+                  else setFile(null);
+                }}
+              />
+              <p className="text-xs text-muted-foreground">
+                From your own VM's <span className="font-mono">exit-server.sh</span>, from Mullvad, or another VPN. It goes to the machine once, and isn't shown again.
+              </p>
+            </>
+          )}
+          {way === "tailscale" && (
+            <>
+              <Input aria-label="Exit node" placeholder="Exit node, by name or Tailscale address" value={node} disabled={busy} onChange={(e) => setNode(e.target.value)} />
+              <Input aria-label="Control server" placeholder="Control server, for Headscale (optional)" value={loginServer} disabled={busy} onChange={(e) => setLoginServer(e.target.value)} />
+              <p className="text-xs text-muted-foreground">The computers join your tailnet as a device of their own. Open the link that shows above to sign it in.</p>
+            </>
+          )}
+          {way !== "off" && (
+            <Input aria-label="DNS" placeholder="DNS: the file's, or 1.1.1.1, 1.0.0.1" value={dns} disabled={busy} onChange={(e) => setDns(e.target.value)} />
+          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button size="sm" disabled={busy || !ready} onClick={set}>
+              Set
+            </Button>
+            <span className="text-xs text-muted-foreground">Running computers stop, and start again on their bot's next call.</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const describe = (c) =>
   [c.running ? "Running" : "Stopped", c.owner ? (c.owner.reason ? "asking for you" : "yours now") : "", c.used ? `used ${ago(c.used)}` : "", c.home != null ? `home ${size(c.home)}` : ""]
     .filter(Boolean)
@@ -393,6 +515,7 @@ function SettingsSection() {
   return (
     <section className="grid gap-3" aria-label="Computer">
       {status && <Engine status={status} act={act} />}
+      {status && (ready || (status.vm && status.setup?.state === "done")) && <Exit status={status} act={act} />}
       {ready && (
         <div className="grid gap-1.5 text-sm">
           <p>
