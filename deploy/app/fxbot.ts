@@ -10,6 +10,8 @@
 //   fxbot backup [folder]      the database, the plugins' files, and the key
 //   fxbot restore <folder> [--key <file>]
 //   fxbot computer on|off      the computer's engine: the Mac's VM, or Linux's setup as root
+//   fxbot computer exit [wireguard <file> | tailscale <exit node> | isolated | off] [--dns <addresses>]
+//                              where the computers reach the internet from, which the machine (or the Mac's VM) holds
 //   fxbot uninstall [--purge] [--yes]
 //   fxbot run                  what the service runs, in the foreground
 
@@ -919,7 +921,7 @@ async function main() {
       return was ? start() : undefined;
     }
     case "computer":
-      return computerCommand(args[0]);
+      return args[0] === "exit" ? computerExit(args.slice(1)) : computerCommand(args[0]);
     case "herdr":
       // The container release's door, which the app doesn't need.
       return console.log("The app runs as you, so the herdr plugin reaches your herdr itself, with nothing to open. herdr is herdr's terminal app, installed as you with: curl -fsSL https://herdr.dev/install.sh | sh. sudo fxbot herdr on is for fxbot in containers on a server.");
@@ -930,6 +932,41 @@ async function main() {
     default:
       die(`no such command: ${command}. See the top of ${import.meta.filename}`);
   }
+}
+
+// The computers' exit: where they reach the internet from, which the computer's setup script sets as root, on the
+// machine, or on a Mac in the computer's VM, out of the computers' reach. With no way named, it says which.
+async function computerExit([way = "show", ...rest]: string[]) {
+  const more: string[] = [];
+  if (way === "wireguard") {
+    if (!rest[0]) die("name the WireGuard file: fxbot computer exit wireguard <file>");
+    more.push("--config", resolve(rest.shift()!));
+  } else if (way === "tailscale") {
+    if (!rest[0]) die("name the exit node: fxbot computer exit tailscale <exit node>");
+    if (vm) die("On a Mac, the computers' exit is WireGuard, or isolated: Tailscale isn't in the computer's VM.");
+    more.push("--exit-node", rest.shift()!);
+  } else if (!["isolated", "off", "show"].includes(way)) die("fxbot computer exit takes wireguard <file>, tailscale <exit node>, isolated, or off");
+  const name = setting("FXBOT_COMPUTER_NAME") ? ["--name", computerUser] : [];
+  const script = join(here, "computer", "setup.sh");
+  if (!vm) {
+    const done = spawnSync("sudo", ["bash", script, ...name, "--exit", way, ...more, ...rest], { stdio: "inherit" });
+    if (done.status !== 0) process.exit(done.status ?? 1);
+    return;
+  }
+  await vmUp();
+  // The WireGuard file goes into the VM for the script, which keeps what it needs, and then it goes.
+  const inside = `/tmp/fxbot-exit-${process.pid}.conf`;
+  if (way === "wireguard") {
+    lima("copy", more[1], `fxbot:${inside}`);
+    more[1] = inside;
+  }
+  const done = spawnSync(limactl(), ["shell", "fxbot", "sudo", "bash", "-s", "--", ...name, "--exit", way, ...more, ...rest], {
+    env: limaEnv(),
+    input: readFileSync(script),
+    stdio: ["pipe", "inherit", "inherit"],
+  });
+  if (way === "wireguard") quiet(() => lima("shell", "fxbot", "rm", "-f", inside));
+  if (done.status !== 0) process.exit(done.status ?? 1);
 }
 
 async function computerCommand(to?: string) {

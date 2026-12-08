@@ -141,7 +141,8 @@ The script's options, for running it by hand:
 | `--engine podman` or `--engine docker` | This engine. Otherwise the one the user already runs rootless; then podman, when the distribution has 4.9 or newer; then the machine's own Docker, when its packages run it rootless |
 | `--name <user>` | Another user than `fxbot-computer` |
 | `--install <folder>` | Another release install than `/opt/fxbot` |
-| `--remove` | Takes it all away: the user, its computers and files, the firewall, and `compose.computer.yaml`. The packages stay. |
+| `--remove` | Takes it all away: the user, its computers and files, the firewall, an [exit](#an-exit), and `compose.computer.yaml`. The packages stay. |
+| `--exit wireguard --config <file>`, `--exit tailscale --exit-node <node> [--login-server <url>]`, `--exit isolated`, `--exit off`, or `--exit show` | Once it's set up, [an exit](#an-exit): only that, with `--dns <address>[,<address>]` for other DNS servers |
 
 What it sets up:
 
@@ -186,6 +187,34 @@ The firewall matches the connections of the user `fxbot-computer`, which are eve
 On a Mac, this machine is the computer's VM, and the Mac is reached from it at private addresses, which are refused like the rest of your network.
 
 A refused connection fails at once. To let a computer reach one address on your network, add a rule before the others in the `computers` chain of `/etc/fxbot/fxbot-computer.nft`, such as `ip daddr 192.168.1.20 tcp dport 8080 accept`, then run `sudo systemctl restart fxbot-computer-firewall`.
+
+## An exit
+
+With an exit, set by `fxbot computer exit` ([how](/docs/how-to/send-computers-through-a-vpn/)), the user's systemd, and with it the engine, every computer, and the image pulls, runs in a network namespace of its own, `fxbot-computer`, whose only way out is the exit:
+
+| Exit | The way out, in the namespace |
+| --- | --- |
+| `wireguard` | `exit0`, a WireGuard interface made in the machine's namespace, where its UDP socket stays, then moved in, with the file's addresses, MTU (1420 when it names none), and a default route for IPv4, and for IPv6 when it has an IPv6 address |
+| `tailscale` | `exit0`, the tunnel of a tailscaled of the computers' own, which signs in as `<hostname>-computers` with shields up, no tailnet routes or DNS, its own netfilter rules off, and the exit node set, with LAN access off. Its own packets, which it marks `0x80000`, leave by `uplink0`. |
+| `isolated` | `uplink0`, from pasta |
+
+`uplink0` is pasta, run as `fxbot-computer`, joined to the namespace, so its connections are that user's, under the firewall above.
+
+The namespace's own firewall, `inet fxbot_exit`:
+- **Out:** only by the way out, and there only to the exit's DNS on port 53, or to addresses the table above doesn't refuse. Anything else is refused, such as the computers' traffic on `uplink0` once tailscaled stops and takes its routes.
+- **In:** only replies.
+
+The computers' DNS is the WireGuard file's, or `--dns`, or else Quad9's, 9.9.9.9 and 149.112.112.112, in a `resolv.conf` the user's systemd reads in place of the machine's.
+
+| Thing | Where |
+| --- | --- |
+| Its files | `/etc/fxbot/fxbot-computer-exit/`: which exit, what of the WireGuard file `wg setconf` takes (readable only by root), the namespace's firewall and `resolv.conf`, and `up.sh`, which brings it up. A file's `PostUp`, `PreDown`, and other commands are never run. |
+| The namespace | `fxbot-computer-exit.service`, before the user's systemd, which needs it: when the exit can't come up, at boot or after, the user's systemd, and so the engine, doesn't start |
+| The user's systemd | `/etc/systemd/system/user@<uid>.service.d/fxbot-computer-exit.conf`: the namespace, and the `resolv.conf` |
+| The uplink | `fxbot-computer-uplink.service`, with `tailscale` and `isolated`. pasta joins through `/proc/<pid>/ns/net` of the user's systemd, which AppArmor's profile for it allows, and keeps the capability that takes, `CAP_SYS_ADMIN`, inside its own seccomp filter. |
+| Tailscale | `fxbot-computer-tailscale.service`, with its state in `/var/lib/fxbot-computer-exit`, and its socket at `/run/fxbot-computer-exit/tailscaled.sock` |
+
+`--exit off` takes it all away, signs a Tailscale node out, and starts the user's systemd again on the machine's network. A rerun of the script without `--exit`, such as after an update, leaves the exit as it is.
 
 ## The image
 

@@ -33,6 +33,7 @@ export const topics: Topic[] = [
           { slug: "how-to/add-a-skill", label: "Add a skill" },
           { slug: "how-to/add-an-mcp-server", label: "Add an MCP server" },
           { slug: "how-to/give-bots-a-computer", label: "Give bots a computer" },
+          { slug: "how-to/send-computers-through-a-vpn", label: "Send the computers through a VPN" },
           { slug: "how-to/let-bots-search-the-web", label: "Let bots search the web" },
           { slug: "how-to/talk-in-a-room", label: "Talk with several bots in a room" },
           { slug: "how-to/format-a-message", label: "Format a message" },

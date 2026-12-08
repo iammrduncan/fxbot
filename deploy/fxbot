@@ -12,6 +12,8 @@
 #   fxbot rotate-key           every stored secret sealed again under a new key
 #   fxbot embedder cpu|gpu|off  the local embedder for memory search, on the CPU, on a GPU, or not at all
 #   fxbot computer on|off      the computer plugin's engine: a user of its own, rootless, with a firewall
+#   fxbot computer exit [wireguard <file> | tailscale <exit node> | isolated | off] [--dns <addresses>]
+#                              where the computers reach the internet from, which this machine holds; with no way, which
 #   fxbot herdr on [--user <login>] [--read-only] | off  the herdr plugin's door to herdr's agents
 #   fxbot uninstall [--purge] [--yes]  fxbot off this machine, keeping a backup and the key unless --purge
 set -euo pipefail
@@ -373,15 +375,30 @@ computer_status() {
 # engine's socket, and starts fxbot again. FXBOT_COMPUTER_NAME names its user, for checks beside a real install.
 computer() {
   local to=${1:-} script=$here/computer-setup.sh log remove=()
-  case $to in on | off) ;; *) die "name on or off" ;; esac
+  case $to in on | off | exit) ;; *) die "name on, off, or exit" ;; esac
   [ "$to" = on ] || remove=(--remove)
-  computer_status working
+  [ "$to" = exit ] || computer_status working
   if ! curl -fsSL "$files/v$FXBOT_VERSION/plugins/computer/host/setup.sh" -o "$script.next"; then
     rm -f "$script.next"
-    computer_status failed "Couldn't download the computer's setup script for $FXBOT_VERSION from $files."
+    [ "$to" = exit ] || computer_status failed "Couldn't download the computer's setup script for $FXBOT_VERSION from $files."
     die "couldn't download the computer's setup script for $FXBOT_VERSION from $files"
   fi
   mv "$script.next" "$script"
+  # The computers' exit, as the script says it as it goes: Tailscale's sign-in prints a URL there.
+  if [ "$to" = exit ]; then
+    shift
+    local way=${1:-show} more=()
+    [ $# -eq 0 ] || shift
+    case $way in
+      wireguard) [ -n "${1:-}" ] || die "name the WireGuard file: fxbot computer exit wireguard <file>"
+        more=(--config "$(cd "$from_here" && readlink -f "$1")") && shift ;;
+      tailscale) [ -n "${1:-}" ] || die "name the exit node: fxbot computer exit tailscale <exit node>"
+        more=(--exit-node "$1") && shift ;;
+      isolated | off | show) ;;
+      *) die "fxbot computer exit takes wireguard <file>, tailscale <exit node>, isolated, or off" ;;
+    esac
+    exec bash "$script" --name "${FXBOT_COMPUTER_NAME:-fxbot-computer}" --exit "$way" "${more[@]}" "$@"
+  fi
   if ! log=$(bash "$script" --install "$here" --name "${FXBOT_COMPUTER_NAME:-fxbot-computer}" "${remove[@]}" 2>&1); then
     computer_status failed "$(printf '%s\n' "$log" | tail -n 5)"
     die "the computer's setup failed: $(printf '%s\n' "$log" | tail -n 1)"
@@ -617,7 +634,7 @@ case ${1:-} in
   restore) restore "${2:-}" ;;
   rotate-key) rotate_key ;;
   embedder) embedder "${2:-}" ;;
-  computer) computer "${2:-}" ;;
+  computer) computer "${@:2}" ;;
   herdr) herdr_door "${@:2}" ;;
   uninstall) uninstall "${@:2}" ;;
   *)

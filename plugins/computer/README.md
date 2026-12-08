@@ -80,6 +80,18 @@ Computers run in a container engine started rootless for a user of its own: podm
 
 In a checkout, add `--user <login>` for the login that runs fxbot. `--remove` takes it all away, as `sudo fxbot computer off` does in a release install. It's safe to run again.
 
+## An exit
+
+Since 0.7.0, `setup.sh --exit` sets where the computers reach the internet from, as `fxbot computer exit` does in both installs: through WireGuard, from a WireGuard file (`--exit wireguard --config <file>`), through a Tailscale exit node (`--exit tailscale --exit-node <node>`), or straight out from a network of their own (`--exit isolated`). `--exit off` takes it away, and `--exit show` says which, and from what address.
+
+- **A network of their own.** The computers' user's whole systemd, and so the engine, every computer, and the image pulls, runs in a network namespace of its own, whose only way out is the exit. The machine holds it, so nothing in a computer reaches it to turn it off. When the exit goes down, the computers reach nothing: their traffic never falls back to the machine's own connection.
+- **WireGuard** is made in the machine's namespace and moved in, so its socket stays outside. fxbot reads the file's keys, addresses, and DNS, and never runs its commands, such as `PostUp`.
+- **Tailscale** runs a tailscaled of the computers' own in the namespace, with shields up. The namespace's own firewall lets only Tailscale's marked packets out by the way to the machine, pasta run as the computers' user.
+- **Isolated** goes out through that pasta alone, under the machine's firewall for the user.
+- **DNS** goes through the exit: the file's, or `--dns`, or Quad9's.
+
+`host/exit-server.sh` makes a VM of your own, Debian or Ubuntu, a WireGuard exit. Each run adds a client and prints its WireGuard file. Its clients reach the internet only: not the VM's services, its private networks, or its cloud's metadata. See [Send the computers through a VPN](https://fxbot.sh/docs/how-to/send-computers-through-a-vpn/).
+
 ## Settings
 
 | Setting | Default | What it is |
@@ -112,7 +124,8 @@ A computer made before a change to its sizes or its screen is made again with th
 | `fxbot/page.css` | xterm.js's CSS |
 | `fxbot/page-licenses.txt` | The licenses of what `xterm.js`, `page.css`, and `novnc.js` bundle: xterm.js, MIT, and noVNC 1.7.0, MPL-2.0, with where its source is |
 | `skills/` | The `computer`, `browser`, and `desktop` skills |
-| `host/setup.sh` | The engine, set up once on the machine |
+| `host/setup.sh` | The engine, set up once on the machine, and an exit |
+| `host/exit-server.sh` | A WireGuard exit on a VM of your own |
 
 ## Build the page
 

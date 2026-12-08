@@ -17,6 +17,8 @@ You need fxbot as [the app](/docs/how-to/install-on-your-computer/), on a Mac, o
 3. The computer is on for every bot once added. To give it to some bots only, open **Settings** › **Computer**, and under **Bots** choose **Choose**, then switch it on for each bot that should have one.
 4. Ask a bot to do something on its computer, such as "make a chart of these numbers with Python and save it to the library", or "find the opening hours on the library's site". To point it at the computer, choose the screen button beside the message box, which adds `$computer` to the message.
 
+To have the computers reach the internet from somewhere other than your machine, such as a VM of your own or a VPN, see [Send the computers through a VPN](/docs/how-to/send-computers-through-a-vpn/).
+
 A bot's first call makes the image its computers share, which takes a minute or two. After that a computer and its desktop start in about a second, and stop after 15 minutes without a call. Its home, `/root`, is kept, with the browser's sign-ins; programs a bot installs last until the computer is made again from a new image.
 
 ## Watch and take over

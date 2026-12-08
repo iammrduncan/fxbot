@@ -53,6 +53,7 @@ The command for an app install, `~/.fxbot/bin/fxbot`, run as you, never with `su
 | `fxbot backup [<folder>]` | Writes `database.dump`, `data.tar.gz`, and `secret.key` into the folder, `~/fxbot-backups/<date>` unless named |
 | `fxbot restore <folder> [--key <file>]` | Puts a backup in place of the database, and unpacks its `data.tar.gz`. See below. |
 | `fxbot computer on\|off` | Sets up the computer's engine, or takes it away. See below. |
+| `fxbot computer exit [<way>]` | Where the computers reach the internet from. See below. |
 | `fxbot uninstall [--purge] [--yes]` | Takes fxbot off this computer. See below. |
 | `fxbot run` | What the service runs: fxbot's parts, in the foreground |
 
@@ -74,6 +75,8 @@ Then it carries out the app's requests in `~/.fxbot/control`, as the container r
 **`fxbot computer`** sets up the [computer](/docs/reference/computer/)'s engine (`on`), or takes it away (`off`):
 - **On a Mac,** `on` makes the computer's VM and starts it, and `off` deletes it, with every computer in it. Adding the computer plugin asks for `on` through a request, so you don't run it yourself.
 - **On Linux and in WSL 2,** it runs the computer's setup script from the current version, with `sudo`: `on` with `--user <you>`, and `off` with `--remove`. In a container, `on` says why the computer may not work there, and asks `[y/N]` first.
+
+**`fxbot computer exit`** sets where the computers reach the internet from: `wireguard <file>`, `tailscale <exit node>` (with `--login-server <url>` for another control server), `isolated`, or `off`. With none of them, it says which, and the address and country the computers reach the internet from. `--dns <address>[,<address>]` gives the computers other DNS servers. It runs the setup script's `--exit`, with `sudo`, or on a Mac inside the computer's VM, which it starts first, with the WireGuard file copied in and then removed. Tailscale isn't in the VM. See [Send the computers through a VPN](/docs/how-to/send-computers-through-a-vpn/).
 
 **`fxbot uninstall`** asks once, `[y/N]`. With **y**, it backs up into `~/fxbot-backups/<date>-uninstall`, stops fxbot, and removes its service, the computer's VM on a Mac, the line on `PATH`, `~/.fxbot`, and under WSL its Startup shortcut and its lines in `.wslconfig`. On Linux, it asks whether to take the computer's setup away too, as root, and otherwise prints the command that does, which downloads the version's setup script. On a Mac, it names Lima's download cache, `~/Library/Caches/lima`, to remove if nothing else uses Lima.
 
@@ -191,6 +194,7 @@ The command for an install made by `setup.sh`: `/opt/fxbot/fxbot`, linked as `/u
 | `sudo fxbot rotate-key` | Seals every stored secret again under a new key. See below. |
 | `sudo fxbot embedder cpu\|gpu\|off` | Runs memory search's local embedder on the CPU, on a GPU, or not at all. See below. |
 | `sudo fxbot computer on\|off` | Sets up the computer plugin's engine, or takes it away. See below. |
+| `sudo fxbot computer exit [<way>]` | Where the computers reach the internet from. See below. |
 | `sudo fxbot herdr on\|off` | Opens the herdr plugin's door to herdr, or closes it. See below. |
 | `sudo fxbot uninstall [--purge] [--yes]` | Takes fxbot off the machine. See below. |
 
@@ -253,6 +257,12 @@ sudo fxbot computer off
 Sets up the [computer](/docs/reference/computer/) plugin's engine (`on`), or takes it away (`off`). It downloads the computer's setup script from the running release's own files into `/opt/fxbot/computer-setup.sh`, and runs it: `on` makes the `fxbot-computer` user, its rootless engine, and the firewall, and gives fxbot's container the engine's socket; `off` removes them, with every computer and its home. Either starts fxbot again. Its state goes to `/var/lib/fxbot/control/computer-status.json`, which **Settings** › **Computer** shows.
 
 Adding the computer plugin asks for `on` through a request, which `fxbot apply` carries out, so you don't run it yourself. Remove the plugin before `off`, or it asks again when fxbot starts.
+
+```sh
+sudo fxbot computer exit wireguard fxbot-exit-2.conf
+```
+
+`exit` sets where the computers reach the internet from: `wireguard <file>`, `tailscale <exit node>` (with `--login-server <url>` for another control server), `isolated`, or `off`. With none of them, it says which, and the address and country the computers reach the internet from. `--dns <address>[,<address>]` gives the computers other DNS servers. It runs the same downloaded script with `--exit`, and shows what it says as it goes, such as Tailscale's URL to sign in. fxbot doesn't start again. See [Send the computers through a VPN](/docs/how-to/send-computers-through-a-vpn/).
 
 ### fxbot herdr
 
