@@ -40,6 +40,9 @@ import type {
   EmbeddingStatus,
   LocalEmbedder,
   Memory,
+  MoveCounts,
+  MovePreview,
+  MoveStep,
 } from "./types.ts";
 
 export type * from "./types.ts";
@@ -108,6 +111,35 @@ export function createClient({ baseUrl = "", onVersion }: ClientOptions = {}) {
     } catch {}
     if (!res.ok || data === null) throw new Error(answered(res.status, text));
     return data;
+  }
+
+  // A long step, such as moving a bot: its progress as it comes, then what it answers. The server sends NDJSON, a line
+  // for each step, then `{ result }`, or `{ error }` once it has begun.
+  async function progressed<T>(path: string, body: unknown, onStep?: (step: MoveStep) => void): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl}/api${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    } catch {
+      throw new Error(unreachable);
+    }
+    if (!res.ok || !res.body) {
+      const text = await res.text().catch(() => "");
+      throw new Error(answered(res.status, text));
+    }
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
+      const lines = (rest + (value ?? "")).split("\n");
+      rest = done ? "" : lines.pop()!;
+      for (const line of lines.filter((l) => l.trim())) {
+        const got = JSON.parse(line) as MoveStep & { result?: T; error?: string };
+        if (got.error) throw new Error(got.error);
+        if ("result" in got) return got.result as T;
+        onStep?.(got);
+      }
+      if (done) throw new Error("The server stopped before it finished. Look at the bot's state before trying again.");
+    }
   }
 
   // Every line of a bot's chat from `cursor` on, then each new one, until `signal` aborts. After a dropped
@@ -195,6 +227,14 @@ export function createClient({ baseUrl = "", onVersion }: ClientOptions = {}) {
       // One of them, with the handoff an own chat began from, when it was kept.
       session: (id: string, session: string) => call<PastSession>(`/profiles/${id}/sessions/${encodeURIComponent(session)}`),
       remove: (id: string) => call<{ ok: true }>(`/profiles/${id}`, "DELETE"),
+      // Moves the bot to another fxbot: one file, locked with the passphrase, to download from moves.url once. The bot
+      // runs nothing here from then on. Since 0.15.0.
+      export: (id: string, passphrase: string, onStep?: (step: MoveStep) => void) =>
+        progressed<{ file: string; size: number; name: string }>(`/profiles/${id}/export`, { passphrase }, onStep),
+      // What its file would hold: chats, messages, memories, and library items and their bytes. Since 0.15.0.
+      exportCounts: (id: string) => call<MoveCounts>(`/profiles/${id}/export`),
+      // A moved bot, back to run here. Since 0.15.0.
+      back: (id: string) => call<Profile>(`/profiles/${id}/back`, "POST"),
       // Finished turns from the bot's chats before its current one, oldest first.
       earlier: (id: string) => call<Turn[]>(`/profiles/${id}/earlier`),
       // The bot's skills, for the $ and / picker.
@@ -208,6 +248,45 @@ export function createClient({ baseUrl = "", onVersion }: ClientOptions = {}) {
         // Makes one the team's: it leaves the bot's list, and every bot reads it. Since 0.10.0.
         share: (id: string, memoryId: string) => call<Memory>(`/profiles/${id}/memories/${memoryId}/share`, "POST"),
       },
+    },
+    // A bot's file on its way between fxbots: sent here, previewed, and imported, or an export's to download. Files
+    // are kept an hour. Since 0.15.0.
+    moves: {
+      // Sends the file, as it is read, with its progress in bytes where the page can tell.
+      upload(file: Blob, onProgress?: (sent: number, size: number) => void) {
+        if (typeof XMLHttpRequest === "undefined" || !onProgress)
+          return fetch(`${baseUrl}/api/moves`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: file }).then(
+            async (res) => {
+              const text = await res.text().catch(() => "");
+              if (!res.ok) throw new Error(answered(res.status, text));
+              return JSON.parse(text) as { file: string; size: number };
+            },
+            () => {
+              throw new Error(unreachable);
+            },
+          );
+        return new Promise<{ file: string; size: number }>((done, failed) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("PUT", `${baseUrl}/api/moves`);
+          xhr.setRequestHeader("content-type", "application/octet-stream");
+          xhr.upload.onprogress = (event) => onProgress(event.loaded, event.total || file.size);
+          xhr.onerror = () => failed(new Error(unreachable));
+          xhr.onload = () => {
+            try {
+              if (xhr.status >= 200 && xhr.status < 300) return done(JSON.parse(xhr.responseText));
+            } catch {}
+            failed(new Error(answered(xhr.status, xhr.responseText)));
+          };
+          xhr.send(file);
+        });
+      },
+      preview: (file: string, passphrase: string) => call<MovePreview>(`/moves/${file}/preview`, "POST", { passphrase }),
+      // The bot arrives, on at once. `leaveOut` names plugins whose parts stay behind.
+      import: (file: string, passphrase: string, leaveOut: string[] = [], onStep?: (step: MoveStep) => void) =>
+        progressed<{ bot: string; notes: string[] }>(`/moves/${file}/import`, { passphrase, leaveOut }, onStep),
+      // An export's file, for a link the browser downloads. It's removed once downloaded.
+      url: (file: string) => `${baseUrl}/api/moves/${file}`,
+      remove: (file: string) => call<{ ok: true }>(`/moves/${file}`, "DELETE"),
     },
     // The team's memories, which every bot reads: newest first, or the matches for a search. Since 0.10.0.
     memories: {

@@ -83,7 +83,7 @@ export function createPast({ store, providers }: { store: Store; providers: Prov
       const due = await sql<{ id: string; bot: string; newest: string; covered: number | null }[]>`
         select s.id, s.bot, l.id::text as newest, t.said as covered from (
           select id, profile_id as bot, true as ended from own_chats union all select id, profile_id, false from plugin_sessions) s
-        join profiles p on p.id = s.bot and coalesce(p.provider, '') <> ''
+        join profiles p on p.id = s.bot and coalesce(p.provider, '') <> '' and p.moved_at is null
         cross join lateral (select id, created_at from messages where profile_id = s.bot and session_id = s.id order by id desc limit 1) l
         left join session_titles t on t.id = s.id
         where s.id is distinct from p.session_id and (t.id is null or l.id > t.through)

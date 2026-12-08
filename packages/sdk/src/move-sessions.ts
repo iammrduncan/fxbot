@@ -5,8 +5,8 @@ import { createWorld as files } from "@workflow/world-local";
 import type { createWorld } from "@workflow/world-postgres";
 import type postgres from "postgres";
 
-type World = ReturnType<typeof createWorld>;
-type Event = { eventId: string; eventType: string; correlationId?: string; eventData?: unknown; specVersion?: number };
+export type World = ReturnType<typeof createWorld>;
+export type Event = { eventId: string; eventType: string; correlationId?: string; eventData?: unknown; specVersion?: number };
 
 const slot = (event: { eventId: string }) => /_(\d+)$/.exec(event.eventId)?.[1];
 
@@ -32,10 +32,70 @@ function create(to: World, runId: string, event: object) {
   }
 }
 
-// Chats from before 0.4.0, in libfx's files under FXBOT_DATA/sessions, move into the World through its own APIs, so
-// each event keeps its slot and each line its cursor, and sessions keep their ids. A run moves its streams and then its
-// events, so a run with all its events is in. One a stopped start left partway is removed and moved again. Once all
-// are in, the folder is renamed, and stays for the owner to delete.
+// A World's calls for one run that a copy reads: world-local's files, or another Postgres's World.
+type From = Pick<World, "events" | "streams">;
+// A run as a copy carries it: each stream's lines, a page at a time, and then its events.
+export type RunPart = { stream: string; chunks: (string | Uint8Array)[]; done: boolean } | { events: Event[] };
+
+// A run's streams, page by page. world-local lists the whole stream again for each page, so its pages are big.
+export async function* streamsOf(from: From, runId: string, limit = 1000): AsyncGenerator<RunPart> {
+  for (const name of await from.streams.list(runId))
+    for (let cursor: string | undefined; ; ) {
+      const page = await from.streams.getChunks(runId, name, { limit, ...(cursor ? { cursor } : {}) });
+      yield { stream: name, chunks: page.data.map((chunk) => chunk.data), done: page.done && !page.hasMore };
+      if (!page.hasMore) break;
+      cursor = page.cursor ?? undefined;
+    }
+}
+
+// A run's events, oldest first, with their data, a page at a time.
+export async function* eventPages(from: From, runId: string): AsyncGenerator<RunPart> {
+  for (let cursor: string | undefined; ; ) {
+    const page = await from.events.list({ runId, pagination: { sortOrder: "asc", limit: 1000, ...(cursor ? { cursor } : {}) }, resolveData: "all" });
+    if (page.data.length) yield { events: page.data as Event[] };
+    if (!page.hasMore) return;
+    cursor = page.cursor ?? undefined;
+  }
+}
+
+// All of a run's events.
+export async function eventsOf(from: From, runId: string) {
+  const events: Event[] = [];
+  for await (const part of eventPages(from, runId)) if ("events" in part) events.push(...part.events);
+  return events;
+}
+
+// Writes a run into the World through its own APIs, so each event keeps its slot and each line its cursor: its
+// streams, then its events, so a run with all its events is whole. Rows a copy left partway are removed first.
+export async function writeRun(sql: postgres.Sql, to: World, runId: string, parts: AsyncIterable<RunPart>) {
+  await forget(sql, runId);
+  const counts = new Map<string, number>();
+  let lines = 0;
+  for await (const part of parts) {
+    if ("stream" in part) {
+      // Each insert takes 1,000, under Postgres's limit on parameters.
+      for (let at = 0; at < part.chunks.length; at += 1000) await to.streams.writeMulti!(runId, part.stream, part.chunks.slice(at, at + 1000));
+      counts.set(part.stream, (counts.get(part.stream) ?? 0) + part.chunks.length);
+      if (part.done) await to.streams.close!(runId, part.stream);
+      continue;
+    }
+    for (const { eventId, eventType, correlationId, eventData, specVersion } of part.events) {
+      const event = { eventType, ...(correlationId ? { correlationId } : {}), ...(eventData ? { eventData } : {}), ...(specVersion ? { specVersion } : {}) };
+      const made = (await (eventType === "run_created" ? create(to, runId, event) : to.events.create(runId, event as never))) as { event: { eventId: string } };
+      if (slot(made.event) !== slot({ eventId })) throw new Error(`event ${eventId} landed at ${made.event.eventId}`);
+    }
+  }
+  for (const [name, count] of counts) {
+    const [{ copied }] = await sql<{ copied: number }[]>`select count(*)::int as copied from workflow.workflow_stream_chunks where stream_id = ${name} and not eof`;
+    if (copied !== count) throw new Error(`its stream has ${copied} lines in the database, not ${count}`);
+    lines += count;
+  }
+  return lines;
+}
+
+// Chats from before 0.4.0, in libfx's files under FXBOT_DATA/sessions, move into the World, keeping their ids. One a
+// stopped start left partway is removed and moved again. Once all are in, the folder is renamed, and stays for the
+// owner to delete.
 export async function moveSessions(sql: postgres.Sql, to: World, dataDir: string) {
   const dir = join(dataDir, "sessions");
   if (!existsSync(join(dir, "runs"))) return;
@@ -46,41 +106,16 @@ export async function moveSessions(sql: postgres.Sql, to: World, dataDir: string
   let lines = 0;
   for (const runId of runs.sort()) {
     try {
-      const events: Event[] = [];
-      for (let cursor: string | undefined; ; ) {
-        const page = await from.events.list({ runId, pagination: { sortOrder: "asc", limit: 1000, ...(cursor ? { cursor } : {}) }, resolveData: "all" });
-        events.push(...(page.data as Event[]));
-        if (!page.hasMore) break;
-        cursor = page.cursor ?? undefined;
-      }
+      const events = await eventsOf(from, runId);
       // A run with no log holds nothing libfx can open.
       if (!events.length) continue;
       const [{ there }] = await sql<{ there: number }[]>`select count(*)::int as there from workflow.workflow_events where run_id = ${runId}`;
       if (there === events.length) continue;
-      await forget(sql, runId);
       moved++;
-      for (const name of await from.streams.list(runId)) {
-        let count = 0;
-        // world-local lists the whole stream again for each page, so pages are big. Each insert takes 1,000, under
-        // Postgres's limit on parameters.
-        for (let cursor: string | undefined; ; ) {
-          const page = await from.streams.getChunks(runId, name, { limit: 50_000, ...(cursor ? { cursor } : {}) });
-          for (let at = 0; at < page.data.length; at += 1000)
-            await to.streams.writeMulti!(runId, name, page.data.slice(at, at + 1000).map((chunk) => chunk.data));
-          count += page.data.length;
-          if (page.done && !page.hasMore) await to.streams.close!(runId, name);
-          if (!page.hasMore) break;
-          cursor = page.cursor ?? undefined;
-        }
-        const [{ copied }] = await sql<{ copied: number }[]>`select count(*)::int as copied from workflow.workflow_stream_chunks where stream_id = ${name} and not eof`;
-        if (copied !== count) throw new Error(`its stream has ${copied} lines in the database, not ${count}`);
-        lines += count;
-      }
-      for (const { eventId, eventType, correlationId, eventData, specVersion } of events) {
-        const event = { eventType, ...(correlationId ? { correlationId } : {}), ...(eventData ? { eventData } : {}), ...(specVersion ? { specVersion } : {}) };
-        const made = (await (eventType === "run_created" ? create(to, runId, event) : to.events.create(runId, event as never))) as { event: { eventId: string } };
-        if (slot(made.event) !== slot({ eventId })) throw new Error(`event ${eventId} landed at ${made.event.eventId}`);
-      }
+      lines += await writeRun(sql, to, runId, (async function* () {
+        yield* streamsOf(from, runId, 50_000);
+        yield { events };
+      })());
     } catch (error) {
       throw new Error(`Cannot move the chat ${runId} into the database, so fxbot didn't start. Its files are untouched: ${(error as Error).message}`);
     }
@@ -93,7 +128,7 @@ export async function moveSessions(sql: postgres.Sql, to: World, dataDir: string
 }
 
 // A run's rows in every World table, from a move that stopped partway, if there are any.
-async function forget(sql: postgres.Sql, runId: string) {
+export async function forget(sql: postgres.Sql, runId: string) {
   const tables = await sql<{ tableName: string }[]>`select table_name from information_schema.columns where table_schema = 'workflow' and column_name = 'run_id'`;
   await sql.begin(async (tx) => {
     for (const { tableName } of tables) await tx`delete from ${tx(`workflow.${tableName}`)} where run_id = ${runId}`;

@@ -36,6 +36,8 @@ export async function openSessions(sql: postgres.Sql, options: MigrateOptions & 
   });
   return {
     durability: world(sessions, { name: "postgres", store: "fxbot" }),
+    // The World itself, which moving a bot reads its chats from and writes them to (move.ts).
+    world: sessions,
     // How many lines a session's chat has, which is its newest line's cursor. libfx writes them to one stream per
     // session, named as its uiStreamOf does, and counts them the same way.
     async end(runId: string) {

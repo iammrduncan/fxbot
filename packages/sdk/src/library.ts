@@ -88,8 +88,17 @@ export function createLibrary(sql: Sql) {
     to_char(l.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at,
     to_char(max(t.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as saved_at, jsonb_agg(distinct t.profile_id) as profile_ids`;
 
+  // An item's id here, for one a moved bot brought under another id, which its chats, pages, and routines still name
+  // (move.ts). Any other id is its own.
+  async function own(id: string) {
+    if (!isId(id)) return id;
+    const [alias] = await sql<{ itemId: string }[]>`select item_id from library_ids where id = ${id}`;
+    return alias?.itemId ?? id;
+  }
+
   async function get(id: string) {
     if (typeof id !== "string" || !isId(id)) fail(404, "item not found");
+    id = await own(id);
     const [row] = await sql<Row[]>`select ${listed} from library l join library_tags t on t.item_id = l.id where l.id = ${id} group by l.id`;
     return row ? item(row) : fail(404, "item not found");
   }
@@ -117,6 +126,7 @@ export function createLibrary(sql: Sql) {
   // bot holds too, since one item serves every bot that saved the same text.
   async function replace({ profileId, sessionId, id, name, type, bytes }: Omit<NewItem, "origin"> & { id: string }) {
     const { kind, type: kept, text } = await check({ name, type, bytes });
+    id = await own(id);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     try {
       await sql.begin(async (tx) => {
@@ -224,7 +234,7 @@ export function createLibrary(sql: Sql) {
       async execute(input: { id?: unknown; from?: unknown }, call) {
         const bot = botOf(call);
         if (!bot) return unavailable;
-        const id = String(input.id ?? "").trim().replace(/^library:/, "");
+        const id = await own(String(input.id ?? "").trim().replace(/^library:/, ""));
         const from = Math.max(0, Math.trunc(Number(input.from) || 0));
         const [row] = isId(id)
           ? await sql<{ kind: string; name: string; type: string; chars: number; text: string; data: Buffer | null }[]>`
@@ -275,6 +285,7 @@ export function createLibrary(sql: Sql) {
 
   // An item's bytes, if it is tagged for the bot, as library_read finds it.
   async function readFor(bot: string, id: string) {
+    id = await own(id);
     const [row] = isId(id)
       ? await sql<{ name: string; type: string; data: Buffer }[]>`
           select name, type, data from library l where id = ${id} and exists (select 1 from library_tags t where t.item_id = l.id and t.profile_id = ${bot})`
@@ -289,9 +300,10 @@ export function createLibrary(sql: Sql) {
     readFor,
     list,
     get,
-    file: (id: string, ifNoneMatch?: string) => (isId(id) ? fileWhere("id", id, ifNoneMatch) : fail(404, "not found")),
+    file: async (id: string, ifNoneMatch?: string) => (isId(id) ? fileWhere("id", await own(id), ifNoneMatch) : fail(404, "not found")),
     // A document's text, as a bot reads it: for a PDF, the text fxbot read from it.
     async text(id: string) {
+      id = await own(id);
       const [row] = isId(id) ? await sql<{ text: string }[]>`select text from library where id = ${id} and kind = 'document'` : [];
       return row ? row.text : fail(404, "not found");
     },

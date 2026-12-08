@@ -1,6 +1,6 @@
 import { createFxbot, releasesUrlFor, type PluginRef, type PluginSocket, type ItemKind, type LocalEmbedder, type Settings, type UpdateStatus } from "@fxbot/sdk";
 import { createHash } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { createReadStream, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { delimiter, extname, join, normalize } from "node:path";
 import { PassThrough, Readable, type Duplex } from "node:stream";
@@ -359,6 +359,21 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     }
     return fail(404, "not found");
   }
+  // A bot's file on its way between fxbots: sent here to preview and import, or an export's to download once.
+  if (resource === "moves" && action !== undefined && extra !== undefined) return fail(404, "not found");
+  if (resource === "moves" && !id && method === "PUT") return json(res, 201, await fxbot.moves.upload(req.iterator({ destroyOnReturn: false })));
+  if (resource === "moves" && id && !action && method === "GET") {
+    const { path, size, name } = await fxbot.moves.download(id);
+    res.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(size), "cache-control": "no-store", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}` });
+    return pipeline(createReadStream(path), res).then(() => fxbot.moves.remove(id), () => {});
+  }
+  if (resource === "moves" && id && !action && method === "DELETE") return json(res, 200, (await fxbot.moves.remove(id), ok));
+  if (resource === "moves" && id && action === "preview" && method === "POST") return json(res, 200, await fxbot.moves.preview(id, (await body<{ passphrase?: unknown }>(req)).passphrase));
+  if (resource === "moves" && id && action === "import" && method === "POST") {
+    const { passphrase, leaveOut } = await body<{ passphrase?: unknown; leaveOut?: unknown }>(req);
+    return progressed(res, (progress) => fxbot.moves.import(id, passphrase, { leaveOut }, progress));
+  }
+  if (resource === "moves") return fail(404, "not found");
   if (resource !== "profiles" || extra !== undefined) return fail(404, "not found");
 
   if (!id) {
@@ -387,6 +402,13 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     return json(res, 200, await fxbot.send(id, await body(req, 12 << 20)));
   } else if (action === "stop" && method === "POST") {
     return json(res, 200, (await fxbot.profiles.stop(id), ok));
+  } else if (action === "export" && method === "GET") {
+    return json(res, 200, await fxbot.profiles.exportCounts(id));
+  } else if (action === "export" && method === "POST") {
+    const { passphrase } = await body<{ passphrase?: unknown }>(req);
+    return progressed(res, (progress) => fxbot.profiles.export(id, passphrase, progress));
+  } else if (action === "back" && method === "POST") {
+    return json(res, 200, await fxbot.profiles.back(id));
   } else if (action === "earlier" && method === "GET") {
     return json(res, 200, await fxbot.profiles.earlier(id));
   } else if (action === "skills" && method === "GET") {
@@ -396,6 +418,24 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     return ndjson(req, res, end, await fxbot.stream(id, Number(url.searchParams.get("cursor") ?? 0), url.searchParams.get("session") ?? undefined));
   }
   return fail(action ? 404 : 405, action ? "not found" : "method not allowed");
+}
+
+// A long step's progress as NDJSON, a line for each step, then `{ "result" }`, or `{ "error", "status" }` once the
+// headers have gone. A blank line every 15 seconds keeps a quiet step's connection open.
+async function progressed(res: ServerResponse, run: (progress: (step: object) => void) => Promise<unknown>) {
+  res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" }).flushHeaders();
+  const line = (value: object) => res.writable && res.write(`${JSON.stringify(value)}\n`);
+  const timer = setInterval(() => res.writable && res.write("\n"), 15_000);
+  try {
+    line({ result: await run(line) });
+  } catch (error) {
+    const status = (error as { status?: number }).status ?? 500;
+    if (status >= 500) console.error("A move failed:", error);
+    line({ error: (error as Error).message, status });
+  } finally {
+    clearInterval(timer);
+    res.end();
+  }
 }
 
 // A chat's lines as NDJSON. A long chat's replay is mostly repeated JSON, which gzip makes many times smaller for a phone.

@@ -37,7 +37,8 @@ export type Fields = { name: string; instructions: string; model: string; provid
 // which the current chat starts from: one bot read alone has it, and since 0.11.1 a list of bots over HTTP leaves it out. `busy` is true while a turn runs, and `waiting` while a plugin holds one of its calls. Pinned bots head the list.
 // `teamMemories`, since 0.15.0, is whether the bot reads and saves the team's memories, as every bot does until it's
 // switched off.
-export type Profile = Fields & { id: string; sessionId: string | null; preview: string | null; handoff?: string | null; busy: boolean; waiting: boolean; pinned: boolean; isDefault: boolean; teamMemories: boolean };
+// `movedAt`, since 0.15.0, is when the bot moved to another fxbot, or null. A moved bot runs nothing here.
+export type Profile = Fields & { id: string; sessionId: string | null; preview: string | null; handoff?: string | null; busy: boolean; waiting: boolean; pinned: boolean; isDefault: boolean; teamMemories: boolean; movedAt: string | null };
 // An update takes any field, `pinned`, and `teamMemories`. The first bot starts pinned, and at most `maxPinned` are.
 export type ProfileUpdate = Partial<Fields> & { pinned?: boolean; teamMemories?: boolean };
 export const maxPinned = 3;
@@ -494,3 +495,23 @@ export type StreamLine = {
  * none for the chat's start, its text, a path in the app it opens beside the chat, and whether it's in the model's
  * context. Since 0.12.0. */
 export type Pill = { id: number; after: string | null; label: string; text?: string; open?: string; from: string; inContext?: boolean };
+
+// Moving a bot to another fxbot (move.ts), since 0.15.0. A long step's progress: `done` of `of`, where it counts.
+export type MoveStep = { step: string; done?: number; of?: number };
+export type MoveCounts = { chats: number; messages: number; memories: number; items: number; bytes: number };
+// What a bot's file brings, read with its passphrase before the import.
+export type MovePreview = {
+  bot: { id: string; name: string };
+  made: string;
+  fxbot: string;
+  counts: MoveCounts;
+  // What stops the import. Plugins' problems stop it too, unless they're left out.
+  blocks: string[];
+  // The bot is here already, moved away: the import takes its place.
+  replaces: boolean;
+  providers: { id: string; name: string; kind: string; here: boolean; signIn: boolean }[];
+  servers: { name: string; here: boolean }[];
+  skills: { name: string; here: boolean }[];
+  plugins: { name: string; problem?: string; parts: string[] }[];
+  notes: string[];
+};

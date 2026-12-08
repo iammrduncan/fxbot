@@ -27,6 +27,25 @@ export type HookEvents = {
   settings: { settings: Record<string, string> };
   /** A plugin that needs this one was added, updated, or removed: the ones that need it now. */
   dependents: { dependents: Dependent[] };
+  /** A bot is moving to another fxbot: put what the plugin keeps for it in `parts`, by name. A part is JSON, or, for a
+   * big one such as a folder, a function that answers a stream of its bytes, called once the file reaches it. Runs once
+   * for every running plugin, on or off for the bot. Since 0.15.0. */
+  "bot.export": { bot: string; parts: Record<string, unknown> };
+  /** A bot arrived from another fxbot with the parts this plugin put there, each read by calling it: JSON, or a stream
+   * for a part that was one, read before the next. Replace what the plugin holds for the bot, so an import that failed
+   * partway can run again. Its memories and messages have new ids here: `memories` and `messages` map old to new. In a
+   * `preview`, the JSON parts can be read, a stream can't, and nothing is written: push to `problems` what would stop
+   * the import, such as a missing setup, and to `notes` what the owner should know, in a short sentence each.
+   * Since 0.15.0. */
+  "bot.import": {
+    bot: string;
+    parts: Record<string, () => Promise<unknown>>;
+    memories: Map<number, number>;
+    messages: Map<number, number>;
+    preview?: boolean;
+    problems: string[];
+    notes: string[];
+  };
 };
 // A message hook handles the message, or starts the bot's own chat over from a summary that answers `ask`, and then the
 // message goes to the new chat.
@@ -107,6 +126,9 @@ export type PluginApi = {
   sql: Sql;
   /** Its settings, with secrets opened. Kept up to date in place. */
   settings: Record<string, string>;
+  /** Sets some of its settings, as the owner does in Plugins: "" goes back to the default. Its settings hook runs. For a
+   * setting that came with a bot from another fxbot, such as a chat app's token. Since 0.15.0. */
+  configure(values: Record<string, string>): Promise<void>;
   bots: {
     list(): Promise<Profile[]>;
     get(id: string): Promise<Profile>;

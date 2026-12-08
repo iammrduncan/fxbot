@@ -192,6 +192,9 @@ export function parseManifest(text: string): Manifest {
   };
 }
 
+// How long a plugin's part of moving a bot may take: a computer's home of some gigabytes.
+const moveLimit = 60 * 60 * 1000;
+
 // A promise that fails after `ms`, for a hook or a setup that takes too long.
 function within<T>(run: () => T | Promise<T>, ms: number, what: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -204,6 +207,8 @@ type Wait = (call: { input: unknown }) => Promise<{ block: string } | void>;
 // What fxbot's core gives plugins: its bots, and turns marked as the plugin's.
 export type PluginHost = {
   bots: Omit<PluginApi["bots"], "on">;
+  /** A bot that moved to another fxbot, which every plugin sees as off (move.ts). */
+  away(bot: string): boolean;
   providers: PluginApi["providers"] & {
     /** A plugin's catalog entries, in place of those it brought before: answers the ids left out. */
     bring(plugin: string, entries: unknown[]): string[];
@@ -283,7 +288,8 @@ export async function createPlugins(options: {
 
   // A plugin's hooks and tools reach a bot when it runs, is on, and is for that bot: for all bots but those switched
   // off, or for those switched on.
-  const applies = (plugin: Package, bot: string) => Boolean(plugin.loaded && plugin.record.enabled && switches.reaches(plugin.record.id, plugin.record.bots, bot));
+  // A bot that moved to another fxbot is off for every plugin.
+  const applies = (plugin: Package, bot: string) => Boolean(plugin.loaded && plugin.record.enabled && switches.reaches(plugin.record.id, plugin.record.bots, bot) && !host.away(bot));
   const hooked = (event: keyof HookEvents) => [...plugins.values()].some((p) => p.loaded?.hooks.get(event)?.length);
   const named = (name: string) => [...plugins.values()].find((p) => p.record.name === name);
   // A manifest stored before needs existed has none. A need marked optional lets the plugin load and run without the
@@ -529,6 +535,25 @@ export async function createPlugins(options: {
     }
   }
 
+  // The owner's settings: a value for each one named, or "" to go back to its default. Secrets go in and never out.
+  async function configure(id: string, input: Record<string, unknown>) {
+    const plugin = get(id);
+    if (!input || typeof input !== "object" || Array.isArray(input)) fail(400, "settings must map names to values");
+    const saved = { ...plugin.saved };
+    for (const [name, value] of Object.entries(input)) {
+      if (!plugin.record.config.settings.some((s) => s.name === name)) fail(400, `${plugin.record.name} has no setting ${name}.`);
+      if (typeof value !== "string" || value.length > 8192) fail(400, `${name} must be text, up to 8 KiB.`);
+      if (value === "") delete saved[name];
+      else saved[name] = value as string;
+    }
+    await secrets.put(id, { values: saved, own: plugin.own });
+    plugin.saved = saved;
+    settle(plugin);
+    for (const handler of plugin.loaded?.hooks.get("settings") ?? [])
+      await within(() => handler({ settings: plugin.settings }), limit, "A settings hook").catch((error) => report(plugin, "A settings hook", error));
+    return view(plugin);
+   }
+
   // The defaults, then what the owner set, kept in the same object, which the plugin holds.
   function settle(plugin: Package) {
     for (const key of Object.keys(plugin.settings)) delete plugin.settings[key];
@@ -599,6 +624,7 @@ export async function createPlugins(options: {
       },
       sql: undefined as never,
       settings: plugin.settings,
+      configure: async (values) => void (await configure(record.id, values)),
       bots: { ...host.bots, on: (bot) => applies(plugin, bot) },
       timeZone: host.timeZone,
       compaction: host.compaction,
@@ -874,6 +900,33 @@ export async function createPlugins(options: {
   return {
     has: (id: string) => plugins.has(id),
     names: () => [...plugins.values()].map((p) => p.record.name),
+    // Moving a bot (move.ts): a running plugin's version and newest migration, which the other fxbot must match.
+    async level(name: string) {
+      const plugin = named(name);
+      if (!plugin?.loaded) return undefined;
+      const [row] = plugin.record.config.migrations ? await plugin.loaded.sql!<{ name: string | null }[]>`select max(name) as name from _migrations` : [];
+      return { version: plugin.record.config.version, migration: row?.name ?? null };
+    },
+    // Each running plugin's parts for a bot that's moving, by name, from its bot.export hooks. Each runs once, whether
+    // or not the plugin is on for the bot, since what it kept for the bot goes with it either way.
+    async exported(bot: string) {
+      const out: { name: string; parts: Record<string, unknown> }[] = [];
+      for (const plugin of plugins.values()) {
+        const handlers = plugin.loaded?.hooks.get("bot.export") ?? [];
+        if (!handlers.length) continue;
+        const event: HookEvents["bot.export"] = { bot, parts: {} };
+        for (const handler of handlers) await within(() => handler(event), moveLimit, "A bot.export hook").catch((error) => fail(409, `${plugin.record.name} couldn't add its part: ${said(error)}`));
+        // A plugin with nothing for the bot isn't in the file, so the other fxbot needn't have it.
+        if (Object.keys(event.parts).length) out.push({ name: plugin.record.name, parts: event.parts });
+      }
+      return out;
+    },
+    // A plugin's parts for a bot that arrived, to its bot.import hooks. In a preview, the hooks only say what stops it.
+    async imported(name: string, event: HookEvents["bot.import"]) {
+      const plugin = named(name);
+      for (const handler of plugin?.loaded?.hooks.get("bot.import") ?? [])
+        await within(() => handler(event), moveLimit, "A bot.import hook").catch((error) => fail(409, `${name} couldn't take its part: ${said(error)}`));
+    },
     // Loads every plugin that's on, each after the ones it needs, and otherwise in the order they were added. A local
     // plugin being written may point at servers on this machine.
     async start() {
@@ -955,24 +1008,7 @@ export async function createPlugins(options: {
       }
       return fail(404, "not found");
     },
-    // The owner's settings: a value for each one named, or "" to go back to its default. Secrets go in and never out.
-    async configure(id: string, input: Record<string, unknown>) {
-      const plugin = get(id);
-      if (!input || typeof input !== "object" || Array.isArray(input)) fail(400, "settings must map names to values");
-      const saved = { ...plugin.saved };
-      for (const [name, value] of Object.entries(input)) {
-        if (!plugin.record.config.settings.some((s) => s.name === name)) fail(400, `${plugin.record.name} has no setting ${name}.`);
-        if (typeof value !== "string" || value.length > 8192) fail(400, `${name} must be text, up to 8 KiB.`);
-        if (value === "") delete saved[name];
-        else saved[name] = value as string;
-      }
-      await secrets.put(id, { values: saved, own: plugin.own });
-      plugin.saved = saved;
-      settle(plugin);
-      for (const handler of plugin.loaded?.hooks.get("settings") ?? [])
-        await within(() => handler({ settings: plugin.settings }), limit, "A settings hook").catch((error) => report(plugin, "A settings hook", error));
-      return view(plugin);
-    },
+    configure,
     hooked,
     run,
     observe,

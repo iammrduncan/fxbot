@@ -28,7 +28,7 @@ const plans = { chatgpt, grok };
 const refreshSkewMs = 5 * 60 * 1000;
 const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
 // A provider's sealed secret: a key, a plan's or an account's tokens, or Vertex AI's service account and its token.
-type Held = { apiKey?: string; accessToken?: string; refreshToken?: string; expiresAt?: number; serviceAccount?: vertex.ServiceAccount };
+export type Held = { apiKey?: string; accessToken?: string; refreshToken?: string; expiresAt?: number; serviceAccount?: vertex.ServiceAccount };
 
 // A custom provider's address: https, or plain http on this machine, a private network, or the tailnet, by every address
 // its name resolves to. libfx takes plain http only on this machine (standIn).
@@ -690,6 +690,22 @@ export async function createProviders({ store, secretKey, durability, vercelClie
 
     // `stopTurns` ends what's running on it, which closing the agent waits for. A tool that ignores that gets 15 seconds:
     // the key goes either way, and a request after that fails.
+    // A provider as a moving bot carries it (move.ts): its record, and its key or service account. Tokens from a sign-in
+    // stay: some services replace the refresh token at each renewal, which would sign out the fxbot that kept one.
+    async carried(id: string) {
+      const current = await record(id);
+      const held = await secrets.get<Held>(id).catch(() => undefined);
+      const kept: Held | undefined = held?.serviceAccount ? held : held?.apiKey ? { apiKey: held.apiKey } : undefined;
+      return { record: current, held: kept, signIn: Boolean(held && !kept) };
+    },
+    // One a moved bot brought, under the id its chats name, with its key sealed under this fxbot's key. Its agent starts.
+    async adopt(carried: ProviderRecord, held: Held | undefined) {
+      await store.sql.begin(async (tx) => {
+        await store.providers.save(carried, tx as unknown as Sql);
+        if (held) await secrets.put(carried.id, held, tx as unknown as Sql);
+      });
+      await start(carried);
+    },
     async remove(id: string, stopTurns: () => Promise<void>) {
       await record(id);
       const bots = await store.profiles.usingProvider(id);

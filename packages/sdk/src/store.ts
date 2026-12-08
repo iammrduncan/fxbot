@@ -48,7 +48,7 @@ export async function createStore({ databaseUrl, dataDir, backupsDir }: MigrateO
   const one = <T>(rows: readonly T[]) => rows[0] ?? null;
   const profile = (rows: readonly StoredProfile[]) => one(rows);
   const columns = sql`id, name, instructions, coalesce(provider, '') as provider, model, effort, shape, color, mood, head, face, outfit, tint, session_id, handoff, preview, pinned_at is not null as pinned,
-    exists (select 1 from settings where default_profile = profiles.id) as is_default, team_memories`;
+    exists (select 1 from settings where default_profile = profiles.id) as is_default, team_memories, moved_at::text as moved_at`;
 
   return {
     sql,

@@ -7,6 +7,7 @@ import { createLibrary, pdf } from "./library.ts";
 import { createMcp } from "./mcp.ts";
 import { createMemories } from "./memories.ts";
 import { createPast } from "./past.ts";
+import { createMove, type MoveProgress } from "./move.ts";
 import { began } from "./move-sessions.ts";
 import type { PluginMachine } from "./plugin-api.ts";
 import { createPlugins } from "./plugins.ts";
@@ -130,6 +131,13 @@ export async function createFxbot(options: FxbotOptions) {
   const held = new Map<string, number>();
   const holding = (id: string, by: number) => held.set(id, (held.get(id) ?? 0) + by);
   const withBusy = (profile: StoredProfile): Profile => ({ ...profile, busy: (running.get(profile.id) ?? 0) > 0, waiting: (held.get(profile.id) ?? 0) > 0 });
+  // Bots that moved to another fxbot, which run nothing here (move.ts), and those being exported now, which start no turn.
+  const away = new Set((await store.sql<{ id: string }[]>`select id from profiles where moved_at is not null`).map((row) => row.id));
+  const leaving = new Set<string>();
+  const here = (profile: StoredProfile) =>
+    profile.movedAt || leaving.has(profile.id)
+      ? fail(409, profile.movedAt ? `${profile.name} moved to another fxbot. Bring it back from its chat to use it here.` : `${profile.name} is being exported to another fxbot.`)
+      : profile;
   const releases = createReleases({ version, url: options.releasesUrl, fetch });
   // Memory search's vectors: from the machine's local embedder, a provider's /embeddings, or none.
   const embeddings = createEmbeddings({ sql: store.sql, fetch, localUrl: options.embedUrl?.replace(/\/+$/, ""), target: (id) => providers.embeddingsTarget(id) });
@@ -209,6 +217,7 @@ export async function createFxbot(options: FxbotOptions) {
     onChange: () => void retool(),
     host: {
       bots: { list: async () => (await store.profiles.list()).map(withBusy), get: async (id) => withBusy(await get(id)) },
+      away: (bot) => away.has(bot),
       // The providers come after the plugins, so these answer once fxbot has started.
       providers: {
         list: async () => (started(), providers.forPlugins()),
@@ -249,7 +258,7 @@ export async function createFxbot(options: FxbotOptions) {
       chats: {
         async newSession(plugin, bot, { label, effort } = {}) {
           started();
-          const profile = await get(bot);
+          const profile = here(await get(bot));
           if (!profile.provider) fail(400, "This bot has no provider.");
           if (label !== undefined && (typeof label !== "string" || !label.trim() || label.length > 80)) fail(400, "label must be 1 to 80 characters");
           if (effort !== undefined && (typeof effort !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(effort.trim()))) fail(400, "effort must be a level's name, such as high");
@@ -989,7 +998,7 @@ export async function createFxbot(options: FxbotOptions) {
       if (!settings.idleCompactMinutes) return;
       const idle = await store.sql<{ id: string; last: string }[]>`select p.id, m.last::text as last from profiles p
         cross join lateral (select max(id) as last, max(created_at) as at from messages where profile_id = p.id and session_id = p.session_id) m
-        where p.session_id is not null and coalesce(p.provider, '') <> '' and m.at < now() - make_interval(mins => ${settings.idleCompactMinutes}) order by m.at`;
+        where p.session_id is not null and coalesce(p.provider, '') <> '' and p.moved_at is null and m.at < now() - make_interval(mins => ${settings.idleCompactMinutes}) order by m.at`;
       for (const { id, last } of idle) if (tried.get(id) !== `${last}@${settings.idleCompactTokens}`) await compactIdle(id, last, settings).catch((error: Error) => console.error(`Could not compact a chat while idle: ${error.message}`));
     } finally {
       sweeping = false;
@@ -1173,7 +1182,7 @@ export async function createFxbot(options: FxbotOptions) {
       compacting.get(id)?.abort();
       while (moving.has(id)) await moving.get(id);
     }
-    let profile = await get(id);
+    let profile = here(await get(id));
     if (!Array.isArray(files) || files.length > 8) fail(400, "files must be a list of at most 8");
     if (typeof text !== "string" || (!text.trim() && !files.length)) fail(400, "text is required");
     if (typeof messageId !== "string" || !/^[\w.-]{1,128}$/.test(messageId)) fail(400, "messageId must be 1 to 128 letters, digits, '.', '_', or '-'");
@@ -1348,6 +1357,40 @@ export async function createFxbot(options: FxbotOptions) {
     finish(profile, session, profile.sessionId, turn, undefined, "own");
   }
 
+  const move = createMove({
+    sql: store.sql,
+    world: sessions.world,
+    version,
+    dataDir,
+    secretKey: key,
+    getProfile: (id) => store.profiles.get(id),
+    removeProfile: (id) => removeBot(id),
+    stopTurns: (bot) => stopTurns((turn) => turn.bot === bot),
+    leaving,
+    away,
+    providers,
+    plugins: packages,
+    forBot: (kind, bot, id, on) => (kind === "mcp" ? mcp.forBot(bot, id, on) : kind === "skill" ? skills.forBot(bot, id, on) : packages.forBot(bot, id, on)),
+    servers: {
+      preview: (ref) => mcp.preview(ref as never),
+      add: (ref, hash) => mcp.add(ref as never, hash),
+      setSecrets: (id, input) => mcp.setSecrets(id, input),
+      change: (id, input) => mcp.change(id, input),
+      remove: (id) => mcp.remove(id),
+    },
+    skills: {
+      preview: (ref) => skills.preview(ref as never),
+      add: (ref, hash) => skills.add(ref as never, hash),
+      change: (id, input) => skills.change(id, input),
+      remove: (id) => skills.remove(id),
+    },
+  });
+  async function removeBot(id: string) {
+    await stopTurns((turn) => turn.bot === id);
+    await store.profiles.remove(id);
+    away.delete(id);
+  }
+
   return {
     profiles: {
       // A bot's memories: newest first, or matches for `query`, and the owner's own additions and changes.
@@ -1391,8 +1434,20 @@ export async function createFxbot(options: FxbotOptions) {
       },
       async remove(id: string) {
         await get(id);
-        await stopTurns((turn) => turn.bot === id);
-        await store.profiles.remove(id);
+        await removeBot(id);
+      },
+      // Moves the bot to another fxbot: one file, locked with the owner's passphrase, which the other fxbot imports
+      // (move.ts). Once the file is made, the bot runs nothing here, until it's deleted or brought back.
+      export: (id: string, passphrase: unknown, progress?: MoveProgress) => move.export(id, passphrase, progress),
+      // What its file would hold, before it's made.
+      exportCounts: (id: string) => move.counts(id),
+      // A moved bot, back to run here as before.
+      async back(id: string) {
+        const profile = await get(id);
+        if (!profile.movedAt) fail(400, `${profile.name} hasn't moved.`);
+        await store.sql`update profiles set moved_at = null where id = ${id}`;
+        away.delete(id);
+        return withBusy(await get(id));
       },
       // Stops the turn running in the bot's own chat, whoever started it (stopOwn), or in one of its past sessions.
       stop: (id: string, session?: string) => (session ? stopPast(id, session) : stopOwn(id)),
@@ -1544,6 +1599,14 @@ export async function createFxbot(options: FxbotOptions) {
 
     // Every bot's files in one place. `file` and `upload` (an image's URL from before the library) return the bytes,
     // or null bytes when `ifNoneMatch` already names them.
+    // Bots' files on their way between fxbots (move.ts): an export's to download, and one sent here to import.
+    moves: {
+      upload: (body: AsyncIterable<Uint8Array>) => move.upload(body),
+      download: (file: unknown) => move.download(file),
+      remove: (file: unknown) => move.remove(file),
+      preview: (file: unknown, passphrase: unknown) => move.preview(file, passphrase),
+      import: (file: unknown, passphrase: unknown, options?: { leaveOut?: unknown }, progress?: MoveProgress) => move.import(file, passphrase, options, progress),
+    },
     library: {
       list: (query: LibraryQuery) => library.list(query),
       get: (id: string) => library.get(id),
