@@ -21,7 +21,7 @@ const local = await fxbot.providers.add({ kind: "ollama", model: "qwen3:8b" });
 ```
 
 - Ollama and LM Studio default to their usual address on this machine. Give `baseUrl` for another, such as `http://192.168.1.20:11434/v1`. A `custom` server needs one.
-- An address must use `https`, or `http` on localhost.
+- An address must use `https`, or `http` on this machine, a private network, or a tailnet. A name counts when every address it resolves to is one, when it's added and at each connection.
 - `apiKey` is for a server that wants a key. Ollama and LM Studio take none.
 - `modelIds` are model ids for a `custom` server that lists none.
 - `contextWindow` overrides the context window the server reports, for every model it serves.

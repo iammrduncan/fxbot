@@ -34,20 +34,12 @@ There's no key to give: Ollama takes none. When fxbot runs from a checkout, with
 
 ### In a release install
 
-A release install, the one `setup.sh` makes, runs fxbot in a container. There, `localhost` is the container, not your machine, so fxbot doesn't find Ollama, and the usual address doesn't reach it. fxbot takes an HTTPS address, or plain HTTP only on localhost. A server on the machine is plain HTTP from inside the container, which fxbot can't use yet, and the card says so. The same goes for a server on another machine.
+A release install, the one `setup.sh` makes, runs fxbot in a container. There, `localhost` is the container, not your machine, so fxbot doesn't find Ollama, and the usual address doesn't reach it. Give fxbot the machine's address, as the container sees it:
 
-Put Ollama behind HTTPS, and give fxbot that address. With Tailscale, and [HTTPS turned on](https://tailscale.com/kb/1153/enabling-https) for your tailnet:
+1. Have Ollama listen on every address, with `OLLAMA_HOST=0.0.0.0:11434`. [Ollama's FAQ](https://docs.ollama.com/faq) says how to set it on each system. Other devices on your network then reach it too.
+2. Give fxbot `http://host.containers.internal:11434/v1` as the **Address**. That name is the machine, from inside the container. Under Docker, which doesn't know that name, give the machine's address on your network, such as `http://192.168.1.20:11434/v1`.
 
-1. Have Ollama listen on every address, with `OLLAMA_HOST=0.0.0.0:11434`. [Ollama's FAQ](https://docs.ollama.com/faq) says how to set it on each system. While Ollama listens only on localhost, it turns away a request that comes by another name, as one through `tailscale serve` does. Other devices on your network then reach Ollama too.
-2. Serve it on a port of its own, such as 8443:
-
-   ```sh
-   sudo tailscale serve --bg --https=8443 11434
-   ```
-
-3. Give fxbot `https://<machine>.<tailnet>.ts.net:8443/v1` as the **Address**.
-
-fxbot's own `tailscale serve`, on port 443, stays as it is ([Reach fxbot from other devices](/docs/how-to/reach-it/)).
+fxbot takes plain HTTP on the machine, a private network such as your home's, or a tailnet, so a server on another machine of yours works the same way, at that machine's address. An HTTPS address works too, such as one from `tailscale serve`.
 
 ## Its models
 
@@ -59,6 +51,6 @@ That context is the model's own, not the one Ollama runs it with. Set **Context 
 
 - **"Ollama's model list couldn't reach localhost:11434."** Ollama isn't running there. Start it, or give the address it runs at. In a release install, that's the container's own localhost: see [In a release install](#in-a-release-install).
 - **"Ollama rejected this key (HTTP 403): it may lack a permission, or the account may need credit."** Ollama takes no key. It turned away the name fxbot came by, such as through `tailscale serve`, because it listens only on localhost. Set `OLLAMA_HOST=0.0.0.0:11434`.
-- **"baseUrl must use https, or http on localhost."** The address is plain HTTP to somewhere other than `localhost` or `127.0.0.1`. Give an HTTPS address.
+- **"baseUrl must use https, or http on this machine, a private network, or a tailnet."** The address is plain HTTP to a public address, or a name that leads to one. Give the server's address on your own network, or an HTTPS address.
 - **The model list is empty.** Pull a model first.
 - **A bot loses track in a long chat.** Ollama may run a shorter context than fxbot knows. Set **Context window** to what `ollama ps` shows, or raise Ollama's.

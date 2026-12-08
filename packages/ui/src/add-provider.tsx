@@ -475,11 +475,11 @@ function KeyForm({ entry, provider, found, container, onDone }: { entry: Catalog
         <label className={label}>
           Address
           <Input required value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://host/v1" />
-          <span className={hint}>{found ? "Found running on this machine. " : ""}{entry.hint ?? "An OpenAI-compatible API, with its /v1. HTTPS, or HTTP on localhost."}</span>
+          <span className={hint}>{found ? "Found running on this machine. " : ""}{entry.hint ?? "An OpenAI-compatible API, with its /v1. HTTPS, or HTTP on this machine, a private network, or a tailnet."}</span>
           {container && entry.group === "local" && (
             <span className={hint}>
-              fxbot runs in a container here, so localhost is the container, not this machine. A server on the machine is plain HTTP from inside it, which fxbot can't use yet. Put the server behind HTTPS, such as with{" "}
-              <code>tailscale serve</code>, and give that address.
+              fxbot runs in a container here, so localhost is the container, not this machine. Give <code>http://host.containers.internal</code> with the server's
+              port, or the machine's address on your network, and have the server listen on every address.
             </span>
           )}
         </label>

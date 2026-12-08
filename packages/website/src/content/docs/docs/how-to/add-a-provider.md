@@ -51,7 +51,7 @@ For **Ollama**, **LM Studio**, **llama.cpp**, **vLLM**, and **LiteLLM**. fxbot l
 2. Add a key if the server wants one.
 3. Set **Context window** if the server reports the wrong one, as Ollama does when it runs with a shorter context than the model's.
 
-fxbot reaches a server at an HTTPS address, or a plain-HTTP one on localhost. In a release install, fxbot runs in a container, where localhost is the container, not your machine, and the card says so. Put the server behind HTTPS, such as with `tailscale serve`, and give that address.
+fxbot reaches a server at an HTTPS address, or a plain-HTTP one on this machine, a private network such as your home's, or a tailnet, such as `http://192.168.1.20:11434/v1`. In a release install, fxbot runs in a container, where localhost is the container, not your machine, and the card says so. There, give `http://host.containers.internal` with the server's port, and have the server listen on every address. Each server's page says how.
 
 ## Custom
 

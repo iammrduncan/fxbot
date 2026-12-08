@@ -2,11 +2,15 @@ import { createFxAgent, type FxAgent, type FxAgentEvent, type FxAgentTool, type 
 import * as chatgpt from "libfx/chatgpt";
 import type { Durability } from "libfx/durable-world";
 import * as grok from "libfx/grok";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+import { Agent } from "undici";
 import { forBots, tagged, untag, type ToolView } from "./bot-tools.ts";
 import { fill, type ProviderCatalog } from "./catalog.ts";
 import type { Device } from "./device.ts";
 import type { EmbeddingsTarget } from "./embeddings.ts";
 import * as huggingface from "./huggingface.ts";
+import { isLocal, lookupWhere } from "./local-network.ts";
 import { createModels, type Access } from "./models.ts";
 import * as openrouter from "./openrouter.ts";
 import * as orcarouter from "./orcarouter.ts";
@@ -26,8 +30,9 @@ const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
 // A provider's sealed secret: a key, a plan's or an account's tokens, or Vertex AI's service account and its token.
 type Held = { apiKey?: string; accessToken?: string; refreshToken?: string; expiresAt?: number; serviceAccount?: vertex.ServiceAccount };
 
-// libfx's rule for a custom provider's address. libfx checks it only when a turn starts, so it is checked here first.
-export function checkBaseUrl(value: unknown) {
+// A custom provider's address: https, or plain http on this machine, a private network, or the tailnet, by every address
+// its name resolves to. libfx takes plain http only on this machine (standIn).
+export async function checkBaseUrl(value: unknown) {
   let url: URL;
   try {
     url = new URL(String(value));
@@ -35,8 +40,44 @@ export function checkBaseUrl(value: unknown) {
     return fail(400, "baseUrl must be a URL");
   }
   if (url.username || url.password || url.search || url.hash) fail(400, "baseUrl must not carry credentials, a query, or a fragment");
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback.has(url.hostname))) fail(400, "baseUrl must use https, or http on localhost");
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && (loopback.has(url.hostname) || (await nearby(url.hostname)))))
+    fail(400, "baseUrl must use https, or http on this machine, a private network, or a tailnet");
   return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
+}
+async function nearby(hostname: string) {
+  const host = hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host)) return isLocal(host);
+  const addresses = await lookup(host, { all: true }).catch(() => fail(502, `Cannot find ${host}.`));
+  return addresses.length > 0 && addresses.every((a) => isLocal(a.address));
+}
+
+// Plain http that leaves this machine goes only to a private network or the tailnet: each connection looks its name up
+// again, and is refused when an address is elsewhere, so a key never crosses the internet unencrypted.
+const nearOnly = new Agent({ connect: { lookup: lookupWhere(isLocal, (host) => `${host} isn't on a private network or a tailnet, so fxbot won't reach it over plain http.`) } });
+const far = (url: URL) => (url.protocol === "http:" || url.protocol === "ws:") && !loopback.has(url.hostname);
+function pinned(fetch: Fetch): Fetch {
+  return (input, init) => {
+    const href = input instanceof Request ? input.url : String(input);
+    return URL.canParse(href) && far(new URL(href)) ? fetch(input, { ...init, dispatcher: nearOnly } as RequestInit) : fetch(input, init);
+  };
+}
+
+// libfx and its engine take plain http only on this machine. So a provider elsewhere on plain http gets a stand-in
+// https address for libfx, with the same host, port, and path, and its fetch sends each request to the real one. Port 80,
+// http's default, is named, since it isn't https's.
+function standIn(baseUrl: string) {
+  const url = new URL(baseUrl);
+  if (url.protocol !== "http:" || loopback.has(url.hostname)) return undefined;
+  const twin = new URL(`https://${url.host}${url.port ? "" : ":80"}${url.pathname}`);
+  return { baseUrl: `${twin.origin}${twin.pathname}`.replace(/\/+$/, ""), from: twin.origin, to: url.origin };
+}
+function outTo(fetch: Fetch, { from, to }: { from: string; to: string }): Fetch {
+  return (input, init) => {
+    const href = input instanceof Request ? input.url : String(input);
+    if (!href.startsWith(`${from}/`)) return fetch(input, init);
+    const real = to + href.slice(from.length);
+    return fetch(input instanceof Request ? new Request(real, input) : real, init);
+  };
 }
 
 // Why a connection broke, as Node says it: the error, and the cause under it, such as a socket's code.
@@ -192,7 +233,8 @@ export type ProvidersOptions = {
 
 // Every provider runs as its own libfx agent, because libfx gives an agent one provider and a session runs only on
 // the agent that started it. Keys and tokens live sealed in Postgres and reach libfx only through its callbacks.
-export async function createProviders({ store, secretKey, durability, vercelClientId, hfClientId, catalog, fetch, tools, toolsFor }: ProvidersOptions) {
+export async function createProviders({ store, secretKey, durability, vercelClientId, hfClientId, catalog, fetch: given, tools, toolsFor }: ProvidersOptions) {
+  const fetch = pinned(given);
   const secrets = createSecrets(store.sql, secretKey);
   const models = createModels(store.sql, fetch, catalog);
   const agents = new Map<string, { agent: FxAgent; models: Record<string, FxCustomProviderModel> | null }>();
@@ -304,7 +346,9 @@ export async function createProviders({ store, secretKey, durability, vercelClie
     if (record.kind === "vercel") return { apiKey: "vercel-login", fetch: send(vercelFetch(record)) };
     const held = await secrets.get<Held>(record.id);
     if (record.kind === "gateway") return { apiKey: held?.apiKey ?? fail(400, "This provider has no key."), fetch: send(libfxFetch) };
-    const provider = { name: `p-${record.id}`, baseUrl: record.baseUrl!, models: {} };
+    const stand = standIn(record.baseUrl!);
+    const provider = { name: `p-${record.id}`, baseUrl: stand?.baseUrl ?? record.baseUrl!, models: {} };
+    const out = (via: Fetch) => (stand ? outTo(pinned(via), stand) : via);
     // Read at each request, so a key that's replaced or removed stops working at once, even for a turn already running.
     const key = async () => (await bearerOf(record)) ?? fail(400, "This provider has no key.");
     // Only credentials() learns a request's session, so the key handed to libfx carries it, and the fetch takes it out.
@@ -315,7 +359,7 @@ export async function createProviders({ store, secretKey, durability, vercelClie
     return {
       provider,
       credentials: async ({ sessionId }: { sessionId?: string }) => ({ apiKey: tagged(held ? await key() : undefined, sessionId) }),
-      fetch: send(keyAlone(entryFetch(fetch, models.entryOf(record), () => bearerOf(record)) ?? libfxFetch)),
+      fetch: send(keyAlone(entryFetch(out(fetch), models.entryOf(record), () => bearerOf(record)) ?? out(libfxFetch))),
     };
   }
 
@@ -502,7 +546,7 @@ export async function createProviders({ store, secretKey, durability, vercelClie
       if (target.protocol !== "wss:" && target.protocol !== "ws:") fail(400, "A socket's address starts with wss:.");
       const key = ((await access(current)) as { apiKey?: string }).apiKey;
       if (current.kind === "vercel") fail(400, "A Vercel sign-in opens no socket.");
-      const ws = new WebSocket(target.href, { protocols, headers: keyHeaders(entry, key) } as unknown as string[]);
+      const ws = new WebSocket(target.href, { protocols, headers: keyHeaders(entry, key), ...(far(target) ? { dispatcher: nearOnly } : {}) } as unknown as string[]);
       ws.binaryType = "arraybuffer";
       await new Promise<void>((resolve, reject) => {
         ws.addEventListener("open", () => resolve(), { once: true });
@@ -563,11 +607,11 @@ export async function createProviders({ store, secretKey, durability, vercelClie
       let held: Held | undefined;
       if (entry.connect === "service-account") {
         const serviceAccount = vertex.readServiceAccount(input.serviceAccount);
-        baseUrl = checkBaseUrl(vertex.baseUrl(serviceAccount.project_id, fields.location ?? "global"));
+        baseUrl = await checkBaseUrl(vertex.baseUrl(serviceAccount.project_id, fields.location ?? "global"));
         // Its check: Google makes a token from it.
         held = { serviceAccount, ...(await vertex.token(serviceAccount, fetch)) };
       } else if (kind !== "gateway") {
-        baseUrl = checkBaseUrl(entry.connect === "url" ? input.baseUrl || entry.baseUrl : fill(entry.baseUrl ?? fail(400, `${entry.name} has no address`), entry, fields));
+        baseUrl = await checkBaseUrl(entry.connect === "url" ? input.baseUrl || entry.baseUrl : fill(entry.baseUrl ?? fail(400, `${entry.name} has no address`), entry, fields));
         apiKey = kind === "ollama" || kind === "lmstudio" ? "" : text(input.apiKey ?? "", "apiKey", 4096);
         if (entry.connect === "key" && !apiKey) fail(400, "apiKey is required");
         if (apiKey) held = { apiKey };
@@ -607,7 +651,7 @@ export async function createProviders({ store, secretKey, durability, vercelClie
         ...current,
         ...(input.name === undefined ? {} : { name: text(input.name, "name") || entry.name }),
         ...(input.model === undefined ? {} : { model: text(input.model, "model") }),
-        ...(input.baseUrl === undefined ? {} : { baseUrl: checkBaseUrl(input.baseUrl) }),
+        ...(input.baseUrl === undefined ? {} : { baseUrl: await checkBaseUrl(input.baseUrl) }),
         ...(input.modelIds === undefined ? {} : { modelIds: idsOf(input.modelIds) }),
         ...(input.contextWindow === undefined || entry.connect !== "url" ? {} : { contextWindow: contextField(input.contextWindow) }),
         ...(input.teamId === undefined || current.kind !== "vercel" ? {} : { teamId: text(input.teamId, "teamId") }),
@@ -620,7 +664,7 @@ export async function createProviders({ store, secretKey, durability, vercelClie
       if (input.serviceAccount !== undefined) {
         const serviceAccount = vertex.readServiceAccount(input.serviceAccount);
         held = { serviceAccount, ...(await vertex.token(serviceAccount, fetch)) };
-        next.baseUrl = checkBaseUrl(vertex.baseUrl(serviceAccount.project_id, current.fields?.location ?? "global"));
+        next.baseUrl = await checkBaseUrl(vertex.baseUrl(serviceAccount.project_id, current.fields?.location ?? "global"));
       }
       if (apiKey !== undefined || (next.baseUrl !== current.baseUrl && !held?.serviceAccount)) {
         const key = apiKey ?? (await bearerOf(current));

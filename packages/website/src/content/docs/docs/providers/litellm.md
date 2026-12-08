@@ -46,15 +46,12 @@ When fxbot runs from a checkout, with `npm run dev`, it runs on the machine itse
 
 ### In a release install
 
-A release install, the one `setup.sh` makes, runs fxbot in a container. There, `localhost` is the container, not your machine, so fxbot doesn't find the proxy, and the usual address doesn't reach it. fxbot takes an HTTPS address, or plain HTTP only on localhost. A server on the machine is plain HTTP from inside the container, which fxbot can't use yet, and the card says so. The same goes for a server on another machine.
+A release install, the one `setup.sh` makes, runs fxbot in a container. There, `localhost` is the container, not your machine, so fxbot doesn't find the proxy, and the usual address doesn't reach it. Give fxbot the machine's address, as the container sees it:
 
-Put the proxy behind HTTPS, and give fxbot that address. With Tailscale, and [HTTPS turned on](https://tailscale.com/kb/1153/enabling-https) for your tailnet, serve it on a port of its own, such as 8443:
+1. Leave out the proxy's `--host`, so it listens on every address, as it does by default. Other devices on your network then reach it too.
+2. Give fxbot `http://host.containers.internal:4000/v1` as the **Address**. That name is the machine, from inside the container. Under Docker, which doesn't know that name, give the machine's address on your network, such as `http://192.168.1.20:4000/v1`.
 
-```sh
-sudo tailscale serve --bg --https=8443 4000
-```
-
-Then give fxbot `https://<machine>.<tailnet>.ts.net:8443/v1` as the **Address**. fxbot's own `tailscale serve`, on port 443, stays as it is ([Reach fxbot from other devices](/docs/how-to/reach-it/)).
+fxbot takes plain HTTP on the machine, a private network such as your home's, or a tailnet, so a server on another machine of yours works the same way, at that machine's address. An HTTPS address works too, such as one from `tailscale serve`.
 
 ## Its models
 
@@ -64,5 +61,5 @@ fxbot lists the models from the proxy's own list, `/v1/models`, by their ids: ea
 
 - **"The key check couldn't reach localhost:4000."** The proxy isn't running there. Start it, or give the address it runs at. In a release install, that's the container's own localhost: see [In a release install](#in-a-release-install).
 - **"LiteLLM rejected this key (HTTP 401): it's wrong, or it was deleted."** The key isn't one the proxy knows, or the proxy has a master key and you gave none.
-- **"baseUrl must use https, or http on localhost."** The address is plain HTTP to somewhere other than `localhost` or `127.0.0.1`. Give an HTTPS address.
+- **"baseUrl must use https, or http on this machine, a private network, or a tailnet."** The address is plain HTTP to a public address, or a name that leads to one. Give the server's address on your own network, or an HTTPS address.
 - **A chat fails on one model, and not the others.** The provider behind that model is failing, such as with a wrong key in `config.yaml`. The proxy's log says why.

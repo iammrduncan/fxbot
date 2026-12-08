@@ -36,15 +36,12 @@ There's no key to give: fxbot sends LM Studio none. When fxbot runs from a check
 
 ### In a release install
 
-A release install, the one `setup.sh` makes, runs fxbot in a container. There, `localhost` is the container, not your machine, so fxbot doesn't find LM Studio, and the usual address doesn't reach it. fxbot takes an HTTPS address, or plain HTTP only on localhost. A server on the machine is plain HTTP from inside the container, which fxbot can't use yet, and the card says so. The same goes for a server on another machine.
+A release install, the one `setup.sh` makes, runs fxbot in a container. There, `localhost` is the container, not your machine, so fxbot doesn't find LM Studio, and the usual address doesn't reach it. Give fxbot the machine's address, as the container sees it:
 
-Put LM Studio's server behind HTTPS, and give fxbot that address. With Tailscale, and [HTTPS turned on](https://tailscale.com/kb/1153/enabling-https) for your tailnet, serve it on a port of its own, such as 8443:
+1. In the **Developer** tab's **Server Settings**, turn on **Serve on Local Network**, so LM Studio's server listens on every address. Other devices on your network then reach it too.
+2. Give fxbot `http://host.containers.internal:1234/v1` as the **Address**. That name is the machine, from inside the container. Under Docker, which doesn't know that name, give the machine's address on your network, such as `http://192.168.1.20:1234/v1`.
 
-```sh
-sudo tailscale serve --bg --https=8443 1234
-```
-
-Then give fxbot `https://<machine>.<tailnet>.ts.net:8443/v1` as the **Address**. fxbot's own `tailscale serve`, on port 443, stays as it is ([Reach fxbot from other devices](/docs/how-to/reach-it/)).
+fxbot takes plain HTTP on the machine, a private network such as your home's, or a tailnet, so a server on another machine of yours works the same way, at that machine's address. An HTTPS address works too, such as one from `tailscale serve`.
 
 ## Its models
 
@@ -57,4 +54,4 @@ A model that isn't loaded when fxbot reads the list shows the most it takes, whi
 - **"LM Studio's model list couldn't reach localhost:1234."** Its server isn't on. Turn on **Start server** in the **Developer** tab, or give the port it runs on. In a release install, that's the container's own localhost: see [In a release install](#in-a-release-install).
 - **"LM Studio rejected this key"**, though you gave none. **Require Authentication for each request** is on, and fxbot sends LM Studio no key. Turn it off.
 - **The model list fails, or is empty.** An LM Studio older than 0.4.0 doesn't have the list fxbot reads: update it. Or no language model is downloaded yet.
-- **"baseUrl must use https, or http on localhost."** The address is plain HTTP to somewhere other than `localhost` or `127.0.0.1`. Give an HTTPS address.
+- **"baseUrl must use https, or http on this machine, a private network, or a tailnet."** The address is plain HTTP to a public address, or a name that leads to one. Give the server's address on your own network, or an HTTPS address.

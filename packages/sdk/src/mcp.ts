@@ -21,9 +21,9 @@ import { createMcpAdapter } from "libfx/mcp";
 import { Agent } from "undici";
 import { createHash, randomBytes } from "node:crypto";
 import { infoOf, type Entry } from "./registry.ts";
-import { lookup as lookupCallback } from "node:dns";
 import { lookup } from "node:dns/promises";
-import { BlockList, isIP, type LookupFunction } from "node:net";
+import { isIP } from "node:net";
+import { isLocal, lookupWhere } from "./local-network.ts";
 import { createSecrets } from "./secrets.ts";
 import { botSwitches, newId, type PluginRecord, type Store } from "./store.ts";
 import type { RegistryFrom, McpPreview, PluginRef, PluginSecrets, McpPlugin as Plugin, OAuthAttempt, OAuthStatus, RepoRef, SkillRef, Transport } from "./types.ts";
@@ -78,28 +78,6 @@ export type McpOptions = {
   reserved?: () => string[];
 };
 
-// Addresses a server's URL must not reach unless its plugin allows local addresses: this machine, private networks,
-// link-local, and the tailnet's 100.64.0.0/10.
-const local = new BlockList();
-for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.168.0.0", 16]] as const)
-  local.addSubnet(net, bits, "ipv4");
-for (const [net, bits] of [["::", 128], ["::1", 128], ["fc00::", 7], ["fe80::", 10]] as const) local.addSubnet(net, bits, "ipv6");
-const isLocal = (address: string) => {
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1];
-  return mapped ? local.check(mapped, "ipv4") : local.check(address, isIP(address) === 6 ? "ipv6" : "ipv4");
-};
-function connectorLookup(allowLocal: boolean): LookupFunction {
-  return (hostname, options, callback) => {
-    lookupCallback(hostname, { ...options, all: true }, (error, addresses) => {
-      if (error) return callback(error, []);
-      if (!allowLocal && addresses.some((a) => isLocal(a.address)))
-        return callback(Object.assign(new Error(`${hostname} is a local address. Allow local addresses for this server to use it.`), { status: 400 }), []);
-      if (options.all) return callback(null, addresses);
-      callback(null, addresses[0].address, addresses[0].family);
-    });
-  };
-}
-
 // HTTPS only, and no local address unless allowed, checked again on the addresses the name resolves to. A local
 // address the person allowed may use plain HTTP.
 async function checkUrl(value: string | URL, allowLocal: boolean) {
@@ -122,7 +100,7 @@ async function checkUrl(value: string | URL, allowLocal: boolean) {
 // Every redirect resolves through a connector that checks and pins its answers; TLS still uses the original hostname.
 type Guarded = FetchLike & { close: () => Promise<void> };
 function guarded(base: typeof fetch, allowLocal: boolean, credentialsOrigin?: string): Guarded {
-  const dispatcher = new Agent({ connect: { lookup: connectorLookup(allowLocal) } });
+  const dispatcher = new Agent({ connect: { lookup: lookupWhere((address) => allowLocal || !isLocal(address), (host) => `${host} is a local address. Allow local addresses for this server to use it.`) } });
   const fetchFn: FetchLike = async (input, init) => {
     let [url, request] = [String(input), init];
     const credentialed = credentialsOrigin !== undefined && new URL(url).origin === credentialsOrigin;
