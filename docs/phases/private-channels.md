@@ -1,0 +1,391 @@
+# Private channels: a wall between a server's private and public channels
+
+A Discord server often has public channels and private ones, such as a channel for members only. What's said in a private channel must not leak into what a bot says in the public ones: not through its memories, its dreams, its chat history, or anything else it keeps.
+
+- **Two bots, one Discord app.** A public bot answers in the public channels. A **private** bot answers only in the private channels picked for it, and no other bot answers there.
+- **The private bot reads the public one,** never the other way: the public bot's memories, and its conversations in the channels everyone sees. Nothing the private bot does reaches the public bot.
+- **One switch makes a bot private,** in its settings. fxbot then keeps it out of everything bots share: team memories, messages between bots, and chat rooms.
+- **Mostly gateways,** with a small core part: the switch, and reading the other bot.
+
+Status: planned on 2026-12-08, not built. Researched against fxbot at `7380f6f` on `release/0.15.0` and the references named in [The references](#the-references).
+
+## What the owner asked
+
+"Plan a configurable wall for [the] Discord gateway. We want 'private channels' that isolate memories, dreams, etc. from [the] rest of [the] channels. So for example we have a members-only channel that our bot is in: things discussed there must not leak into [the] broader channel.
+
+Right now [the] same bot is in both [the] public and [the] private channel. [An] easy way would be [a] second bot in private channels [other] than the one in public channels. Is this supported today with one Discord key, or do I have to add a second key? If we want [the] same bot in both, how complicated would it be to do?
+
+The more I think on it, I lean towards two bots for pure isolation, but for [the] second bot to be able to read [the] context of [the] public bot." (2026-12-08)
+
+### The short answers
+
+1. **One key is enough, and fxbot takes only one.** Today one fxbot holds one Discord app, with one token, and every one of its bots answers through it. Two bots in one server work today: each gets a channel of its own, and the owner picks, in each bot's settings, the channels it answers every message in. But the wall has holes today, listed in [Two bots today](#two-bots-today-the-holes). For example, a message that starts with the public bot's name goes to the public bot even in the private bot's channel, and the private bot answers in a public channel when a message there starts with its name. A second key would only matter for a second fxbot, and nothing would connect the two bots then.
+2. **One bot behind both is a much bigger job.** Every place a bot keeps something would need a label for the wall, and every read would filter on it. That covers its memories, chat history, library, dreams, skills, its computer's files (a second computer, really), its pages, and the data of every plugin, including other people's plugins, which would leak until they learned the label. That's about 1,500 to 2,500 lines and a break in the plugin API. A bot that forgets the label in one place leaks. See [One bot behind both](#one-bot-behind-both-what-it-would-take).
+3. **Two bots, with the private one reading the public one,** is this phase: about 300 lines. Two bots already share none of their memories, chats, library, dreams, skills, or computers. The work is closing the paths between them, and adding the one-way read.
+
+## 0. Core or plugin
+
+**Mostly a plugin change, in gateways (and a little in discord, messages, and chat rooms), with a small core part.**
+- **The wall in a server is gateways':** which bot answers where. Gateways already decides that, and only gateways knows which places are channels others are in.
+- **The switch is core:** `private` on the bot. It has to be core for two reasons:
+  - Team memories are core, and a private bot must not save one, since every bot reads them.
+  - The plugins that pass things between bots, messages and chat rooms, must honor the switch, and the bot's record is the one place every plugin can read through `fx.bots`.
+- **Reading the public bot is core:** its memories and its chat history are core data, read by core's `memory_search` and `chat_history`. The model already knows those tools. A new tool from a plugin would need two new plugin API reads of another bot's data, and the model would have to learn a third tool.
+- **The plugin API grows by additions only:** `private` and `reads` on a bot, and a session's `shared` mark. Nothing breaks.
+
+## 1. Research
+
+### fxbot today
+
+**One Discord app for the whole fxbot.** The discord plugin has one setting, `token` (`plugins/discord/plugin.json`). Every bot speaks through that app:
+- In its own channel, in an **fxbot** category, each bot writes through a webhook, with its own name and face.
+- In the server's other channels, the app's own account writes, wearing the face of the default bot. A reply is headed `**Name:**` when the bot isn't the one the main chat answers as (`plugins/gateways/fxbot/server.ts:768`).
+- A Discord app has one bot user, so a second account in Discord would take a second app, and the plugin holds one token.
+
+**Who answers in a server's channel** (`sharedNow`, `server.ts:281`):
+1. A message that starts with a bot's name ("Ada, …", "Ada: …", "@Ada …") goes to that bot, wherever it is, among every bot the app is on for (`server.ts:288`).
+2. Else, in a channel the owner gave a bot, under **Discord channels** in its settings or with `/listen`, every message goes to that bot (`server.ts:297`).
+3. Else, an @mention of the app or a reply to it goes to the bot the main chat answers as: the default bot (`server.ts:305`, `mainOf` at `:114`).
+4. Else, the message is kept as context for the next call.
+
+With a call, the bot gets the channel's earlier messages, up to the `earlier` setting (20), read from Discord (`earlierIn`, `server.ts:359`). Its conversation there is a session of gateways' own, apart from its own chat (`roomFor`, `server.ts:460`). `gateways_move` posts a summary in another channel and carries on there (`server.ts:403`). It's refused only where another bot answers every message (`server.ts:440`).
+
+**What a bot keeps, and who reads it:**
+
+| What | Whose | Where it comes back |
+| --- | --- | --- |
+| Memories | The bot's own (`memories.ts:24`) | Its newest are in its instructions on every turn, in every chat, its channel conversations included. `memory_search` finds the rest. |
+| Team memories | Every bot's (`profile_id` null) | Every bot with team memories on reads them on every turn. A bot saves one with `memory_save` and `team: true` (`memories.ts:201`), or changes one with `replaces`. |
+| Chat history | The bot's own, across all of its sessions: its own chat, its channel conversations, subagents', dreams' (`history.ts:129`) | `chat_history`, in any chat |
+| Library | The bot's own, by `library_tags.profile_id` (`library.ts:212`) | `library_search`, in any chat |
+| Dreams | The bot's own: each turn, in its own chat and in plugins' sessions such as channels (dreams' README, "The day") | Memories and skills, which then come back everywhere |
+| Computer, soul, skills, pages, routines, subagents | The bot's own | Its own chats |
+
+So **two bots share nothing of their own.** One bot in both channels carries the private one's talk everywhere: its memories, dreams, and history reach its answers in public.
+
+**What passes between bots:**
+- **Team memories:** one bot's save, every bot's read.
+- **Messages** (`plugins/messages`): any bot the plugin is on for reaches any other (`server.ts:83`). A reply goes back to the sender's chat.
+- **Chat rooms** (`plugins/chat-rooms`): bots in one room read each other.
+- **Gateways' routing:** above.
+- **herdr:** the bots it's on for drive the same agents on the owner's machine, and read their screens.
+
+#### Two bots today: the holes
+
+With a public bot, Ada, and a private one, Eve, who answers every message in `#members`:
+
+| Path | What happens today |
+| --- | --- |
+| "Ada, …" in `#members` | Goes to Ada, with `#members`' last 20 messages. Ada's memories, dreams, and history now hold them. |
+| "Eve, …" in `#general` | Goes to Eve, who answers in public with her memories, which hold `#members`' talk. |
+| An @mention in a private channel no bot was given | Goes to the default bot. |
+| Eve's `gateways_move` to a channel no bot answers every message in | Posts her summary there. |
+| Eve saves or changes a team memory | Every bot reads it, Ada too. |
+| Eve messages Ada, or answers Ada's message | Her words land in Ada's chat. |
+| Eve and Ada in one chat room | Each reads what the other says. |
+| Eve and Ada both on herdr | Eve can type into an agent whose screen Ada reads. |
+
+### One bot behind both: what it would take
+
+The wall would be a label, such as "members", on every session of the bot, and on everything a turn in that session makes. Every read would then filter by the label of the session it's in:
+- **Core:** memories (a label column, its instructions per label, `memory_search`), chat history, the library, past sessions and titles, pills, the instructions' soul and skills, subagents' sessions (which inherit their parent's label), and routines (which label is the bot's own chat?).
+- **The computer:** one home per label, which is a second computer, since a file written in private is a file read in public.
+- **Every plugin that keeps something:** dreams (a night per label, and skills per label), pages, subagents, phone, herdr, and anyone else's plugin. The plugin API would carry the label in every hook and every store, which breaks it. A plugin that doesn't know the label leaks.
+- **The model:** its instructions would differ by label, so it would never see one bot's whole mind. That's two bots in effect, under one name.
+
+That's about 1,500 to 2,500 lines, spread through every part, and one missed read is a leak. Two bots get the same wall from what fxbot already keeps apart. And the private bot can take the public bot's name and face, so people in the server see one bot either way.
+
+### The references
+
+Read at: OpenMausBot `eb90596`, eve `9a8da11`, pi `4fcd17e`, openbot `6bd98fd`, OpenDots `521c8ce`, OpenDuet `55f1ef1`, openmuse `34007f1`, fx (libfx) `90b09cf`, fx0 `ebc177e`, durable-harness `24a8871`, agent-desktop `ae0ebde`, hex, openclaw `6d6b1a8fe`, hermes-agent `9394b567`, Discord's API docs `0a2391b`, and Grok Bot's docs on 2026-12-08.
+
+**OpenMausBot is the closest: one bot, with a wall by audience.**
+- **Its rule:** "A turn reads only inputs whose audience includes everyone who will see its answer, and writes only into its own audience" (`docs/team-cloud.md:453`). In code that's two lines: `mayRead(input, turn) = input === "team" || input === turn`, and `writesInto(turn) = turn` (`server/audience.ts:33-42`).
+- **Audiences:** there are three, the team, a room, and one member. Each has a memory layer of its own, in a folder beside the bot's, never inside it (`server/audience.ts:60-67`).
+- **Where the rule is checked:** in recall, session search, the recent-work brief, logs, routines, exports, and notifications (`docs/team-cloud.md:461-481`). In a turn that isn't the team's, the sandbox also mounts the team's notes and skills read-only (`:488-494`).
+- **Upkeep:** memory upkeep follows the rule: "A room fewer people can see than the bot never feeds it" (`docs/memory.md:173-186`).
+- **The only way up is by hand:** a signed click, "Save to team memory" (`docs/team-cloud.md:690-700`).
+- **It lists its own leaks,** which are what one bot behind both has to close (`docs/team-cloud.md:1100-1140`):
+  - what it keeps per bot instead of per audience
+  - files a room's turn writes beside the team's notes
+  - a shell that reads every conversation's folder when there's no sandbox
+- **Two weak spots:**
+  - On personal installs, a private chat reaches a room through session search, shown only with a chip (`docs/memory.md:399-409`).
+  - Its Slack doesn't tell private channels from public ones (`docs/team-slack.md:39`).
+
+**eve scopes memory by a key the model never sees.**
+- **Each memory slot has a scope:** per caller, per tenant, or per space (a channel). The provider gets the scope's key from trusted data (`docs/memory/index.mdx:90-146`).
+- **Filtering:** a null scope turns the slot off and "never falls back to a shared scope" (`:119-120`), and the key filters inside the store's query, "not after a global search" (`docs/patterns/multi-tenant-memory.md:66-67`).
+- **Discord:** a space has a `visibility`, and a missing one means "not public" (`docs/channels/index.mdx:30-53`). For Discord, eve marks only direct messages and private threads private. A server's channel stays unknown, since "their messages don't say" (`packages/eve/src/public/channels/discord/audience.ts:20-38`).
+- **Its own caveat:** "eve can't remove what an earlier assistant response already said … Use separate sessions when participants need hard isolation" (`docs/memory/index.mdx:381-387`).
+
+**Grok Bot gives each bot its own memory, but warns that bots aren't a wall.**
+- **Memory:** "Each Bot has its own memory" (docs.grok.com, Bots).
+- **The warning:** "Your Bots aren't separated from each other", since they share one computer. "Do not use separate Bots as a security boundary" (How Grok Bot works; Approvals, security, and privacy).
+- **What fxbot differs in:** each bot's computer is a container of its own, with its own home volume (`fxbot-computer-<bot>-home`, computer's README). The checklist confirms that one bot's computer can't reach the other's.
+
+**pi's p4 design:**
+- **Visibility:** workspaces form a tree, and what's above flows down. A private session hides people from above (`apps/p4/docs/target-api.md:84, 1236-1242`). Discord is one workspace per channel (`things-decisions.md:66-69`).
+- **Between agents:** one agent reads another through a shared "conversations" node. That's two-way by design: "seeing the same node is the consent; hiding it cuts a session off both ways" (`:62-65`). There's no one-way read.
+
+**openbot:**
+- **Memory is per person:** "a Bot-formed memory still reaches only the Bot that formed it" (`docs/architecture.md:370-390`).
+- **In a group,** each bot has its own thread over a shared transcript (`:189`).
+- **Nothing per channel.**
+
+**Nothing on this:**
+- OpenDots and openmuse: one owner each.
+- OpenDuet: its memory is CopilotKit Intelligence's.
+- libfx: a session is one stream, with no memory.
+- fx0, agent-desktop, and hex.
+- durable-harness: closest is its `JournalReader`, "a read-only follower of a session's journal … never writes" (`packages/pi-world/README.md:99-102`). That's one-way reading at the level of a session.
+
+**Discord's API docs:**
+- **One app has one bot user:** the application object has one `bot` (`resources/application.mdx:26`). A second account in Discord takes a second app and token.
+- **There's no private flag on a server's text channel.** Privacy is in the permission overwrites, such as a deny of View Channel for `@everyone` (`resources/channel.mdx:112`). Only private threads say so outright (`:76`).
+- **A member's own overwrite applies last** (`topics/permissions.mdx:123-132`). So a second app could be shut out of a channel in Discord itself. One app can't be shut out for one bot and not the other.
+- **Administrator skips every overwrite** (`:46, 147-156`).
+
+**openclaw splits direct messages from groups, which puts a private channel on the public side.**
+- **Routing:** a binding routes a channel, a server, or a role to an agent, and the most specific match wins (`src/routing/resolve-route.ts:578-594`).
+  - Two agents on one token work, but "no per-agent sender identity" (`docs/concepts/multi-agent.md:274`).
+  - One instance takes several Discord tokens, and its quick start suggests one bot per agent (`:198`, `:353-429`).
+- **The memory rule:** MEMORY.md "only auto-loads in DM sessions; guild channels do not load it" (`docs/channels/discord/setup.md:300`; `src/agents/workspace.ts:838-859`).
+  - The rule stops only the loading. `memory_search` still returns the file's hits in a channel (`extensions/memory-core/src/session-search-visibility.ts:151-155`). So a wall has to cover the tools too, not only the instructions.
+- **Its Knowledge plugin is the closest to a wall:**
+  - The host gives each session an audience: the owner's own chat, or the conversation, which is a partition of its own (`src/plugins/memory-audience.ts:354-381`).
+  - A group reads and saves only its own partition, unless the admin grants "Can read", or "Can read and save", of the private one. There's deliberately no save-only grant (`docs/plugins/knowledge/stores-and-access.md:77-117`).
+- **Between agents, reads are two-way:**
+  - Session tools see every agent's sessions by default (`tools.sessions.visibility: "all"`).
+  - `agentToAgent.allow` must match both sides (`src/plugin-sdk/session-visibility.ts:131-138, 209-221`).
+  - Its own trust model says the default lets an agent "list, read, search, and message every agent's sessions" (`docs/gateway/security/trust-model.md:17`).
+- **No privacy from Discord's permissions:** nothing reads a channel's privacy from them. A members-only channel is a "channel", like a public one.
+
+**hermes-agent has a one-way read, but no wall by channel.**
+- **One token per profile.** A shared token routes by server, channel, thread, and user, with a missing target refused rather than sent to the default (`website/docs/user-guide/multi-profile-gateways.md:834-944`).
+- **Its outbound rule:** a profile sends through the shared bot only to the chats routed to it (`:946-971`).
+- **The one-way read:**
+  - `session_search(profile=…)` reads another profile's sessions, but only from the default profile. Any other is refused: "this profile may only search its own sessions" (`tools/session_search_tool.py:734-773`).
+  - A bare session id never falls through to another profile's store (`:794-808`).
+- **No wall by channel:** memory goes into every session, groups included, and a review after each turn can save from any chat (`agent/agent_init.py:1120-1167`, `agent/background_review.py`).
+- **It isn't a boundary, by its own account:** "Profiles are not tenants" (`SECURITY.md:214-226`).
+- **Leaks it had:**
+  - One profile reading the default profile's transcripts (issue 87779).
+  - The default profile's chats leaking into a named profile's store (`sessions.md:878-890`).
+
+## 2. Key takeaways
+
+1. **The rule, from OpenMausBot:** a turn reads only what everyone who sees its answer may see, and writes only where the same people see it. Here:
+   - The private bot reads the public bot.
+   - The public bot reads nothing of the private bot's.
+   - Nothing moves up by itself.
+2. **Two bots give the wall almost for free.** fxbot already keeps each bot's memories, chats, library, dreams, skills, and computer apart. Two bots use those walls, and the work is only the paths between bots.
+   - One bot behind both is what OpenMausBot built, and its own list of leaks shows the cost: every store needs the label.
+   - Grok's warning, that bots sharing a computer aren't a wall, doesn't hold here: each fxbot computer is a container with its own home.
+3. **The wall must cover the tools, not only the instructions.** openclaw keeps MEMORY.md out of a channel's instructions, but its `memory_search` still finds it there. Here the public bot's tools reach nothing of the private bot's, since they're separate bots.
+4. **Route by trusted data, and fail closed:**
+   - The bot that answers comes from gateways' tables, never from the model.
+   - A message to a private bot outside its channels goes nowhere, rather than to the default.
+   - A channel whose privacy isn't known counts as private (eve).
+   - Discord says nothing outright, so the guard works it out from `@everyone`'s overwrite.
+5. **A one-way read is a refusal on one side,** as hermes does it: only the private bot's tools take the public bot's name, and the public bot can't be made private while it's read.
+6. **A private bot writes only where its own people are.** That's hermes' outbound rule, and here it covers:
+   - `gateways_move`
+   - team memories
+   - messages between bots
+   - chat rooms
+7. **One Discord app is enough.** Every reference routes several agents through one token. A second token buys only a second face in Discord, and fxbot's webhooks can give a bot its own face already.
+8. **The wall can't undo the past** (eve says the same). The public bot's memories from before the wall are cleaned up by hand: the steps are in the how-to.
+
+## 3. Implementation
+
+### The private switch (core)
+
+A bot's settings get a **Private** section, beside its memory settings:
+- **Private:** "What it hears stays with it. It answers in chat apps only in the channels picked for it, and no other bot answers there. It saves no team memories, and other bots can't message it or share a room with it."
+- **Reads:** one other bot, or none. Only a bot that isn't private can be picked: "It can read Ada's memories and her conversations in channels everyone sees, never the other way."
+
+In core:
+- **`profiles.private`** (boolean) and **`profiles.reads`** (another bot's id, or null), in migration `0027_private_bots.sql`. Turning `private` off clears `reads`. A bot that some private bot reads can't be made private.
+- **Team memories:** a private bot reads them while its **Team memories** switch is on, as now, and never writes one:
+  - `memory_save` is sent to it without `team`, as for a bot with team memories off (`memories.ts:170`).
+  - A `replaces` or `memory_forget` that names a team memory is refused: "Eve is private, so she can't change the team's memories."
+  - The owner's own team memories, in **Settings** › **Memory**, are unchanged.
+- **`fx.bots`** returns `private` and `reads` with each bot, so plugins can honor them.
+
+### Reading the public bot (core)
+
+A private bot with **Reads: Ada** finds what Ada knows, read-only, through the tools it already has:
+- **`memory_search`** also searches Ada's memories, each marked `Ada's`. Their ids can't be changed or forgotten from Eve's tools, which take only Eve's own.
+- **`chat_history`** takes `of: "Ada"`, to search Ada's conversations in **shared** sessions only: those where others were there to see them, such as her channel conversations. Not her own chat with the owner, her dreams, or her subagents. `around` reads a message of those sessions and its neighbours.
+- **Eve's instructions** say so in one line: "You can read Ada's memories with memory_search, marked Ada's, and her conversations in channels everyone sees with chat_history and of: "Ada". Read-only: nothing you do reaches Ada."
+- **A shared session** is a plugin's session marked shared when it's made: `fx.chats.newSession(bot, { label, shared: true })`, or later with `fx.chats.share(session, on)`. `plugin_sessions.shared` holds it. Gateways marks its rooms shared.
+
+Ada's memories come from all of her chats, her own chat with the owner included. They're already in her instructions in every public channel, so anyone there can draw them out of her. So Eve reading them shows people in `#members` nothing more than people in `#general` can get.
+
+### The wall in gateways
+
+A place a private bot is given is walled: it's that bot's alone.
+- **A private bot answers only in its places:** the channels picked for it under **Discord channels**, where it answers every message, and the owner's own chats with it (its channel, and the direct messages). Its name in any other channel routes nothing to it, and it's never the bot a mention falls back to: `mainOf` skips private bots in shared places.
+- **No other bot answers in its places:**
+  - A message there that starts with another bot's name goes to the private bot, as any other message there does.
+  - The owner's `/listen` there for another bot is refused: "#members is Eve's, who is private."
+  - `gateways_move` into it is refused, as it is today for a channel another bot answers every message in.
+- **Walling a place ends the other bots' conversations there,** as `/fresh` does, and unmarks them shared, so no private bot reads them through `chat_history`.
+- **A private bot's `gateways_move`** goes only to its own places.
+- **A private bot can't be given a channel another private bot has.**
+- **One private bot for each audience.** All of a private bot's channels share one memory, so they should be seen by the same people. For moderators and members, make two private bots. The how-to says so. fxbot doesn't compare who can see each channel.
+- **Its replies there carry no `**Name:**` heading,** since no other bot answers there.
+- **The owner sees the wall** in the private bot's **Discord channels**: "Only Eve answers here. Eve is private, so she answers nowhere else in your servers."
+
+**The guard, recommended in [question 2](#5-open-questions):** a bot that isn't private answers no call in a channel that `@everyone` can't see, unless the owner picked it for that channel. The wall then follows the server's own permissions, so a new private channel, or one the owner forgot to pick, is closed until someone answers for it:
+- **Discord works out each channel's visibility** from what it already receives: the `@everyone` role's permissions, and the channel's overwrite for `@everyone` (the role whose id is the server's). It passes `private: true` with `heard`'s `shared`, and with each of `sharedPlaces()`.
+- **The first refused call by the owner** says once in that channel: "Ada isn't private, so she doesn't answer in a channel not everyone here can see. Pick her for it in her settings, or make a private bot for it."
+- **Someone else's call** is kept as context, as a message that calls on no bot is now.
+
+### Messages and chat rooms
+
+- **Messages leaves private bots out, both ways:** a private bot isn't among those another can reach, isn't listed by `messages_bots`, and gets none of the plugin's tools or instructions. A reply would carry its words to the sender, so reaching it one way isn't safe either.
+- **Chat rooms don't offer a private bot,** and a room that has one when it's made private takes it out, saying so in the room.
+- **herdr isn't walled:** it drives agents on the owner's machine, which the owner chose. The Private section says, when herdr is on for the bot: "herdr is on for Eve: its agents are shared with your other bots there."
+- **The owner's own chats aren't walled either.** What the owner tells a bot in its own chat can reach its memories, and so whoever it talks with, as for every bot today. The public bot's memories come partly from the owner's chats with it, so the private bot reads those too.
+- **An MCP server is one connection for every bot it's on for.** A server that keeps data, such as a memory server, turned on for both bots is a path between them. The how-to says to turn such a server on for one of them only.
+
+### Moving a bot
+
+A private bot moves with `private`. `reads` moves only when that bot is on the new fxbot by the same id, and is cleared otherwise (`move.ts:173`, `:452`).
+
+### Setting it up
+
+The how-to has these steps, for an owner whose one bot answers in both channels today:
+1. **Make the private bot.** Give it the same name and face as the public bot if people should see one bot. Copy the public bot's soul, if it has one. Pick its provider.
+2. **Make it private,** with **Reads** set to the public bot. Turn on gateways and discord for it.
+3. **Pick its channels** under **Discord channels**: the private ones. Walling them ends the public bot's conversations there.
+4. **Clean up what the public bot already heard there.** The wall can't undo the past:
+   - Read the public bot's memories, and forget what came from the private channel.
+   - Its dreams' journal shows each memory's sources, and **Undo** takes one back.
+   - Its chat history keeps those conversations: `chat_history` can still find them for it. There's no delete for a past conversation yet: see [Not in this phase](#not-in-this-phase).
+
+### Data
+
+Core, `packages/sdk/src/migrations/0027_private_bots.sql`:
+```sql
+alter table profiles add column private boolean not null default false;
+alter table profiles add column reads text references profiles on delete set null check (reads <> id);
+alter table plugin_sessions add column shared boolean not null default false;
+```
+
+Gateways, none: its rooms and listening places already say which bot answers where. At its start, it marks its existing rooms shared.
+
+Discord, none: visibility is worked out from what each server sends.
+
+### Plugin API
+
+Additions, so no line in `plugin-breaks.json`:
+- **`Profile.private` and `Profile.reads`,** from `fx.bots.get` and `fx.bots.list`.
+- **`fx.chats.newSession(bot, { shared })`** and **`fx.chats.share(session, on)`.**
+- **Gateway contract:** `private?: boolean` in `heard`'s `shared` and in each of `sharedPlaces()`. Optional, so the contract stays version 1, and Telegram needs nothing.
+
+### HTTP API and client
+
+`PATCH /api/profiles/:id` takes `private` and `reads`, and refuses:
+- `reads` on a bot that isn't private, or naming itself, a private bot, or no bot.
+- `private` on a bot that a private bot reads.
+
+`Profile` in `@fxbot/sdk/client` gets both fields.
+
+### The page
+
+- The bot's settings: the **Private** section, with the switch, **Reads**, and the herdr line.
+- Gateways' **Discord channels**, in a private bot's settings: the wall's line.
+- A private bot shows a small lock beside its name in the sidebar, so the owner knows which one they're talking to.
+
+### Docs
+
+- **How-to:** a new section in "Talk with your bots on Discord", **Keep a private channel private**: the setup steps above, what the wall closes, and what it can't undo.
+- **Reference:**
+  - The plugin API: `private`, `reads`, `shared`, and `share`.
+  - The HTTP API and the client: the two fields.
+  - The gateway contract: `private`.
+- **READMEs:** gateways (**Others**, and the wall), discord (visibility), messages, and chat rooms.
+- **`CHANGELOG.md`:** under `## Unreleased`, with migration 0027.
+- **This doc** moves to `docs/_completed/phases/` with **What the build changed**.
+
+### Size
+
+| Part | Lines |
+| --- | --- |
+| Core: migration, store, profile checks, team memories, `memory_search`, `chat_history`'s `of`, the instructions' line, `shared` and `share`, move | about 130 |
+| The page: the Private section, the lock | about 50 |
+| Gateways: the wall, `mainOf`, moves, walling a place, marking rooms shared, the heading, the line in Discord channels | about 70 |
+| Discord: visibility, for the guard | about 25 |
+| Messages and chat rooms | about 15 |
+| **In all** | **about 290**, and the docs |
+
+### Not in this phase
+
+- **One bot behind both:** see [One bot behind both](#one-bot-behind-both-what-it-would-take).
+- **A second Discord app on one fxbot,** so the private bot has an account of its own in Discord. In its channels it writes as the app, or, with question 3's second answer, through a webhook with its own name and face.
+- **Deleting a past conversation,** so what the public bot heard before the wall is gone from its history.
+- **Reading more than one bot,** or a private bot reading the public bot's library.
+- **Telegram groups,** which gateways doesn't answer in yet. The wall would hold there too, through the same `shared` and `private`.
+
+## 4. Checklist
+
+**The bound:**
+- About 290 lines of code, and the docs.
+- Checked on a disposable fxbot on this machine, with its own Postgres, data folder, key, and port. Discord against the stand-in from the gateways checks, with a server that has a public channel and a private one, two people, and the owner. The mock model for the wiring, and one real model for M2's reads.
+- Out of scope: what's under **Not in this phase**.
+
+**M0. The holes, recorded before any change**
+- [ ] On the disposable fxbot, with today's code: Ada, and Eve answering every message in `#members`. Each row of [Two bots today](#two-bots-today-the-holes) that applies, recorded as it happens.
+
+**M1. The switch, in core**
+- [ ] Migration 0027 applies on a copy of a 0.14.0 database and on 0.15.0's.
+- [ ] `PATCH /api/profiles/:id`: each refusal above, and `private` off clears `reads`.
+- [ ] A private bot's `memory_save` has no `team`. A `replaces` or `memory_forget` of a team memory is refused. It still reads team memories with its switch on.
+- [ ] `fx.bots.get` and `fx.bots.list` return `private` and `reads`.
+
+**M2. Reading the public bot**
+- [ ] Eve's `memory_search` finds Ada's memories, marked, and her own. Eve can't change or forget Ada's.
+- [ ] Eve's `chat_history` with `of: "Ada"` finds Ada's channel conversations, and not her own chat, dreams, or subagents. `around` reads only those.
+- [ ] Ada's tools find nothing of Eve's, and a bot without `reads` can't use `of`.
+- [ ] With one real model: Eve, asked in `#members` what Ada told someone in `#general`, finds it with `chat_history` and says it.
+
+**M3. The wall in gateways**
+- [ ] Every row of the M0 table is closed, recorded with the same steps.
+- [ ] Walling `#members` ends Ada's conversation there and unmarks it shared.
+- [ ] Eve's replies in `#members` have no heading. Her name in `#general` routes nothing, and an @mention there goes to Ada.
+- [ ] The guard: in a channel `@everyone` can't see, which no bot was given, a call to Ada is refused with the one line, and a call by someone else is kept as context. With Ada picked for it, she answers there.
+- [ ] Moving Eve to another fxbot: `private` comes, and `reads` is cleared when Ada isn't there.
+- [ ] Ada's computer and Eve's: a file in one isn't in the other, and a server listening in one can't be reached from the other. Record how each tried.
+
+**M4. Messages and chat rooms**
+- [ ] Ada can't reach Eve with `messages_send`, and Eve has no messages tools. `messages_bots` leaves her out.
+- [ ] A new room doesn't offer Eve, and making a room's bot private takes it out.
+
+**M5. The page and the docs**
+- [ ] The Private section, Reads, the herdr line, the lock, and the line in Discord channels, in Chromium, light and dark.
+- [ ] The docs listed above. `npm run typecheck`, `npm run build`, `npm run build-site`, and `git diff --check` pass.
+
+**The owner checks these:**
+- The setup on their own server: the private bot answers in the members' channel, the public bot doesn't, and the private one knows what the public one said.
+- Cleaning up what the public bot heard before the wall.
+
+## 5. Open questions
+
+For the owner, with the recommended answer first:
+
+1. **What can the private bot read of the public one?**
+   - **Its memories and its channel conversations** (recommended): what it knows, and what it said where people could see.
+   - Its memories only: less to build (about 30 lines fewer, and no `shared` mark), but the private bot can't quote what was said in public.
+   - Also the public bot's newest memories in the private bot's instructions on every turn, so it knows them without searching, at the cost of those tokens on every request.
+2. **Which channels are behind the wall?**
+   - **Those picked for a private bot, and every channel `@everyone` can't see** (recommended): the guard keeps public bots out of a private channel nobody picked yet.
+   - Only those picked for a private bot: about 25 lines fewer, but a forgotten private channel is open to the default bot through a mention.
+3. **How does the private bot look in its channels?**
+   - **As the app, with no name heading** (recommended): give the private bot the public bot's name and face, and people see one bot.
+   - With its own name and face, through a webhook in each of its channels, as in its own channel: about 40 lines in discord. Typing still shows as the app.
+4. **Does this go in 0.15.0?**
+   - **Yes** (recommended): Discord's channels first ship in 0.15.0, so they ship with the wall.
+   - In 0.16.0.
