@@ -483,18 +483,24 @@ export default async function setup(fx: PluginApi) {
       "Images, PDFs, and text files go with a message. Replies, the files a bot makes, and its requests come back here.",
     ].join("\n");
 
-  // A button: Stop, or a card's answer, from the owner only.
+  // A button: Stop, or a card's answer, from the owner. A Stop in a place others are in takes anyone's press there too,
+  // so anyone can stop a runaway turn, and its reply says who did.
   const always = new Set<number>();
-  async function pressed(gateway: string, { from, button }: { from: string; button: string }) {
+  const stoppers = new Map<string, { name: string; at: number }>();
+  async function pressed(gateway: string, { from, button, place, name }: { from: string; button: string; place?: string; name?: string }) {
     const account = owners.get(gateway);
-    if (account !== from) {
-      if (account) await fx.sql`update owners set ignored = ignored + 1 where gateway = ${gateway}`;
-      return "";
-    }
+    const owner = Boolean(account) && account === from;
     const [what, id, answer] = button.split(":");
     if (what === "stop" && answer) {
-      const [room] = /^\d+$/.test(answer) ? await fx.sql<Room[]>`select * from rooms where id = ${Number(answer)} and bot = ${id}` : [];
-      return room ? fx.chats.cancel(room.bot, room.session).then(() => "Stopping.", (error) => error.message as string) : "";
+      const [room] = /^\d+$/.test(answer) ? await fx.sql<Room[]>`select * from rooms where id = ${Number(answer)} and bot = ${id} and gateway = ${gateway}` : [];
+      if (!room || (!owner && (!place || room.place !== place))) return "";
+      const who = (name ?? "").replace(/[`*_~|<>\\@#\[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+      if (!owner) stoppers.set(room.session, { name: who || "someone", at: Date.now() });
+      return fx.chats.cancel(room.bot, room.session).then(() => "Stopping.", (error) => error.message as string);
+    }
+    if (!owner) {
+      if (account) await fx.sql`update owners set ignored = ignored + 1 where gateway = ${gateway}`;
+      return "";
     }
     if (what === "stop") return fx.chats.stop(id).then(() => "Stopping.", (error) => error.message as string);
     if (what !== "card") return "";
@@ -704,8 +710,12 @@ export default async function setup(fx: PluginApi) {
       }
     } else if (line.type === "turn_end") {
       turns.delete(turn);
+      // Someone other than the owner who pressed Stop in the last minute is named.
+      const by = session ? stoppers.get(session) : undefined;
+      if (session) stoppers.delete(session);
+      const stopped = by && Date.now() - by.at < minute ? `Stopped by ${by.name}.` : "Stopped.";
       // A provider's HTTP error ends a turn as refused, with the error as its words.
-      const note = line.error ? `⚠️ ${line.error.message}` : line.stopReason === "refused" ? "⚠️ The model's provider refused this." : line.stopReason === "cancelled" ? "Stopped." : line.stopReason && line.stopReason !== "end_turn" ? `Stopped: ${line.stopReason}.` : "";
+      const note = line.error ? `⚠️ ${line.error.message}` : line.stopReason === "refused" ? "⚠️ The model's provider refused this." : line.stopReason === "cancelled" ? stopped : line.stopReason && line.stopReason !== "end_turn" ? `Stopped: ${line.stopReason}.` : "";
       for (const v of views) finish(v, note);
       if (views.length && session) await files(views, session).catch((error) => fx.log(`Couldn't send a turn's files: ${error.message}`));
     }

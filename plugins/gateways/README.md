@@ -35,7 +35,7 @@ A turn you start in fxbot stays in fxbot.
 - **The owner is answered there,** and everyone else once the owner turns on **Answer others** for the app in the tab. A message is answered when it calls on a bot, with an @mention, a reply, or the bot's name first. In a place the owner gives a bot, every message is: the owner picks it in the bot's settings, under **Discord channels** for Discord, or types `/listen` there for the bot that answers there, or for one whose name comes first. Everyone's messages there go to that bot, unless one starts with another bot's name. While the app is off for that bot, the place waits for a call.
 - **Each place is a conversation of its own for each bot,** a session of gateways' apart from the bot's own chat, followed while it's in use. Each message that calls on a bot comes to it with who wrote it, the owner marked, after what was said there since the last one it got: read from the app when it offers `recent`, so a restart loses none, the newest 20, with their images within the usual caps, and none of a bot's, or else those gateways kept since it started. With Others off, only the owner's. The `earlier` setting, 0 to 100, says how many. The bot has its usual tools there, but for routines and its soul, which change only in its own chat, and a card waits for the owner's press. A subagent it starts there reports back there.
 - **`gateways_move` moves a conversation to another place of the same server,** offered only in a conversation in a place others are in. It takes the channel, the people to bring, by their handles, and a summary. It posts there as the bot, `@eve picking this up from #general:` and the summary, and the bot's conversation there starts with the summary, which its next turn there reads. Not to a place another bot answers every message in. It needs the app to offer `sharedPlaces`.
-- **The owner's commands there:** `/listen`, `/mentions`, `/fresh`, `/help`, and `/stop`, and only the owner's press on **Stop** or a card counts.
+- **The owner's commands there:** `/listen`, `/mentions`, `/fresh`, `/help`, and `/stop`, and only the owner's press on a card counts. **Stop** under a reply there takes anyone's press in that place, so anyone can stop a runaway turn, and the reply ends `Stopped by` and their name.
 - Direct messages from anyone else still get nothing.
 - **Other plugins reach a room through gateways:** `roomOf(session)` says whether a session is one, and `wake(session, message)` sends a plugin's message into it, such as a subagent's report, which the bot answers in the room's place.
 
@@ -66,7 +66,7 @@ type Gateways = {
   heard(gateway: string, message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number;
     shared?: { where: string; handle: string; mentioned: boolean };  // shared: a place others are in
     replyTo?: { name: string; text: string } }): Promise<void>;      // the message it replies to
-  pressed(gateway: string, press: { from: string; button: string }): Promise<string>;
+  pressed(gateway: string, press: { from: string; button: string; place?: string; name?: string }): Promise<string>;
   roomOf(session: string): Promise<{ gateway: string; place: string; bot: string; where: string } | null>;  // for other plugins,
   wake(session: string, message: { text: string; label?: string; messageId?: string }): Promise<void>;     // such as subagents
 };
@@ -83,7 +83,7 @@ type Gateways = {
 - **`place` answers `""` for a bot with no place of its own,** whose messages then go to the main chat. Gateways asks such a bot's place again each minute, so the app can give it one later, as Discord does once its bot is in a server.
 - **Markdown comes as the bot wrote it,** and the plugin turns it into what its app shows.
 - **A reply underway when fxbot restarts** is put again from its start, under the same keys. Keep the keys you've seen, with their messages, in a table of your own, and it comes as edits rather than new messages.
-- **A button's `id`** is up to 32 letters, digits, and colons. Hand a press to `pressed` with the presser's account, and show what it answers.
+- **A button's `id`** is up to 32 letters, digits, and colons. Hand a press to `pressed` with the presser's account, and show what it answers. For a place others are in, add the place it was pressed in and the presser's name, so its Stop takes anyone's press there.
 
 A plugin that needs another version of the contract is listed in the tab as needing an update.
 

@@ -80,8 +80,9 @@ export type Gateways = {
     gateway: string,
     message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean }; replyTo?: { name: string; text: string } },
   ): Promise<void>;
-  /** A button pressed: what to say back, briefly, such as "Allowed". */
-  pressed(gateway: string, press: { from: string; button: string }): Promise<string>;
+  /** A button pressed: what to say back, briefly, such as "Allowed". With the place it was pressed in and the presser's
+   * name, a Stop in a place others are in takes anyone's press there. */
+  pressed(gateway: string, press: { from: string; button: string; place?: string; name?: string }): Promise<string>;
   /** For other plugins, such as subagents: the room a session is, a bot's conversation in a place others are in, or
    * null. */
   roomOf(session: string): Promise<{ gateway: string; place: string; bot: string; where: string } | null>;

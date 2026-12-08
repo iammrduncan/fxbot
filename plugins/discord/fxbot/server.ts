@@ -588,22 +588,27 @@ export default async function setup(fx: PluginApi) {
     }
   }
 
-  // A press: answered within Discord's 3 seconds, with nothing shown, since gateways changes its message. Anyone
-  // else's is told the bot is private.
+  // A press: answered within Discord's 3 seconds, with nothing shown, since gateways changes its message. Stop under a
+  // reply in a server's channel takes anyone's press there, so anyone can stop a runaway turn. Every other button is
+  // the owner's, and anyone else's press is told so.
   async function press(i: Interaction) {
     if (i.type === 2) return command(i);
     if (i.type !== 3) return;
     const user = i.member?.user ?? i.user;
+    const id = i.data?.custom_id ?? "";
     const answer = (body: unknown) => rest("POST", `/interactions/${i.id}/${i.token}/callback`, body, { bot: false }).catch(log("Couldn't answer a press"));
-    if (!user || user.id !== owner || !i.data?.custom_id?.startsWith("f1:")) {
+    const tell = (content: string) => app && rest("POST", `/webhooks/${app.id}/${i.token}`, { content: content.slice(0, 1900), flags: ephemeral }, { bot: false }).catch(log("Couldn't answer a press"));
+    const anyone = Boolean(i.guild_id && i.channel_id) && /^f1:stop:[^:]+:\d+$/.test(id);
+    if (!user || (user.id !== owner && !anyone) || !id.startsWith("f1:")) {
       await answer({ type: 4, data: { content: "Only the bot's owner can press this.", flags: ephemeral } });
       if (user) await gateways()?.pressed("discord", { from: user.id, button: "" }).catch(() => "");
       return;
     }
     await answer({ type: 6 });
-    const said = (await gateways()?.pressed("discord", { from: user.id, button: i.data.custom_id.slice(3) }).catch((error: Error) => error.message)) ?? "";
-    if (said && !shownByMessage.has(said) && app)
-      await rest("POST", `/webhooks/${app.id}/${i.token}`, { content: said.slice(0, 1900), flags: ephemeral }, { bot: false }).catch(log("Couldn't answer a press"));
+    const by = { place: i.channel_id ? `#${i.channel_id}` : undefined, name: i.member?.nick || user.global_name || user.username };
+    const said = (await gateways()?.pressed("discord", { from: user.id, button: id.slice(3), ...by }).catch((error: Error) => error.message)) ?? "";
+    if (said && !shownByMessage.has(said)) await tell(said);
+    else if (!said && user.id !== owner) await tell("Only the bot's owner can press this.");
   }
 
   // A command from Discord's list goes to gateways as the owner's typed one, and gateways answers in the channel. Until
