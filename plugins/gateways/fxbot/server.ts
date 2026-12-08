@@ -64,6 +64,25 @@ const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const minute = 60_000;
 const MiB = 2 ** 20;
 const images = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+// What a file's bytes say it is, as the library checks it. An app's type for a file can be wrong: Discord gave an
+// image.png as image/webp, which its bytes weren't.
+const imageOf = (b: Buffer) =>
+  b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    ? "image/png"
+    : b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
+      ? "image/jpeg"
+      : b.subarray(0, 4).toString("latin1") === "GIF8"
+        ? "image/gif"
+        : b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP"
+          ? "image/webp"
+          : "";
+const isText = (b: Buffer) => {
+  try {
+    return !new TextDecoder("utf-8", { fatal: true }).decode(b).includes("\0");
+  } catch {
+    return false;
+  }
+};
 const texty = /\.(txt|md|markdown|csv|tsv|json|jsonl|ya?ml|toml|ini|log|xml|html?|css|[cm]?[jt]sx?|py|rb|go|rs|java|c|h|cpp|sh|sql)$/i;
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const size = (bytes: number) => (bytes >= MiB ? `${(bytes / MiB).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
@@ -232,8 +251,14 @@ export default async function setup(fx: PluginApi) {
       if (why) continue;
       const bytes = await got.bytes().catch((error: Error) => void notes.push(`[Not sent: ${got.name}, ${what}, ${size(got.size)}. ${error.message}]`));
       if (!bytes) continue;
+      // An image goes as the type its bytes are, and a file that isn't what it says is left out, so it can't stop the
+      // message, such as an earlier message's image the owner never sent.
+      const type = kind === "image" ? imageOf(bytes) : kind === "text" && !got.type.startsWith("text/") ? "text/plain" : got.type;
+      const not = { image: type ? "" : "It isn't a PNG, JPEG, GIF, or WebP.", pdf: bytes.subarray(0, 5).toString("latin1") === "%PDF-" ? "" : "It isn't a PDF.", text: isText(bytes) ? "" : "It isn't UTF-8 text.", "": "" }[kind];
+      if (not) notes.push(`[Not sent: ${got.name}, ${what}, ${size(got.size)}. ${not}]`);
+      if (not) continue;
       if (kind === "image") pictures += got.size;
-      files.push({ name: got.name, type: kind === "text" && !got.type.startsWith("text/") ? "text/plain" : got.type, data: bytes.toString("base64") });
+      files.push({ name: got.name, type, data: bytes.toString("base64") });
     }
     return { files, notes };
   }
