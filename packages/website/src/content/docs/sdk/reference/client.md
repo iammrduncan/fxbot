@@ -56,6 +56,9 @@ Each call is one route of the [HTTP API](/sdk/reference/http-api/). They mirror 
 | `profiles.skills(id)` | `GET /api/profiles/<id>/skills` | `BotSkill[]` |
 | `profiles.sessions(id, query?)` | `GET /api/profiles/<id>/sessions?before=&limit=` | `{ sessions: PastSession[], next }`. Since 0.15.0 |
 | `profiles.session(id, session)` | `GET /api/profiles/<id>/sessions/<session>` | `PastSession`. Since 0.15.0 |
+| `profiles.exportCounts(id)` | `GET /api/profiles/<id>/export` | `MoveCounts`. Since 0.15.0 |
+| `profiles.export(id, passphrase, onStep?)` | `POST /api/profiles/<id>/export` | `{ file, size, name }`, for `moves.url`. Since 0.15.0 |
+| `profiles.back(id)` | `POST /api/profiles/<id>/back` | `Profile`. Since 0.15.0 |
 | `profiles.memories.list(id, query?)` | `GET /api/profiles/<id>/memories?query=` | `Memory[]` |
 | `profiles.memories.add(id, text)` | `POST /api/profiles/<id>/memories` | `Memory` |
 | `profiles.memories.update(id, memoryId, text)` | `PATCH /api/profiles/<id>/memories/<memoryId>` | `Memory` |
@@ -67,6 +70,23 @@ Each call is one route of the [HTTP API](/sdk/reference/http-api/). They mirror 
 | `memories.remove(memoryId)` | `DELETE /api/memories/<memoryId>` | `{ ok: true }`. Since 0.10.0 |
 
 `profiles.memories.list` and `memories.list` take the search as a string. An empty one lists the newest.
+
+### Moving a bot
+
+A bot's file between fxbots, as in [Move a bot to another fxbot](/docs/how-to/move-a-bot-to-another-fxbot/). Since 0.15.0.
+
+| Call | Route | Returns |
+| --- | --- | --- |
+| `moves.url(file)` | | `<baseUrl>/api/moves/<file>`, synchronous: an export's file, for a link the browser downloads, once |
+| `moves.upload(blob, onProgress?)` | `PUT /api/moves` | `{ file, size }` |
+| `moves.preview(file, passphrase)` | `POST /api/moves/<file>/preview` | `MovePreview` |
+| `moves.import(file, passphrase, leaveOut?, onStep?)` | `POST /api/moves/<file>/import` | `{ bot, notes }` |
+| `moves.remove(file)` | `DELETE /api/moves/<file>` | `{ ok: true }` |
+
+- `profiles.export` and `moves.import` read the route's progress as it comes, and call `onStep` with each `MoveStep`. They resolve to its result, and throw its error. A stream that ends without either throws "The server stopped before it finished."
+- `moves.upload` sends a `Blob`, such as a picked `File`, as it is read. With `onProgress`, in a page, it calls it with the bytes sent and the size as they go.
+- `leaveOut` names the plugins whose parts stay behind, those whose `problem` the preview showed.
+- `MoveCounts`, `MoveStep`, and `MovePreview` are in the [server API's types](/sdk/reference/server-api/#types).
 
 ### Chat
 

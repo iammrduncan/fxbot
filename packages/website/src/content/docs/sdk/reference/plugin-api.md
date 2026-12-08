@@ -88,9 +88,10 @@ export default async function setup(fx: PluginApi) {
 | `fx.socket(path, handler)` | A WebSocket. See [Sockets](#sockets). |
 | `fx.sql` | A [postgres](https://github.com/porsager/postgres) client in the plugin's own schema, with two connections at most |
 | `fx.settings` | Its settings, with defaults, and secrets opened. The same object, kept up to date. |
+| `fx.configure(values)` | Sets some of its settings, as the owner does in **Settings**: name to value, `""` for the default. Its `settings` hook runs. For a setting that came with a bot from another fxbot, such as a chat app's token. Since 0.15.0. |
 | `fx.secrets.get(name)`, `fx.secrets.set(name, value)` | Values the plugin makes itself, such as keys of its own, sealed beside its settings and never shown in them. `get` answers `null` for a name it never set, and `set` with `null` removes one. A name is up to 64 letters, digits, `.`, `_`, or `-`, and a value up to 64 KiB of text. Since 0.8.0. |
 | `fx.bots.list()`, `fx.bots.get(id)` | The bots, as [the fxbot object](/sdk/reference/server-api/) lists them |
-| `fx.bots.on(id)` | Whether this plugin is on for the bot. Since 0.6.0. A plugin for all bots is off for a bot switched off in its settings, since 0.15.0. |
+| `fx.bots.on(id)` | Whether this plugin is on for the bot. Since 0.6.0. A plugin for all bots is off for a bot switched off in its settings, since 0.15.0, and every plugin is off for a bot that moved to another fxbot. |
 | `fx.localUrl` | The server's own address on its machine, such as `http://127.0.0.1:8787`, for requests to fxbot's own API. Since 0.8.0. |
 | `fx.timeZone()` | The owner's time zone, such as `Europe/Berlin`: **Settings** › **General**'s, or the machine's. Read it at each use. Since 0.6.0. |
 | `fx.compaction()` | Idle compaction's setting, from **Settings** › **General**: `{ idleMinutes, minTokens, provider, model }`. `idleMinutes` is how long a chat sits idle before it's compacted, 0 when it's off, `minTokens` how long it must be, in tokens at 4 bytes of text each (since 0.11.0; undefined before), and `provider` and `model` the model that writes a summary, or `""` for each bot's own. Chat rooms compacts its rooms by it. Read it at each use. Since 0.10.0. |
@@ -130,6 +131,8 @@ Handlers run in the order the plugins were added, and change the event's fields 
 | `library.removed` | An item left the library, for every bot. It reaches every running plugin, whichever bots it's on for. Since 0.7.0. | `id` | Observe |
 | `settings` | The owner changed its settings | `settings` | Observe |
 | `dependents` | A plugin that needs this one was added, updated, or removed. Not as fxbot starts, when one that needs this one can start after it: read `fx.dependents()` again for its `api` | `dependents`, as `fx.dependents()` gives them | Observe |
+| `bot.export` | A bot is moving to another fxbot, as its file is made. It reaches every running plugin, whichever bots it's on for. Since 0.15.0. | `bot`, `parts` | Add the plugin's parts for the bot to `parts`, by name. See [Moving a bot](#moving-a-bot). |
+| `bot.import` | A bot arrived from another fxbot with this plugin's parts, or its file is previewed. It reaches the plugin whichever bots it's on for. Since 0.15.0. | `bot`, `parts`, `memories`, `messages`, `preview`, `problems`, `notes` | Replace what the plugin holds for the bot with its parts, or in a preview, say what would stop it. See [Moving a bot](#moving-a-bot). |
 
 - `message`, `instructions`, `tool.before`, and `tool.after` handlers get 5 seconds each. One that throws or runs late is logged and skipped, except `tool.before`, where it blocks the call.
 - `turn.start` and `turn.end` run beside the turn, and never hold it up.
@@ -138,6 +141,29 @@ Handlers run in the order the plugins were added, and change the event's fields 
 - A message that joins a running turn runs the `message` hook as ever, and has no `turn.start` or `turn.end` of its own: those are the running turn's. See [Turns](#turns).
 - A message that a `message` hook handled answers `send` with `{ messageId, sessionId, handled: true }`.
 - `{ startOver: { ask } }`, since 0.5.0, starts the bot's own chat over before the message runs: the bot's model summarizes the chat, answering `ask`, up to 16 KiB of text, and the bot starts a new chat from that summary, as a provider switch does. The message then goes to the new chat as the owner's. It applies only to the bot's own chat, only to a chat with messages, and only once for a message: a retry of one that went through doesn't start over again. The other plugins' hooks still run, and the first `startOver` counts. A message left with no text and no files answers `handled: true`. A summary that fails fails the send, with 502, and nothing moves. fxbot's own `/fresh` takes the same path since 0.10.0, before the hooks run, and a hook's `startOver` then doesn't count.
+
+### Moving a bot
+
+A bot moves to another fxbot as one file, and each plugin brings its own part, through two hooks. See [Move a bot to another fxbot](/docs/how-to/move-a-bot-to-another-fxbot/). Since 0.15.0.
+
+- **Both reach every running plugin,** whether or not it's on for the bot, since what a plugin kept for the bot goes with it either way. Each handler gets an hour. One that throws stops the export or the import, with "<plugin> couldn't add its part" or "couldn't take its part", and its message.
+- **`bot.export`'s `parts`** is filled by name, such as `parts.pages = { pages, versions }`. A part is JSON, or, for a big one such as a folder, a function that answers a stream of its bytes, a `ReadableStream<Uint8Array>` or an `AsyncIterable<Uint8Array>`, called once the file reaches it, after every JSON part and the bot's own records. A plugin with nothing for the bot adds nothing, and isn't in the file, so the other fxbot needn't have it. Stop what the plugin runs for the bot here, too: from then on, `fx.bots.on` is false for it.
+- **`bot.import`'s `parts`** has a function for each part the plugin added, which answers it: the JSON, or the stream, read before the next part is asked for. Replace what the plugin holds for the bot, so an import that failed partway can run again. Its memories, messages, and pills have new ids here: `memories` and `messages` map old ids to new.
+- **A preview** calls `bot.import` with `preview: true`. The JSON parts can be read, and a stream can't. Write nothing, push to `problems` what would stop the import, such as a setup this fxbot doesn't have, and to `notes` what the owner should know, a short sentence each. A problem stops the import unless the owner leaves the plugin's part out, and then `bot.import` isn't called.
+- **The new fxbot must have the plugin** at the same version and migrations as the old one. Otherwise its preview shows a problem for the plugin, and its `bot.import` isn't called.
+
+```ts
+fx.on("bot.export", async ({ bot, parts }) => {
+  const rows = await fx.sql`select * from notes where bot = ${bot}`;
+  if (rows.length) parts.notes = rows;
+});
+fx.on("bot.import", async ({ bot, parts, preview }) => {
+  const rows = (await parts.notes?.()) as { text: string }[] | undefined;
+  if (preview || !rows) return;
+  await fx.sql`delete from notes where bot = ${bot}`;
+  for (const row of rows) await fx.sql`insert into notes (bot, text) values (${bot}, ${row.text})`;
+});
+```
 
 ## Tools
 

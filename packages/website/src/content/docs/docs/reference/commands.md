@@ -54,6 +54,8 @@ The command for an app install, `~/.fxbot/bin/fxbot`, run as you, never with `su
 | `fxbot restore <folder> [--key <file>]` | Puts a backup in place of the database, and unpacks its `data.tar.gz`. See below. |
 | `fxbot computer on\|off` | Sets up the computer's engine, or takes it away. See below. |
 | `fxbot computer exit [<way>]` | Where the computers reach the internet from. See below. |
+| `fxbot bot export <name or id> [<file>]` | Moves a bot to another fxbot: makes its file. See [fxbot bot](#fxbot-bot). Since 0.15.0. |
+| `fxbot bot import <file>` | A bot from another fxbot's file. See [fxbot bot](#fxbot-bot). Since 0.15.0. |
 | `fxbot uninstall [--purge] [--yes]` | Takes fxbot off this computer. See below. |
 | `fxbot run` | What the service runs: fxbot's parts, in the foreground |
 
@@ -77,6 +79,8 @@ Then it carries out the app's requests in `~/.fxbot/control`, as the container r
 - **On Linux and in WSL 2,** it runs the computer's setup script from the current version, with `sudo`: `on` with `--user <you>`, and `off` with `--remove`. In a container, `on` says why the computer may not work there, and asks `[y/N]` first.
 
 **`fxbot computer exit`** sets where the computers reach the internet from: `wireguard <file>`, `tailscale <exit node>` (with `--login-server <url>` for another control server), `isolated`, or `off`. With none of them, it says which, and the address and country the computers reach the internet from. `--dns <address>[,<address>]` gives the computers other DNS servers. It runs the setup script's `--exit`, with `sudo`, or on a Mac inside the computer's VM, which it starts first, with the WireGuard file copied in and then removed. Tailscale isn't in the VM. What it says goes to the terminal, and to **Settings** › **Computer**. On a Mac, Settings can set it too. See [Send the computers through a VPN](/docs/how-to/send-computers-through-a-vpn/).
+
+**`fxbot bot`** moves a bot to another fxbot through the running fxbot, as the container release's [`sudo fxbot bot`](#fxbot-bot) does, run as you.
 
 **`fxbot uninstall`** asks once, `[y/N]`. With **y**, it backs up into `~/fxbot-backups/<date>-uninstall`, stops fxbot, and removes its service, the computer's VM on a Mac, the line on `PATH`, `~/.fxbot`, and under WSL its Startup shortcut and its lines in `.wslconfig`. On Linux, it asks whether to take the computer's setup away too, as root, and otherwise prints the command that does, which downloads the version's setup script. On a Mac, it names Lima's download cache, `~/Library/Caches/lima`, to remove if nothing else uses Lima.
 
@@ -196,6 +200,8 @@ The command for an install made by `setup.sh`: `/opt/fxbot/fxbot`, linked as `/u
 | `sudo fxbot computer on\|off` | Sets up the computer plugin's engine, or takes it away. See below. |
 | `sudo fxbot computer exit [<way>]` | Where the computers reach the internet from. See below. |
 | `sudo fxbot herdr on\|off` | Opens the herdr plugin's door to herdr, or closes it. See below. |
+| `sudo fxbot bot export <name or id> [<file>]` | Moves a bot to another fxbot: makes its file. See below. Since 0.15.0. |
+| `sudo fxbot bot import <file>` | A bot from another fxbot's file. See below. Since 0.15.0. |
 | `sudo fxbot uninstall [--purge] [--yes]` | Takes fxbot off the machine. See below. |
 
 ### fxbot update
@@ -280,6 +286,26 @@ Opens the [herdr](/docs/how-to/work-with-herdr-agents/) plugin's door to herdr (
 | --- | --- |
 | `--user <login>` | herdr's user. By default, the one who ran `sudo`, when herdr is theirs, else `root` |
 | `--read-only` | Bots list and read agents, and send no work and start none |
+
+### fxbot bot
+
+```sh
+sudo fxbot bot export Ada
+sudo fxbot bot import ada-2026-12-08.fxbot
+```
+
+Moves one bot to another fxbot on the same release, as **Move to another fxbot** in a bot's settings and **Import a bot** under **New bot** do. Both commands call the running fxbot on its port, `FXBOT_PORT`, and stream the file to and from disk, so a file of any size goes. The app's `fxbot bot` is the same, run as you without `sudo`. See [Move a bot to another fxbot](/docs/how-to/move-a-bot-to-another-fxbot/).
+
+**`export <name or id> [<file>]`** finds the bot by its id, or by its name, in any case. It stops when two bots have the name, listing their ids, and for a bot that moved already. In order, it:
+
+1. prints what the file holds: chats, messages, memories, and library items, with their size, and what stops on this fxbot, Discord included
+2. asks for a passphrase of at least 12 characters, twice, without showing it
+3. makes the file, showing each step: the plugins, the chats, the library, the records, and each plugin's own part. From then on the bot runs nothing here.
+4. downloads it into `<file>`, or into the folder you're in as `<name>-<date>.fxbot`, readable only by you. On a server, it belongs to the user who ran `sudo`.
+
+**`import <file>`** sends the file to fxbot, with its progress in a terminal, asks for its passphrase, and prints what it brings: its counts, providers, MCP servers and skills, plugins' parts, and notes. It stops at what blocks the import, such as another release or the same bot here already, and removes the file it sent. For each plugin that can't take its part, it asks `[y/N]` whether to import without it. Then it asks `Import <name>, on at once? [y/N]`, imports with each step shown, and prints the notes, such as a provider to sign in to again.
+
+A relative file is taken from where you run the command. With no terminal, the passphrase and each answer are read a line at a time from standard input.
 
 ### fxbot uninstall
 

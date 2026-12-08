@@ -8,11 +8,9 @@ A bot can move to another fxbot, one that has bots of its own, and carry on ther
 - **Nothing on the new fxbot changes** except what the bot brings with it.
 - **Core, with two plugin hooks,** so each plugin brings its own part.
 
-Status: planned on 2026-12-08 at the owner's word, not built. Researched the same day against:
+Status: built on 2026-12-08 on `release/0.15.0`, at the owner's word, and checked on disposable fxbots with the mock model and stand-ins. The checklist has the results, and **What the build changed**, at the end, what differs from the plan. The owner's own move, with real models, Discord, and Telegram, is next. Planned and researched the same day against:
 - **fxbot** at `e69e1df`, with libfx 0.0.18 and `@workflow/world-postgres` 5.1.0 as installed, and dev's database, read only, for row shapes.
 - **The references:** hermes-agent at `9394b567`, openclaw at `6d6b1a8fe`, OpenMausBot at `eb90596`, pi at `4fcd17e`, fx (libfx) at `90b09cf`, eve at `9a8da11`, and durable-harness at `24a8871`. openbot, OpenDuet, openmuse, OpenDots, and fx0 have nothing on this.
-
-Nothing here has been run. The checklist's first milestone proves that a chat moves between two databases and carries on.
 
 ## What the owner asked
 
@@ -23,7 +21,7 @@ If the new fxbot were empty, or could be wiped, nothing would need building. `fx
 ## 0. Core or plugin
 
 **Core, with two new plugin hooks: `bot.export` and `bot.import`.**
-- **What a move must read is core:** chats that last, files, memory, and sealed secrets ([Core or plugin](../../CONVENTIONS.md#core-or-plugin)). That means the World's runs, the library's bytes, and keys sealed under the instance's own key. A plugin can't reach any of these, and shouldn't.
+- **What a move must read is core:** chats that last, files, memory, and sealed secrets ([Core or plugin](../../../CONVENTIONS.md#core-or-plugin)). That means the World's runs, the library's bytes, and keys sealed under the instance's own key. A plugin can't reach any of these, and shouldn't.
 - **Each plugin keeps its own data,** in tables only it knows. So each one adds its own part to the file through `bot.export`, and takes it back through `bot.import`. A plugin that isn't added costs nothing.
 - **The core names no plugin.** It writes each plugin's parts under that plugin's name, and hands them back to the plugin of that name.
 
@@ -39,7 +37,7 @@ If the new fxbot were empty, or could be wiped, nothing would need building. `fx
 - Its chats are runs in the `workflow` schema, through Workflow's Postgres World. One libfx session is one run, `wrun_<ULID>`. Its rows are in `workflow_runs`, `workflow_events`, `workflow_event_slots`, `workflow_steps`, and `workflow_stream_chunks`. On dev, libfx leaves the World's other tables empty.
 - A bot's runs are its own chat (`profiles.session_id`), its chats that ended (`own_chats`), and its plugins' sessions (`plugin_sessions`).
 
-**Chats can be copied between Worlds; fxbot has done it.** 0.4.0 moved every chat from libfx's files into Postgres through the World's own calls, keeping each run's id, each event's slot, and each line's cursor ([move-sessions.ts](../../packages/sdk/src/move-sessions.ts)):
+**Chats can be copied between Worlds; fxbot has done it.** 0.4.0 moved every chat from libfx's files into Postgres through the World's own calls, keeping each run's id, each event's slot, and each line's cursor ([move-sessions.ts](../../../packages/sdk/src/move-sessions.ts)):
 - It gets around the World's refusal of a `run_created` more than a day old by setting the clock to the run's start for that one call (`move-sessions.ts:16-33`).
 - It checks that each event lands in its own slot, and that every line arrived.
 
@@ -327,38 +325,45 @@ Not in this phase:
 ## 4. Checklist
 
 **The bound:**
-- About 1,200 lines of code, and the docs.
+- About 1,200 lines of code, and the docs. Built: about 2,330, and 290 of docs. **Size**, at the end, says where it grew.
 - Checked on two disposable fxbots on this machine, each with its own Postgres, data folder, key, and port, on the same release. Discord and Telegram against stand-ins, for wiring only. Then the owner's own move.
 - Out of scope: what's under **Not in this phase**.
 
 **M0. Proof: a chat moves and carries on**
-- [ ] On fxbot A, a bot with a chat of a few turns, an image, and a tool call. Copy its runs and rows into fxbot B by hand: a script built on the shared function from `move-sessions.ts`, with B's provider entry given A's id.
-- [ ] On B, the chat shows as it did, its past sessions open, and a new message carries on with the model seeing what came before. Record that with the mock model and with one real model.
-- [ ] The same with B's provider under another id: record that the turn doesn't run, which confirms the same-id rule.
+- [x] On fxbot A, a bot with a chat of a few turns, an image, and a tool call. Its runs and rows copied into fxbot B by hand, through `move-sessions.ts`'s shared reader and writer: 1 run of 14 lines, and 7 messages with their 6 vectors.
+- [x] On B, the chat shows as it did, line for line, and a new message carries on: the model is sent the 10 messages before it. With the mock model. B's replay ends with one more line, libfx's `idle`, which B writes itself when it resumes the session at its start.
+- [ ] The same with one real model: not run. This machine has no model keys. The owner's move is the first run on a real model.
+- [x] With B's provider under another id, and none under A's: the message is taken, and the turn never reaches the model. That confirms the same-id rule.
 
 **M1. The file**
-- [ ] `move.ts` writes and reads the file. A wrong passphrase fails at once. A file cut short, or a byte changed, fails. A 3 GB stream goes through in constant memory: record its peak memory and time.
+- [x] A 3 GB entry is written in 85 s, and read back the same in 18 s, at a peak of 206 MiB of memory each way. Skipping it takes 16 s. A wrong passphrase fails in 215 ms. A changed byte and a file cut short each fail with "The passphrase is wrong, or the file is damaged."
 
 **M2. Export and import in the core**
-- [ ] Everything core moves: runs, messages, memories (vectors kept, and a second embedder catching up), library items (new ones, and the same bytes already on B under another id, whose old link opens), providers with keys, MCP servers and skills, switches, past sessions, titles, and pills.
-- [ ] The preview's refusals: another release, the same bot already there, a missing or different plugin, no computer.
-- [ ] A failure forced at each step leaves B as it was before, and the import then runs again cleanly.
-- [ ] The old bot: moved, its turns refused, `fx.bots.on` false, **Bring back**, and importing it back into A after **Delete**.
+- [x] Everything core moves, in 39 checks and then 23 more:
+  - runs, messages, and memories. A team memory the bot saved comes as its own, the owner's team memory stays behind, and B's team memories get none.
+  - vectors, kept, and a second embedder catching up with its own model.
+  - library items: all 3 of the bot's ids open on B, one through its other name.
+  - its provider, with the key sealed again on B.
+  - an MCP server with its key, on for it alone, whose tool answers on B.
+  - switches, past sessions, titles, and pills.
+- [x] The preview's refusals: a short or wrong passphrase, a damaged file, another release, the same bot already there, a plugin not added on B or at another version, and a computer not set up, or still holding the bot on a shared engine. Each blocking one refuses the import, and **Import without its part** brings the rest: without the computer's home, the import took 0.4 s, the 3 MB home skipped.
+- [x] A failure forced at each step (the runs, the library, the providers, the bot's rows, and a plugin's part) leaves B as it was, counted table by table, and the import then runs cleanly.
+- [x] The old bot: moved, its turns refused, `fx.bots.on` false, so its Discord, Telegram, routines, and subagents stop. **Bring back** works. Its file brought back into A replaces the moved bot, and after **Delete**, its file imported into A again brings it back with its chat as it was.
 
 **M3. The plugins**
-- [ ] Each row of the table above, through `bot.export` and `bot.import`, on A and B.
-- [ ] The computer's home: a file and a browser sign-in in `/root` on A are there on B.
-- [ ] A routine runs on B at its time, and not on A.
-- [ ] Stand-in Discord: A stops connecting and says why; B connects with the carried token, and the moved bot posts through its webhook.
-- [ ] Stand-in Telegram: A stops polling the bot's Telegram bot, and B polls it.
+- [x] Each row of the table above, through `bot.export` and `bot.import`, on A and B: 28 checks, for soul, pages, routines, dreams, subagents, permissions, phone, chat rooms, gateways, Discord, and Telegram.
+- [x] The computer's home: a file, a browser cookie file, and 3 MB of random bytes in `/root` on A are on B, the same, in a computer B made stopped, as its own. Both fxbots used one rootless podman, as two fxbots on one machine would.
+- [x] A routine runs on B at its time, and not on A.
+- [x] Stand-in Discord: A stops connecting, says why, and offers **Connect again**. B connects with the carried token, and the moved bot answers in its channel through its webhook, from B. Wiring only.
+- [x] Stand-in Telegram: A stops polling the bot's own Telegram bot, and B polls it, never both at once. The bot answers there from B. Wiring only.
 
 **M4. The page and the commands**
-- [ ] Export and import from the page, in Chromium, with progress, the preview, and the moved bot's state.
-- [ ] `fxbot bot export` and `fxbot bot import` in a server install (a disposable compose project) and in a checkout.
-- [ ] Through web pairing locally: a 100 MB file both ways. Record the times.
+- [x] Export and import from the page, in headless Chromium, in 9 checks: the counts, two passphrases, the download, the moved state in the sidebar and chat, the upload, a wrong passphrase, the preview, **Import**, and **Bring back**.
+- [x] `fxbot bot export` and `fxbot bot import`, in 13 checks: the server install's command on a disposable compose project made from this branch's image, and the app's command from a checkout, a bot going both ways between them.
+- [x] Through web pairing locally: the web app and its Worker under `wrangler dev`, a browser paired by link, and fxbot's page in its frame. 100 MB went up in 2.9 s and came down in 2.7 s, about 35 MB/s, all on one machine.
 
 **M5. Docs**
-- [ ] The pages under **Docs**, `CHANGELOG.md`, the README's Phases line, and the plugins' READMEs and `minFxbot`.
+- [x] The pages under **Docs**, `CHANGELOG.md`, the README's Phases line, and the plugins' READMEs and `minFxbot`: a **Moving a bot** section in each of the 12 plugins' READMEs, and each requires fxbot 0.15.0.
 
 **The owner runs these:**
 - The real move, from the old fxbot to the new one, with a real model, real Discord, and real Telegram.
@@ -381,3 +386,34 @@ Decided by the owner on 2026-12-08:
 11. **A provider signed in with OAuth comes without its tokens,** and the owner signs in again on the new fxbot. Some services replace the refresh token at each refresh, so two fxbots holding one would sign each other out.
 
 No questions are open.
+
+## What the build changed
+
+- **The file's entries are named by kind, and framed.** Each entry is a JSON line `{ "name" }`, then its bytes in frames, each a 4-byte length and that many bytes, ended by a frame of 0. So a stream of unknown length, such as a computer's home, goes as it comes. In order: the manifest, each plugin's JSON parts, the providers, switches, MCP servers, and skills with their keys, the runs, the library items and their bytes, the rows, then the plugins' streams.
+- **The plugins' parts come first.** `bot.export` runs before the file is written, and Discord stops as it adds its part. So an export that fails after that leaves Discord stopped, until the owner presses **Connect again**. The bot is marked moved only once the file is whole.
+- **`bot.import` also previews.** The hook takes `preview`, `problems`, and `notes`. In a preview, a plugin reads its JSON parts, writes nothing, and says what would stop the import, such as the computer's engine, and what the owner should know, such as Discord's and Telegram's notes. The plan had the core decide those.
+- **`fx.configure`** sets a plugin's own settings, as the owner does in Plugins. Discord uses it to take the carried app token on an fxbot whose Discord has none.
+- **The gateway contract gets `stopped` and `resume()`,** and gateways a route, `POST /resume/:gateway`, for **Connect again**. Discord keeps its stop in a table of its own, migration `0003`, so it holds across restarts.
+- **The computer's home goes through a holder.** Podman answers a stopped container's archive with paths from `/`, and writes an archive into a stopped container's own layer, under the volume, where the computer never sees it. So both ways go through a small running container, `fxbot-computer-<bot>-home`, with the volume at `/root` and no network, removed when it's done.
+- **The preview doesn't give the home's size.** Measuring it would mean reading the whole home. The counts give the core's size.
+- **A shared engine is a problem, not a takeover.** Two fxbots on one machine can share one podman. While the old fxbot still holds the bot's computer there, the preview says so, and the import won't replace it: delete the bot on the old fxbot and restart it, or import without the home.
+- **A room's computer stays.** A room that comes whole comes without its computer's home: the computer carries only the bot's own.
+- **Telegram's contact answers once Telegram is set up.** The bot's own Telegram bot runs under the owner's main one, so on an fxbot without Telegram set up, the preview says it answers once it is.
+- **An MCP server comes with the tools the owner allowed,** beyond the read-only ones, and only if the new fxbot takes it. One that isn't in fxbot's lists needs unvetted plugins allowed there, or it's left out, with a note.
+- **A failed import removes what the core made,** with the library items no other bot holds. Plugins' rows already written stay, and a second import replaces them.
+- **The download's name is kept beside the file,** so it holds across a restart within the hour.
+- **Two more routes:** `GET /api/profiles/:id/export` gives the counts, for the settings section and `fxbot bot export`, and `DELETE /api/moves/:file` drops an uploaded file that wasn't imported.
+- **`fxbot bot` runs as root in the app's command,** unlike its other commands, since it only calls fxbot's API on this machine.
+- **The server's command reads JSON with Node in fxbot's container,** since a server may have no Node or jq. Each script ends cleanly and says why on stderr, since podman's compose adds an error line of its own to a command that fails.
+- **Fixed during the checks:**
+  - The undo of a failed import left a library item behind, held by a tag that outlived its bot.
+  - An MCP server lost the tools the owner allowed beyond the read-only ones.
+  - The commands said "1 chats".
+- **The checks:** with the mock model and stand-ins, on throwaway fxbots. The check fxbots said 0.14.0, since `package.json` trails the release branch, and ran the plugins as local ones. M0's real model wasn't run: this machine has no model keys.
+- **Size:** about 2,330 lines of code, against the plan's 1,200, and 290 of docs, against 180. Where it grew:
+  - `move.ts` and `move-file.ts`: 829, against 450, with the preview, the undo, and the streams.
+  - The plugins' handlers: 525, against 300, with their previews and notes.
+  - The two commands: 285, against 100, with progress, the preview, and leaving parts out.
+  - The core around it: 180, against 40.
+  - The page: 288, against 220.
+  - The server and client: 120, against 70.

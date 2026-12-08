@@ -109,3 +109,4 @@ The Gateways tab says what's wrong, beside Discord:
 - **"Add the bot to a server you own"** or **"None of the bot's servers is yours":** follow the link, and add the bot to a server you made.
 - **A bot doesn't answer in a channel:** pair first, and for anyone but you, turn on **Answer others in its servers**. The app's bot needs to see the channel and write there. Without Message Content Intent, it reads only the messages that @mention it.
 - **"Your bots are in My bots, the first of your servers the bot joined":** the bot is in more than one of your servers. Remove it from the ones you don't want it in.
+- **"Stopped on 8 Dec: Ada moved to another fxbot":** a bot that was in Discord moved to another fxbot, which connects with this app now. An app connects to one fxbot at a time. Press **Connect again** only once the other fxbot no longer uses it. See [Move a bot to another fxbot](/docs/how-to/move-a-bot-to-another-fxbot/#discord).

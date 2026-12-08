@@ -44,6 +44,8 @@ sudo fxbot up
 
 ## Move to a new machine
 
+This moves the whole fxbot, every bot with it, onto a machine with no fxbot of its own. To move one bot to an fxbot that has bots of its own, see [Move a bot to another fxbot](/docs/how-to/move-a-bot-to-another-fxbot/).
+
 1. **On the old machine,** back up, and take the key and the app's settings along with it:
 
    ```sh

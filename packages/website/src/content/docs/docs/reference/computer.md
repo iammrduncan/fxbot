@@ -241,4 +241,6 @@ A running computer holds about 120 MB at idle, and about 330 MB with a page open
 
 **Two fxbots on one machine,** such as a checkout beside a release, share the engine. Each labels the computers, homes, and images it makes with an id of its own, kept in the plugin's table, and lists, stops, deletes, and prunes only its own. A computer another fxbot made for a bot is left alone, and a call for it says so.
 
+**A bot that moves to another fxbot** takes its home along, since 0.15.0 (computer 0.7.0): the export stops its computer and reads `/root` through the engine's archive call, as a stream, and the import makes the bot's computer, stopped, and puts the home in it. The import refuses while the engine doesn't answer, or holds a computer or home for the bot that another fxbot made, as when both fxbots share the machine. See [Move a bot to another fxbot](/docs/how-to/move-a-bot-to-another-fxbot/#the-computers-home).
+
 A plugin that needs the computer adds setup steps, which run as root with the network, in name order, after the computer's own. The computer's files go in last, so a step can't replace them. The image is made again in the background when such a plugin is added, updated, or removed; a running computer moves to it the next time it starts. An image no computer uses is removed.

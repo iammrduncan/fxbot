@@ -12,7 +12,7 @@ For typed calls from a page or a script, use [the client](/sdk/reference/client/
 - The server listens on `FXBOT_HOST`, default `127.0.0.1`, at `FXBOT_PORT`, default 8787. See [Configuration](/docs/reference/configuration/).
 - Every answer has the header `x-fxbot-version`, the running version.
 - A write, any method but `GET` and `HEAD`, whose `Origin` header names another host than the request's `Host` header gets 403, `{ "error": "This request came from another site." }`. A request with no `Origin` header, such as one from `curl` or Node's `fetch`, passes. The server sends no CORS headers.
-- A route that reads a body takes a JSON object. Anything else gets 400, "body must be a JSON object". A body is at most 1 MiB, and a message's at most 12 MiB. A larger one gets 413.
+- A route that reads a body takes a JSON object. Anything else gets 400, "body must be a JSON object". A body is at most 1 MiB, and a message's at most 12 MiB. A larger one gets 413. A bot's file, sent to `PUT /api/moves`, is the one body that isn't JSON, and has no limit.
 - An error comes back as JSON, `{ "error": "<message>" }`, with the SDK's `status`, or 500 for an unexpected one, which the server logs. An error after an answer has started, as in a stream, closes the connection.
 - A path or method the server doesn't serve gets 404, `not found`, or 405, `method not allowed`.
 - A JSON answer over 1 KB is gzipped when the request accepts gzip. A `GET`'s answer has a weak `ETag` and `Cache-Control: no-cache`, so a request with a matching `If-None-Match` gets 304 and no body, as a browser's cache asks. A plugin's JSON gets the same, unless it set its own `Cache-Control` or `ETag`. Since 0.11.1.
@@ -30,7 +30,7 @@ For typed calls from a page or a script, use [the client](/sdk/reference/client/
 | 403 | A write from another site |
 | 404 | No such route, or a missing bot, provider, memory, library item, plugin, or sign-in |
 | 405 | A method the path doesn't take |
-| 409 | A plugin changed since its preview, a skill is already added, or an update is running |
+| 409 | A plugin changed since its preview, a skill is already added, or an update is running. Since 0.15.0, a message to a bot that moved to another fxbot, and a bot's file that can't be imported here. |
 | 413 | A body over its limit |
 | 500 | An unexpected error |
 | 502 | A service fxbot asked failed |
@@ -200,6 +200,30 @@ A bot's past sessions are its own chats that ended and the sessions plugins star
 | `POST` | `/api/profiles/<id>/sessions/<session>/stop` | | `{ "ok": true }`. Stops the turn running in the session. |
 
 `PastSession` is in the [server API's types](/sdk/reference/server-api/#types).
+
+## Moving a bot
+
+A bot moves to another fxbot on the same release as one file, locked with a passphrase. The old fxbot makes it and sends it once; the new one takes it, previews it, and imports it. See [Move a bot to another fxbot](/docs/how-to/move-a-bot-to-another-fxbot/). Since 0.15.0.
+
+| Method | Path | Body or query | Answer |
+| --- | --- | --- | --- |
+| `GET` | `/api/profiles/<id>/export` | | `MoveCounts`: what the bot's file would hold |
+| `POST` | `/api/profiles/<id>/export` | `{ "passphrase": "<at least 12 characters>" }` | Progress, then `{ "result": { "file", "size", "name" } }`. From then on the bot is moved: it runs nothing here, and its messages get 409. |
+| `GET` | `/api/moves/<file>` | | The file, as `application/octet-stream`, with `content-disposition` naming it, such as `ada-2026-12-08.fxbot`. It's removed once sent, so it downloads once. |
+| `PUT` | `/api/moves` | The file's bytes, streamed to disk | 201 and `{ "file", "size" }` |
+| `POST` | `/api/moves/<file>/preview` | `{ "passphrase" }` | `MovePreview`: what it brings, and what stops it. Nothing changes. |
+| `POST` | `/api/moves/<file>/import` | `{ "passphrase", "leaveOut": ["<plugin>", …] }` | Progress, then `{ "result": { "bot", "notes" } }`: the bot's id, and what the owner should know. The file is removed. |
+| `DELETE` | `/api/moves/<file>` | | `{ "ok": true }` |
+| `POST` | `/api/profiles/<id>/back` | | `Profile`: a moved bot, back to run here. 400 for a bot that hasn't moved. |
+
+- **A file** is named by 32 hex characters. One that isn't here, or was made or sent more than an hour ago, gets 404, "That file isn't here. Files are kept for an hour."
+- **A wrong passphrase,** or a damaged file, gets 400, "The passphrase is wrong, or the file is damaged."
+- **The import** refuses, with 409 and the reasons, what the preview's `blocks` name, and each plugin with a `problem` that `leaveOut` doesn't name. One that fails partway removes what it made, and the file stays for another try.
+- **Progress** is NDJSON, `application/x-ndjson`, and its status is 200 once it begins. Each line is a `MoveStep`, `{ "step", "done"?, "of"? }`: `plugins`, `chats`, `library`, and `records`, then a plugin's name for its own part, then `done`. `done` counts what's finished of `of`. The last line is `{ "result": … }`, or `{ "error": "<message>", "status": <code> }`, such as 400 for a short passphrase or 409 for a bot that moved already. A blank line every 15 seconds keeps a quiet step's connection open.
+
+`MoveCounts`, `MoveStep`, and `MovePreview` are in the [server API's types](/sdk/reference/server-api/#types).
+
+The `fxbot bot` [commands](/docs/reference/commands/#fxbot-bot) call these routes, with `curl -T <file>` to send a file.
 
 ## Outside /api
 

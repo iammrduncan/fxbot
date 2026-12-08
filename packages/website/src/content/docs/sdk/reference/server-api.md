@@ -22,6 +22,9 @@ Every call returns a promise, unless its row says it is synchronous. A call that
 | `profiles.skills(id)` | The skills the bot has, for a `$` and `/` picker, then the commands of the plugins on for it, with `command: true` | `BotSkill[]` |
 | `profiles.sessions(id, query?)` | The bot's past sessions, newest first by their last message: its own chats that ended, and the sessions plugins started for it, each with something said in it, but its current chat. `query` takes `before`, the `next` of the page before, and `limit`, 20 by default and at most 50. Since 0.15.0. | `{ sessions: PastSession[], next: string \| null }` |
 | `profiles.session(id, session)` | One of them, with `handoff`, the summary an own chat began from, when it was kept. Throws 404 for a session that isn't one of the bot's past sessions. Since 0.15.0. | `PastSession` |
+| `profiles.exportCounts(id)` | What the bot's file would hold: chats, messages, memories, and library items with their bytes. Since 0.15.0. | `MoveCounts` |
+| `profiles.export(id, passphrase, progress?)` | Moves the bot to another fxbot: stops its turns, and makes its file, locked with `passphrase`, at least 12 characters, calling `progress` with each step. Then the bot is moved: its `movedAt` is set, it runs no turns, and every plugin counts it as off. See [Moving a bot](#moving-a-bot). Since 0.15.0. | `{ file, size, name }` |
+| `profiles.back(id)` | A moved bot, back to run here as before. Throws 400 for a bot that hasn't moved. Since 0.15.0. | `Profile` |
 
 The fields of a bot:
 
@@ -68,7 +71,7 @@ Other keys are ignored. An update also takes `pinned` and `teamMemories`:
 
 | Call | What it does | Returns |
 | --- | --- | --- |
-| `send(id, message, options?)` | Sends a message to the bot. It resolves once libfx has stored the prompt. The reply arrives on the stream. With `{ session }`, the owner's message goes to one of the bot's past sessions, since 0.15.0: it waits for a turn running there to end, and runs alone, with the tools offered in `"past"`. It throws 409, saying why, for a session that can't be written in, such as one that ran on another provider. | `{ messageId, sessionId }` |
+| `send(id, message, options?)` | Sends a message to the bot. It resolves once libfx has stored the prompt. The reply arrives on the stream. With `{ session }`, the owner's message goes to one of the bot's past sessions, since 0.15.0: it waits for a turn running there to end, and runs alone, with the tools offered in `"past"`. It throws 409, saying why, for a session that can't be written in, such as one that ran on another provider, and since 0.15.0 for a bot that moved to another fxbot, or is being exported. | `{ messageId, sessionId }` |
 | `stream(id, cursor = 0, session?)` | Every line of the bot's chat from `cursor` on, as NDJSON, then each new line. Cancel the stream to stop it. When the chat starts over, by a provider switch or a plugin's `startOver`, the stream ends with `{"type":"moved","sessionId":"<new>"}`. `session` is the session `cursor` is in: one the chat has moved from answers that line alone. | `ReadableStream<Uint8Array>` |
 | `streamEnd(id)` | The cursor of the newest line in the bot's chat, 0 for none. A stream opened after it replays up to that cursor, then follows. | `number` |
 | `sessionStream(id, session, cursor = 0)` | One of the bot's past sessions, as `stream` gives its chat. A past session never moves. Since 0.15.0. | `ReadableStream<Uint8Array>` |
@@ -164,6 +167,25 @@ A new Vercel account with one team gets that team. Vercel's and Hugging Face's s
 - A change to memory search's fields starts filling in vectors again, in the background.
 
 `settings.embedding()` gives the model in use, or `null` when vectors are off or the embedder doesn't answer, the fill-in's last `error`, and the counts. fxbot's server adds `local`, `switching`, and `canSwitch`, which make an `EmbeddingStatus`.
+
+## Moving a bot
+
+A bot moves to another fxbot on the same release as one file. `profiles.export` makes it on the old fxbot, and `moves` takes it on the new one. Since 0.15.0.
+
+| Call | What it does | Returns |
+| --- | --- | --- |
+| `moves.upload(body)` | Writes a file, an `AsyncIterable<Uint8Array>` such as a request, into `<data>/moves`, as it comes | `{ file, size }` |
+| `moves.download(file)` | Where an export's file is, for a server to send, with its size and its name for the download, such as `ada-2026-12-08.fxbot` | `{ path, size, name }` |
+| `moves.remove(file)` | Removes a file | nothing |
+| `moves.preview(file, passphrase)` | Reads the file's start: what it brings, and what stops it. Nothing changes. | `MovePreview` |
+| `moves.import(file, passphrase, { leaveOut }?, progress?)` | Imports the bot, calling `progress` with each step, then removes the file. The bot is on at once. `leaveOut` names plugins whose parts stay behind. | `{ bot, notes }` |
+
+- **A file** is 32 hex characters. Files are removed an hour after they were made or sent, and an export's once downloaded, as fxbot's server does after `download`. An unknown one throws 404.
+- **The passphrase** is never kept. A wrong one, or a damaged file, throws 400, "The passphrase is wrong, or the file is damaged."
+- **The import refuses,** with 409, when the preview has `blocks`: the file is from another release, with other migrations, or another Workflow schema, or this fxbot has the bot already and it isn't a moved copy, which the import replaces. It refuses too for each plugin with a `problem` that `leaveOut` doesn't name: not added, at another version, or the plugin's own `bot.import` said so, as the computer does when it isn't set up.
+- **What the import keeps:** the bot's id, its chats' ids, and its providers' ids, so its chats carry on, and its library items' ids, or an item with the same bytes, whose old id becomes another name for it. Its messages, memories, and pills get new ids, which `bot.import` maps for each plugin.
+- **A failed import** removes what it made: the bot and its rows, its runs, the library items and names it added, and the providers, MCP servers, and skills. Plugins' rows stay, and a second import replaces them.
+- **An export** that fails leaves the bot as it was, and removes the half-made file. A plugin's `bot.export` that throws fails it.
 
 ## Library
 
@@ -299,6 +321,7 @@ type Profile = Fields & {
   pinned: boolean;
   isDefault: boolean; // Settings' defaultProfile is this bot
   teamMemories: boolean; // since 0.15.0: it reads and saves the team's memories
+  movedAt: string | null; // since 0.15.0: when it moved to another fxbot, which it runs on now; it runs nothing here
 };
 
 type Message = { text: string; messageId: string; files?: Upload[] };
@@ -317,6 +340,23 @@ type PastSession = {
   handoff?: string; // from profiles.session: the summary an own chat began from
 };
 type Upload = { name: string; type: string; url?: string; data?: string }; // data: base64 on the way in
+
+// Moving a bot, since 0.15.0.
+type MoveStep = { step: string; done?: number; of?: number }; // plugins, chats, library, records, a plugin's name, done
+type MoveCounts = { chats: number; messages: number; memories: number; items: number; bytes: number };
+type MovePreview = {
+  bot: { id: string; name: string };
+  made: string; // when the file was made
+  fxbot: string; // the release that made it
+  counts: MoveCounts;
+  blocks: string[]; // what stops the import
+  replaces: boolean; // the bot is here, moved away: the import takes its place
+  providers: { id: string; name: string; kind: string; here: boolean; signIn: boolean }[]; // signIn: sign in again here
+  servers: { name: string; here: boolean }[];
+  skills: { name: string; here: boolean }[];
+  plugins: { name: string; problem?: string; parts: string[] }[]; // a problem stops the import, unless left out
+  notes: string[];
+};
 
 type Provider = {
   id: string;
