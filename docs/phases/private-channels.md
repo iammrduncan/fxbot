@@ -2,7 +2,7 @@
 
 A Discord server often has public channels and private ones, such as a channel for members only. What's said in a private channel must not leak into what a bot says in the public ones: not through its memories, its dreams, its chat history, or anything else it keeps.
 
-- **Two bots, one Discord app.** A public bot answers in the public channels. A **private** bot answers only in the private channels picked for it, and no other bot answers there.
+- **Two bots, one Discord app.** A public bot answers in the public channels. A **private** bot answers only in the private channels picked for it, every message or only when called, as the owner picks for each, and no other bot answers there.
 - **The private bot reads the public one,** never the other way: the public bot's memories, and its conversations in the channels everyone sees. Nothing the private bot does reaches the public bot.
 - **One switch makes a bot private,** in its settings. fxbot then keeps it out of everything bots share: team memories, messages between bots, and chat rooms.
 - **Mostly gateways,** with a small core part: the switch, and reading the other bot.
@@ -21,7 +21,7 @@ The more I think on it, I lean towards two bots for pure isolation, but for [the
 
 1. **One key is enough, and fxbot takes only one.** Today one fxbot holds one Discord app, with one token, and every one of its bots answers through it. Two bots in one server work today: each gets a channel of its own, and the owner picks, in each bot's settings, the channels it answers every message in. But the wall has holes today, listed in [Two bots today](#two-bots-today-the-holes). For example, a message that starts with the public bot's name goes to the public bot even in the private bot's channel, and the private bot answers in a public channel when a message there starts with its name. A second key would only matter for a second fxbot, and nothing would connect the two bots then.
 2. **One bot behind both is a much bigger job.** Every place a bot keeps something would need a label for the wall, and every read would filter on it. That covers its memories, chat history, library, dreams, skills, its computer's files (a second computer, really), its pages, and the data of every plugin, including other people's plugins, which would leak until they learned the label. That's about 1,500 to 2,500 lines and a break in the plugin API. A bot that forgets the label in one place leaks. See [One bot behind both](#one-bot-behind-both-what-it-would-take).
-3. **Two bots, with the private one reading the public one,** is this phase: about 340 lines. Two bots already share none of their memories, chats, library, dreams, skills, or computers. The work is closing the paths between them, and adding the one-way read.
+3. **Two bots, with the private one reading the public one,** is this phase: about 360 lines. Two bots already share none of their memories, chats, library, dreams, skills, or computers. The work is closing the paths between them, and adding the one-way read.
 
 ## 0. Core or plugin
 
@@ -226,9 +226,13 @@ Ada's memories come from all of her chats, her own chat with the owner included.
 ### The wall in gateways
 
 A place a private bot is given is walled: it's that bot's alone.
-- **A private bot answers only in its places:** the channels picked for it under **Discord channels**, where it answers every message, and the owner's own chats with it (its channel, and the direct messages). Its name in any other channel routes nothing to it, and it's never the bot a mention falls back to: `mainOf` skips private bots in shared places.
+- **A private bot answers only in its places:** the channels picked for it under **Discord channels**, and the owner's own chats with it (its channel, and the direct messages). Its name in any other channel routes nothing to it, and it's never the bot a mention falls back to: `mainOf` skips private bots in shared places.
+- **Every message, or only when called** (decided, question 5). A channel picked for a private bot starts at every message, as picking a channel does today. The owner's `/mentions` there switches it to calls only, and `/listen` back, and the bot's **Discord channels** shows which, with a switch. The channel stays walled either way:
+  - **Every message:** the private bot answers each one.
+  - **Only when called:** it answers `@Eve …`, `Eve, …`, a mention of the app, or a reply to one of its messages. The rest is kept as context for its next call, as in any channel.
+  - **Kept in gateways' `listening`,** with a new column, `every`. Today `/mentions` deletes the place's row. In a walled place it sets `every` to false and keeps the row, so the place stays the private bot's.
 - **No other bot answers in its places:**
-  - A message there that starts with another bot's name goes to the private bot, as any other message there does.
+  - A message there that starts with another bot's name is the private bot's: it answers it when it answers every message there, and keeps it as context when it answers only calls.
   - The owner's `/listen` there for another bot is refused: "#members is Eve's, who is private."
   - `gateways_move` into it is refused, as it is today for a channel another bot answers every message in.
 - **Walling a place ends the other bots' conversations there,** as `/fresh` does, and unmarks them shared, so no private bot reads them through `chat_history`.
@@ -253,7 +257,7 @@ A place a private bot is given is walled: it's that bot's alone.
 - **What stays the app's:**
   - Typing still shows as the app, since Discord has no typing for a webhook.
   - A command's answer, shown to one person, comes from the app.
-- **Nothing changes for routing.** Every message in a walled channel goes to its bot, so a reply to the webhook's message, which isn't a reply to the app, needs no handling. `recent` already leaves webhooks' messages out of the earlier messages, as it does the app's.
+- **A reply to the webhook's message is a call.** That matters in a channel set to calls only. Today `mentioned` checks only the app's own account (`plugins/discord/fxbot/server.ts:493`), so it also checks the webhook of a walled channel. `recent` already leaves webhooks' messages out of the earlier messages, as it does the app's.
 - **A channel deleted in Discord** takes its webhook, which is made again at the bot's next message there, as its own channel's is.
 - **Moving the private bot** takes these webhooks, as its own one moves.
 
@@ -294,7 +298,11 @@ alter table profiles add column reads text references profiles on delete set nul
 alter table plugin_sessions add column shared boolean not null default false;
 ```
 
-Gateways, none: its rooms and listening places already say which bot answers where. At its start, it marks its existing rooms shared.
+Gateways, `0005_listening_every.sql`, for a walled place set to calls only:
+```sql
+alter table listening add column every boolean not null default true;
+```
+Its rooms and listening places already say which bot answers where. At its start, it marks its existing rooms shared.
 
 Discord, `0004_walls.sql`: each walled channel's webhook, by channel and bot.
 
@@ -316,7 +324,7 @@ Additions, so no line in `plugin-breaks.json`:
 ### The page
 
 - The bot's settings: the **Private** section, with the switch, **Reads**, and the herdr line.
-- Gateways' **Discord channels**, in a private bot's settings: the wall's line.
+- Gateways' **Discord channels**, in a private bot's settings: the wall's line, and each channel's switch between every message and only when called.
 - A private bot shows a small lock beside its name in the sidebar, so the owner knows which one they're talking to.
 
 ### Docs
@@ -336,11 +344,11 @@ Additions, so no line in `plugin-breaks.json`:
 | --- | --- |
 | Core: migration, store, profile checks, team memories, `memory_search`, `chat_history`'s `of`, the instructions' line, `shared` and `share`, move | about 130 |
 | The page: the Private section, the lock | about 50 |
-| Gateways: the wall, `mainOf`, moves, walling a place, marking rooms shared, the heading, the line in Discord channels | about 70 |
+| Gateways: the wall, `mainOf`, moves, walling a place, every message or only calls, marking rooms shared, the heading, the line and the switch in Discord channels | about 85 |
 | Discord: visibility, for the guard | about 25 |
-| Discord: the private bot's webhooks in its channels, and moving them | about 50 |
+| Discord: the private bot's webhooks in its channels, a reply to one as a call, and moving them | about 55 |
 | Messages and chat rooms | about 15 |
-| **In all** | **about 340**, and the docs |
+| **In all** | **about 360**, and the docs |
 
 ### Not in this phase
 
@@ -353,7 +361,7 @@ Additions, so no line in `plugin-breaks.json`:
 ## 4. Checklist
 
 **The bound:**
-- About 340 lines of code, and the docs.
+- About 360 lines of code, and the docs.
 - Checked on a disposable fxbot on this machine, with its own Postgres, data folder, key, and port. Discord against the stand-in from the gateways checks, with a server that has a public channel and a private one, two people, and the owner. The mock model for the wiring, and one real model for M2's reads.
 - Out of scope: what's under **Not in this phase**.
 
@@ -377,6 +385,7 @@ Additions, so no line in `plugin-breaks.json`:
 - [ ] Walling `#members` ends Ada's conversation there and unmarks it shared.
 - [ ] Eve's replies in `#members` come through her webhook, with her name and face, **Stop**, and a card's buttons. Her name in `#general` routes nothing, and an @mention there goes to Ada.
 - [ ] Opening `#members` again, or turning Eve's switch off, removes her webhook there. A rename and a new look change it.
+- [ ] `/mentions` in `#members`: Eve answers `@Eve …`, `Eve, …`, a mention of the app, and a reply to her webhook's message, and keeps the rest as context. "Ada, …" there stays context. Ada still can't answer there, and `/listen` brings back every message. The switch in Eve's **Discord channels** does the same.
 - [ ] The guard: in a channel `@everyone` can't see, which no bot was given, a call to Ada is refused with the one line, and a call by someone else is kept as context. With Ada picked for it, she answers there.
 - [ ] Moving Eve to another fxbot: `private` comes, and `reads` is cleared when Ada isn't there.
 - [ ] Ada's computer and Eve's: a file in one isn't in the other, and a server listening in one can't be reached from the other. Record how each tried.
@@ -401,3 +410,4 @@ Decided by the owner on 2026-12-08, in the question tool:
 2. **Which channels are behind the wall:** those picked for a private bot, and every channel `@everyone` can't see, through the guard (recommended).
 3. **How the private bot looks in its channels:** with its own name and face, through a webhook in each of them (not the recommended answer, which was writing as the app). About 50 lines in discord. Typing still shows as the app.
 4. **The release:** 0.15.0 (recommended), on `release/0.15.0`, with core's migration 0027. Gateways and discord stay 0.1.0, since neither is released yet. Messages goes to 0.5.0. It reads `private` when fxbot gives it, so its `minFxbot` stays 0.12.0. Chat rooms stays 0.7.0, which is also unreleased.
+5. **When the private bot answers in its channels** (asked the same day, after the plan): the owner picks for each channel, every message or only when called, with `/listen` and `/mentions` or the switch in its **Discord channels** (recommended). A channel picked starts at every message. About 20 lines in gateways and discord, and gateways' migration 0005.
