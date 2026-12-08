@@ -56,6 +56,7 @@ as() { runuser -u "$name" -- env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_B
 untangle() {
   grep -qxF "$marker" "$override" 2>/dev/null || return 1
   grep -vxF "$marker" "$override" | grep -vxF "    volumes: [ \"$run:/run/fxbot-computer\" ]" | grep -vxF "    group_add: [ \"${gid:-}\" ]" >"$override.new" || true
+compose=$install/compose.computer.yaml
   if grep -qvE '^(services:|  fxbot:|[[:space:]]*)$' "$override.new"; then mv "$override.new" "$override"; else rm -f "$override.new" "$override"; fi
 }
 
