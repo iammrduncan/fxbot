@@ -12,17 +12,21 @@
 //   fxbot computer on|off      the computer's engine: the Mac's VM, or Linux's setup as root
 //   fxbot computer exit [wireguard <file> | tailscale <exit node> | isolated | off] [--dns <addresses>]
 //                              where the computers reach the internet from, which the machine (or the Mac's VM) holds
+//   fxbot bot export <name or id> [file]  a bot's file, to import on another fxbot; the bot stops here
+//   fxbot bot import <file>    a bot from another fxbot's file
 //   fxbot uninstall [--purge] [--yes]
 //   fxbot run                  what the service runs, in the foreground
 
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { appendFileSync, chmodSync, closeSync, copyFileSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { homedir, release, setPriority, userInfo } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -847,7 +851,8 @@ const stamp = () => new Date().toISOString().replace(/:/g, "-").replace(/\..*/, 
 
 async function main() {
   const [command = "", ...args] = process.argv.slice(2);
-  if (uid === 0) die("run fxbot as yourself, not root: Postgres doesn't run as root.");
+  // Moving a bot only calls the running fxbot, so it runs as anyone, from a checkout too.
+  if (uid === 0 && command !== "bot") die("run fxbot as yourself, not root: Postgres doesn't run as root.");
   switch (command) {
     case "":
     case "start":
@@ -926,6 +931,8 @@ async function main() {
     case "herdr":
       // The container release's door, which the app doesn't need.
       return console.log("The app runs as you, so the herdr plugin reaches your herdr itself, with nothing to open. herdr is herdr's terminal app, installed as you with: curl -fsSL https://herdr.dev/install.sh | sh. sudo fxbot herdr on is for fxbot in containers on a server.");
+    case "bot":
+      return args[0] === "export" ? botExport(args[1], args[2]) : args[0] === "import" ? botImport(args[1]) : die("fxbot bot export <name or id> [file], or fxbot bot import <file>");
     case "uninstall":
       return uninstall(args);
     case "version":
@@ -933,6 +940,148 @@ async function main() {
     default:
       die(`no such command: ${command}. See the top of ${import.meta.filename}`);
   }
+}
+
+// Moving a bot to another fxbot (docs/_completed/phases/move-a-bot.md), through the running fxbot's API. The file
+// streams to and from disk, so any size goes. deploy/fxbot does the same for the container release.
+let typed: { lines: AsyncIterator<string>; close: () => void } | undefined;
+// A line the owner types, or the next piped one. A passphrase isn't shown as it's typed.
+async function answer(question: string, hidden = false) {
+  if (!typed) {
+    const line = createInterface({ input: process.stdin, terminal: false });
+    typed = { lines: line[Symbol.asyncIterator](), close: () => line.close() };
+  }
+  if (process.stdin.isTTY) process.stdout.write(question);
+  const hide = hidden && process.stdin.isTTY;
+  const echo = () => void spawnSync("stty", ["echo"], { stdio: "inherit" });
+  const interrupted = () => (echo(), process.exit(130));
+  if (hide) spawnSync("stty", ["-echo"], { stdio: "inherit" }), process.once("SIGINT", interrupted);
+  try {
+    const { value, done } = await typed.lines.next();
+    return done ? die("no answer") : value;
+  } finally {
+    if (hide) echo(), process.off("SIGINT", interrupted), process.stdout.write("\n");
+  }
+}
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${address}/api${path}`, init).catch(() => die(`fxbot doesn't answer at ${address}. Start it with: fxbot`));
+  const text = await res.text();
+  let body: { error?: string } | null = null;
+  try {
+    body = JSON.parse(text);
+  } catch {}
+  if (!res.ok || body === null) die(body?.error ?? `fxbot answered HTTP ${res.status}`);
+  return body as T;
+}
+const moveSteps: Record<string, string> = { plugins: "Asking the plugins", chats: "Chats", library: "Library", records: "Records", done: "Done" };
+// A long step: its progress on one line, then what it answers.
+async function progressed<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${address}/api${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => die(`fxbot doesn't answer at ${address}. Start it with: fxbot`));
+  if (!res.ok || !res.body) die(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `fxbot answered HTTP ${res.status}`);
+  const live = process.stderr.isTTY;
+  let rest = "";
+  let last = "";
+  for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (rest + chunk).split("\n");
+    rest = lines.pop()!;
+    for (const line of lines.filter((l) => l.trim())) {
+      const got = JSON.parse(line) as { step?: string; done?: number; of?: number; result?: T; error?: string };
+      if (live) process.stderr.write("\r\x1b[K");
+      if (got.error) die(got.error);
+      if ("result" in got) return got.result as T;
+      const words = `${moveSteps[got.step!] ?? got.step}${got.of ? ` ${Math.min((got.done ?? 0) + 1, got.of)} of ${got.of}` : ""}…`;
+      if (live) process.stderr.write(words);
+      else if (got.step !== last) console.error(words);
+      last = got.step!;
+    }
+  }
+  die("fxbot stopped before it finished. Look at the bot in fxbot before trying again.");
+}
+const sized = (bytes: number) => (bytes < 1 << 20 ? `${Math.ceil(bytes / 1024)} KB` : bytes < 1 << 30 ? `${(bytes / (1 << 20)).toFixed(1)} MB` : `${(bytes / (1 << 30)).toFixed(2)} GB`);
+const some = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+// What a bot's file holds, as the page says it.
+const counted = (c: { chats: number; messages: number; memories: number; items: number; bytes: number }) =>
+  `${some(c.chats, "chat")}, ${some(c.messages, "message")}, ${some(c.memories, "memory", "memories")}, and ${some(c.items, "library item")} (${sized(c.bytes)})`;
+
+async function botExport(who?: string, to?: string) {
+  if (!who) die("name the bot: fxbot bot export <name or id> [file]");
+  const bots = await api<{ id: string; name: string; movedAt: string | null }[]>("/profiles");
+  const found = bots.filter((b) => b.id === who).length ? bots.filter((b) => b.id === who) : bots.filter((b) => b.name.toLowerCase() === who.toLowerCase());
+  if (found.length > 1) die(`${found.length} bots are named ${who}. Name one by its id: ${found.map((b) => b.id).join(", ")}`);
+  const bot = found[0] ?? die(`there's no bot named ${who}. The bots: ${bots.map((b) => b.name).join(", ")}`);
+  if (bot.movedAt) die(`${bot.name} moved to another fxbot already. Bring it back from its chat to export it again.`);
+  const counts = await api<{ chats: number; messages: number; memories: number; items: number; bytes: number }>(`/profiles/${bot.id}/export`);
+  console.log(`${bot.name}: ${counted(counts)}, with what each plugin keeps for it.`);
+  console.log(`Once the file is made, ${bot.name} runs nothing here: its chats, routines, chat apps, calls, and computer stop. If ${bot.name} is in Discord, Discord stops here for every bot, and the other fxbot connects with it.`);
+  const passphrase = await answer("A passphrase for the file, at least 12 characters: ", true);
+  if ((await answer("The passphrase again: ", true)) !== passphrase) die("the two don't match");
+  const made = await progressed<{ file: string; size: number; name: string }>(`/profiles/${bot.id}/export`, { passphrase });
+  const path = resolve(to ?? made.name);
+  const res = await fetch(`${address}/api/moves/${made.file}`);
+  if (!res.ok || !res.body) die(`the file didn't download: HTTP ${res.status}. ${bot.name} is moved; bring it back from its chat to try again.`);
+  await pipeline(Readable.fromWeb(res.body as import("node:stream/web").ReadableStream), createWriteStream(`${path}.part`, { mode: 0o600 }));
+  renameSync(`${path}.part`, path);
+  typed?.close();
+  console.log(`${bot.name}'s file is ${path} (${sized(made.size)}). Import it on the other fxbot with: fxbot bot import <file>, or from New bot › Import a bot.`);
+  console.log("Keep the file and its passphrase as carefully as the bot's keys: together they open both.");
+}
+
+async function botImport(from?: string) {
+  if (!from) die("name the file: fxbot bot import <file>");
+  const path = resolve(from);
+  if (!existsSync(path)) die(`there's no file at ${path}`);
+  const size = statSync(path).size;
+  let sent = 0;
+  const live = process.stderr.isTTY;
+  const body = Readable.from(
+    (async function* () {
+      for await (const chunk of createReadStream(path)) {
+        sent += chunk.length;
+        if (live) process.stderr.write(`\r\x1b[KSending ${Math.floor((100 * sent) / Math.max(1, size))}% of ${sized(size)}…`);
+        yield chunk;
+      }
+    })(),
+  );
+  const up = await api<{ file: string }>("/moves", { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: Readable.toWeb(body) as unknown as ReadableStream, duplex: "half" } as RequestInit);
+  if (live) process.stderr.write("\r\x1b[K");
+  const drop = () => fetch(`${address}/api/moves/${up.file}`, { method: "DELETE" }).catch(() => {});
+  const passphrase = await answer("The file's passphrase: ", true);
+  type Preview = {
+    bot: { name: string };
+    made: string;
+    fxbot: string;
+    counts: { chats: number; messages: number; memories: number; items: number; bytes: number };
+    blocks: string[];
+    replaces: boolean;
+    providers: { name: string; here: boolean; signIn: boolean }[];
+    servers: { name: string; here: boolean }[];
+    skills: { name: string; here: boolean }[];
+    plugins: { name: string; problem?: string; parts: string[] }[];
+    notes: string[];
+  };
+  const res = await fetch(`${address}/api/moves/${up.file}/preview`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ passphrase }) });
+  const p = (await res.json().catch(() => ({}))) as Preview & { error?: string };
+  if (!res.ok) return void (await drop(), die(p.error ?? `fxbot answered HTTP ${res.status}`));
+  const { name } = p.bot;
+  console.log(`${name}, made ${new Date(p.made).toLocaleString()} on fxbot ${p.fxbot}: ${counted(p.counts)}.`);
+  if (p.providers.length) console.log(`Providers: ${p.providers.map((x) => `${x.name}${x.here ? " (here already, kept as it is)" : ""}${x.signIn ? " (sign in again)" : ""}`).join(", ")}.`);
+  const others = [...p.servers, ...p.skills];
+  if (others.length) console.log(`MCP servers and skills: ${others.map((x) => `${x.name}${x.here ? " (here already)" : ""}`).join(", ")}.`);
+  if (p.plugins.length) console.log(`Plugins' parts: ${p.plugins.map((x) => x.name).join(", ")}.`);
+  if (p.replaces) console.log(`${name} moved from here before: this takes its place, with what the file holds.`);
+  for (const note of p.notes) console.log(note);
+  if (p.blocks.length) return void (await drop(), die(p.blocks.join(" ")));
+  const leaveOut: string[] = [];
+  for (const plugin of p.plugins.filter((x) => x.problem)) {
+    console.log(`${plugin.name}: ${plugin.problem}`);
+    if (!/^y/i.test((await answer(`Import ${name} without ${plugin.name}'s part? [y/N] `)).trim())) return void (await drop(), die("nothing was imported"));
+    leaveOut.push(plugin.name);
+  }
+  if (!/^y/i.test((await answer(`Import ${name}, on at once? [y/N] `)).trim())) return void (await drop(), console.log("Nothing was imported."), typed?.close());
+  typed?.close();
+  const done = await progressed<{ bot: string; notes: string[] }>(`/moves/${up.file}/import`, { passphrase, leaveOut });
+  console.log(`${name} is here, and on.`);
+  for (const note of done.notes) console.log(note);
 }
 
 // The computers' exit: where they reach the internet from, which the computer's setup script sets as root, on the

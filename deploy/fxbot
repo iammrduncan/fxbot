@@ -15,6 +15,8 @@
 #   fxbot computer exit [wireguard <file> | tailscale <exit node> | isolated | off] [--dns <addresses>]
 #                              where the computers reach the internet from, which this machine holds; with no way, which
 #   fxbot herdr on [--user <login>] [--read-only] | off  the herdr plugin's door to herdr's agents
+#   fxbot bot export <name or id> [file]  a bot's file, to import on another fxbot; the bot stops here
+#   fxbot bot import <file>    a bot from another fxbot's file
 #   fxbot uninstall [--purge] [--yes]  fxbot off this machine, keeping a backup and the key unless --purge
 set -euo pipefail
 
@@ -665,6 +667,130 @@ uninstall() {
   echo "at each provider.${purge:+ Each device paired at web.fxbot.sh can Forget it, under its devices there.}"
 }
 
+# Moving a bot to another fxbot (docs/_completed/phases/move-a-bot.md), through the running fxbot's API on this
+# machine. The file goes with curl, any size, and Node in fxbot's container reads the JSON. deploy/app/fxbot.ts does the
+# same in the app. The JavaScript here is in single quotes, so it has no apostrophes. It ends well even when it fails,
+# saying why on stderr and printing nothing: podman's compose adds a line of its own when a command ends otherwise.
+api=http://127.0.0.1:${FXBOT_PORT:-8787}/api
+# Each script starts with what a bot's file holds, as the page says it.
+js_counted='
+  const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const sized = (b) => (b < 1 << 20 ? `${Math.ceil(b / 1024)} KB` : b < 1 << 30 ? `${(b / (1 << 20)).toFixed(1)} MB` : `${(b / (1 << 30)).toFixed(2)} GB`);
+  const counted = (c) => `${some(c.chats, "chat")}, ${some(c.messages, "message")}, ${some(c.memories, "memory", "memories")}, and ${some(c.items, "library item")} (${sized(c.bytes)})`;
+'
+node_js() { compose exec -T fxbot node -e "$js_counted$1" "${@:2}"; }
+bar() { if [ -t 2 ]; then echo --progress-bar; else echo --silent; fi; }
+# A long step's NDJSON on stdin: its progress on stderr, then its result's fields named, one a line, or the error.
+moving() {
+  node_js '
+    const [live, ...fields] = process.argv.slice(1);
+    const words = { plugins: "Asking the plugins", chats: "Chats", library: "Library", records: "Records", done: "Done" };
+    let last = "", ended = false;
+    require("readline").createInterface({ input: process.stdin }).on("line", (line) => {
+      if (!line.trim() || ended) return;
+      let got;
+      try { got = JSON.parse(line); } catch { got = { error: line }; }
+      if (live === "1") process.stderr.write("\r\x1b[K");
+      if (got.error) { ended = true; return void console.error(`fxbot: ${got.error}`); }
+      if ("result" in got) { ended = true; console.log("done"); for (const f of fields) console.log([].concat(got.result[f] ?? "").join("\n")); return; }
+      const said = `${words[got.step] ?? got.step}${got.of ? ` ${Math.min((got.done ?? 0) + 1, got.of)} of ${got.of}` : ""}...`;
+      if (live === "1") process.stderr.write(said); else if (got.step !== last) console.error(said);
+      last = got.step;
+    }).on("close", () => {
+      if (!ended) console.error("fxbot: fxbot stopped before it finished. Look at the bot in fxbot before trying again.");
+    });
+  ' "$([ -t 2 ] && echo 1 || echo 0)" "$@"
+}
+# The passphrase, then the parts to leave out, a line each, as a request's JSON.
+asked() { node_js 'const [passphrase, ...leaveOut] = require("fs").readFileSync(0, "utf8").split("\n"); process.stdout.write(JSON.stringify({ passphrase, leaveOut: leaveOut.filter(Boolean) }));'; }
+secret() {
+  local value
+  read -rsp "$1" value || die "no answer"
+  [ ! -t 0 ] || echo >&2
+  printf '%s' "$value"
+}
+sized() { numfmt --to=iec --suffix=B "$1" 2>/dev/null || echo "$1 bytes"; }
+
+bot_export() {
+  local who=$1 to=$2 found id name pass made file size to_name
+  [ -n "$who" ] || die "name the bot: fxbot bot export <name or id> [file]"
+  found=$(curl -fsS "$api/profiles" | node_js '
+    const who = process.argv[1], bots = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    let found = bots.filter((b) => b.id === who);
+    if (!found.length) found = bots.filter((b) => b.name.toLowerCase() === who.toLowerCase());
+    const no = (why) => (console.error(`fxbot: ${why}`), process.exit(0));
+    if (found.length > 1) no(`${found.length} bots are named ${who}. Name one by its id: ${found.map((b) => b.id).join(", ")}`);
+    if (!found.length) no(`there is no bot named ${who}. The bots: ${bots.map((b) => b.name).join(", ")}`);
+    if (found[0].movedAt) no(`${found[0].name} moved to another fxbot already. Bring it back from its chat to export it again.`);
+    console.log(found[0].id);
+    console.log(found[0].name);
+  ' "$who") || die "fxbot doesn't answer at $api. See: fxbot status"
+  [ -n "$found" ] || exit 1
+  { read -r id; read -r name; } <<<"$found"
+  curl -fsS "$api/profiles/$id/export" | node_js '
+    const c = JSON.parse(require("fs").readFileSync(0, "utf8")), name = process.argv[1];
+    console.log(`${name}: ${counted(c)}, with what each plugin keeps for it.`);
+  ' "$name"
+  echo "Once the file is made, $name runs nothing here: its chats, routines, chat apps, calls, and computer stop. If $name is in Discord, Discord stops here for every bot, and the other fxbot connects with it."
+  pass=$(secret "A passphrase for the file, at least 12 characters: ")
+  [ "$(secret "The passphrase again: ")" = "$pass" ] || die "the two don't match"
+  made=$(printf '%s\n' "$pass" | asked | curl -sS -N -H 'content-type: application/json' --data-binary @- "$api/profiles/$id/export" | moving file name size) || exit 1
+  { read -r ok; read -r file; read -r to_name; read -r size; } <<<"$made"
+  [ "$ok" = done ] || exit 1
+  to=${to:-$to_name}
+  [[ $to == /* ]] || to=$from_here/$to
+  (umask 077 && curl -fS "$(bar)" -o "$to.part" "$api/moves/$file") || die "the file didn't download. $name is moved; bring it back from its chat to try again."
+  mv "$to.part" "$to"
+  [ -z "${SUDO_UID:-}" ] || chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$to"
+  echo "$name's file is $to ($(sized "$size")). Import it on the other fxbot with: fxbot bot import <file>, or from New bot › Import a bot."
+  echo "Keep the file and its passphrase as carefully as the bot's keys: together they open both."
+}
+
+bot_import() {
+  local from=$1 sent file pass shown name leave=() problems=() line plugin problem yes notes
+  [ -n "$from" ] || die "name the file: fxbot bot import <file>"
+  [[ $from == /* ]] || from=$from_here/$from
+  [ -f "$from" ] || die "there's no file at $from"
+  sent=$(curl -S "$(bar)" -T "$from" -H 'content-type: application/octet-stream' "$api/moves") || die "fxbot doesn't answer at $api. See: fxbot status"
+  file=$(printf '%s' "$sent" | node_js 'let x = {}; try { x = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch {} if (x.file) console.log(x.file); else console.error(`fxbot: ${x.error ?? "fxbot took no file"}`);') || exit 1
+  [ -n "$file" ] || exit 1
+  drop() { curl -fsS -X DELETE "$api/moves/$file" >/dev/null 2>&1 || true; }
+  pass=$(secret "The file's passphrase: ")
+  # What it brings, on stderr; on stdout, its name, then each plugin with a problem.
+  shown=$(printf '%s\n' "$pass" | asked | curl -sS -H 'content-type: application/json' --data-binary @- "$api/moves/$file/preview" | node_js '
+    const p = JSON.parse(require("fs").readFileSync(0, "utf8")), say = (line) => console.error(line);
+    if (p.error) { say(`fxbot: ${p.error}`); process.exit(0); }
+    say(`${p.bot.name}, made ${new Date(p.made).toLocaleString()} on fxbot ${p.fxbot}: ${counted(p.counts)}.`);
+    if (p.providers.length) say(`Providers: ${p.providers.map((x) => `${x.name}${x.here ? " (here already, kept as it is)" : ""}${x.signIn ? " (sign in again)" : ""}`).join(", ")}.`);
+    const others = [...p.servers, ...p.skills];
+    if (others.length) say(`MCP servers and skills: ${others.map((x) => `${x.name}${x.here ? " (here already)" : ""}`).join(", ")}.`);
+    if (p.plugins.length) say(`Plugin parts: ${p.plugins.map((x) => x.name).join(", ")}.`);
+    if (p.replaces) say(`${p.bot.name} moved from here before: this takes its place, with what the file holds.`);
+    for (const note of p.notes) say(note);
+    if (p.blocks.length) { say(`fxbot: ${p.blocks.join(" ")}`); process.exit(0); }
+    console.log(p.bot.name);
+    for (const x of p.plugins) if (x.problem) console.log(`${x.name}\t${x.problem}`);
+  ') || { drop; exit 1; }
+  [ -n "$shown" ] || { drop; exit 1; }
+  name=$(head -n 1 <<<"$shown")
+  mapfile -t problems < <(tail -n +2 <<<"$shown")
+  for line in "${problems[@]}"; do
+    [ -n "$line" ] || continue
+    IFS=$'\t' read -r plugin problem <<<"$line"
+    echo "$plugin: $problem"
+    read -rp "Import $name without $plugin's part? [y/N] " yes || yes=
+    [[ $yes == [yY]* ]] || { drop; die "nothing was imported"; }
+    leave+=("$plugin")
+  done
+  read -rp "Import $name, on at once? [y/N] " yes || yes=
+  [[ $yes == [yY]* ]] || { drop; echo "Nothing was imported."; return; }
+  notes=$(printf '%s\n' "$pass" "${leave[@]}" | asked | curl -sS -N -H 'content-type: application/json' --data-binary @- "$api/moves/$file/import" | moving notes) || exit 1
+  [ "$(head -n 1 <<<"$notes")" = done ] || exit 1
+  notes=$(tail -n +2 <<<"$notes" | grep -v '^$' || true)
+  echo "$name is here, and on."
+  [ -z "$notes" ] || echo "$notes"
+}
+
 case ${1:-} in
   up) start ;;
   down) compose down ;;
@@ -700,9 +826,16 @@ case ${1:-} in
   embedder) embedder "${2:-}" ;;
   computer) computer "${@:2}" ;;
   herdr) herdr_door "${@:2}" ;;
+  bot)
+    case ${2:-} in
+      export) bot_export "${3:-}" "${4:-}" ;;
+      import) bot_import "${3:-}" ;;
+      *) die "fxbot bot export <name or id> [file], or fxbot bot import <file>" ;;
+    esac
+    ;;
   uninstall) uninstall "${@:2}" ;;
   *)
-    sed -n '6,16p' "$0" | sed 's/^# //'
+    sed -n '6,20p' "$0" | sed 's/^# //'
     exit 1
     ;;
 esac
