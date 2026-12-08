@@ -102,6 +102,11 @@ export default async function setup(fx: PluginApi) {
     if (secret) hooks.set(row.bot, { ...row, token: secret });
   }
   const seen = new Map((await fx.sql<{ channel: string; message_id: string }[]>`select channel, message_id from seen`).map((r) => [r.channel, r.message_id]));
+  // When a bot moved to another fxbot with this app, which connects there now: Discord stays stopped here until the
+  // owner connects again (fxbot 0.15.0).
+  let stoppedFor: { name: string; at: Date } | null = (await fx.sql<{ name: string; at: Date }[]>`select name, at from stopped`)[0] ?? null;
+  const stoppedWords = () =>
+    `Stopped on ${new Date(stoppedFor!.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}: **${stoppedFor!.name}** moved to another fxbot, which connects to Discord with this app now. An app connects to one fxbot at a time, so connect again here only once the other doesn't use it.`;
   let owner: string | null = null;
   let dm: string | null = null;
   // Tokens are in the addresses of webhooks and of answers to presses, so they're taken out of anything that could
@@ -168,6 +173,7 @@ export default async function setup(fx: PluginApi) {
     [ws, app, me, problem, full, session, ready, dm, pause, identified] = [null, null, null, "", true, null, false, null, second, 0];
     guilds.clear();
     if (!token()) return void (problem = "Make an app in Discord's Developer Portal, and paste its bot's token in Settings › Plugins › discord.");
+    if (stoppedFor) return void (problem = stoppedWords());
     for (let wait = second; mine === generation && !fx.signal.aborted; wait = Math.min(wait * 2, 5 * minute)) {
       try {
         let got = await rest<Application>("GET", "/applications/@me");
@@ -749,7 +755,7 @@ export default async function setup(fx: PluginApi) {
   }
 
   function status() {
-    if (!app || !me || !ready) return { connected: false, problem: problem || "Connecting to Discord…" };
+    if (!app || !me || !ready) return { connected: false, problem: problem || "Connecting to Discord…", ...(stoppedFor ? { stopped: true } : {}) };
     const servers = owned();
     const notes = [
       app.bot_public && "Public Bot is on, so anyone could add this bot to a server. Turn it off on the Bot page",
@@ -761,10 +767,56 @@ export default async function setup(fx: PluginApi) {
     return { connected: true, as: `@${me.username}${servers[0] ? ` in ${servers[0].name}` : ""}`, ...(notes.length ? { problem: `${notes.join(". ")}.` } : {}) };
   }
 
+
+  // A bot moving to another fxbot takes its webhook, and this app when the bot is in Discord: the other fxbot connects
+  // with its token, and this one stops, since an app's messages reach every fxbot connected with it (fxbot 0.15.0).
+  fx.on("bot.export", async ({ bot, parts }) => {
+    const hook = hooks.get(bot);
+    const carried = token() && fx.bots.on(bot) ? token() : null;
+    if (!hook && !carried) return;
+    parts.discord = { webhook: hook ? { channel: hook.channel, id: hook.id, token: hook.token } : null, token: carried };
+    if (!carried) return;
+    const { name } = await fx.bots.get(bot);
+    [stoppedFor] = await fx.sql<{ name: string; at: Date }[]>`insert into stopped (name) values (${name})
+      on conflict (only_one) do update set name = excluded.name, at = now() returning name, at`;
+    ++generation;
+    ws?.close(1000);
+    [ws, app, me, ready, problem] = [null, null, null, false, stoppedWords()];
+    fx.log(`Stopped: ${name} moved to another fxbot with this Discord app.`);
+  });
+  fx.on("bot.import", async ({ bot, parts, preview, notes }) => {
+    const part = (await parts.discord?.()) as { webhook: Omit<Hook, "bot"> | null; token: string | null } | undefined;
+    if (!part) return;
+    if (preview) {
+      if (part.token && (!token() || stoppedFor)) notes.push("Discord here connects with the Discord app it brings.");
+      else if (part.token && token() !== part.token) notes.push("Discord here keeps its own app, so it answers in a channel of its own there.");
+      return;
+    }
+    const old = hooks.get(bot);
+    if (old) await fx.secrets.set(`webhook-${old.id}`, null);
+    await fx.sql`delete from webhooks where bot = ${bot}`;
+    hooks.delete(bot);
+    if (part.webhook) {
+      await fx.sql`insert into webhooks (bot, channel, id) values (${bot}, ${part.webhook.channel}, ${part.webhook.id})`;
+      await fx.secrets.set(`webhook-${part.webhook.id}`, part.webhook.token);
+      hooks.set(bot, { bot, ...part.webhook });
+    }
+    // The app comes with the bot when Discord here has none, or has this app stopped for a bot that moved away before.
+    if (!part.token || (token() && !(stoppedFor && token() === part.token))) return;
+    await fx.sql`delete from stopped`;
+    stoppedFor = null;
+    if (token() === part.token) void connect();
+    else await fx.configure({ token: part.token });
+  });
   const gateway: Gateway = {
     label: "Discord",
     missing: () => (token() ? [] : ["token"]),
     status,
+    async resume() {
+      await fx.sql`delete from stopped`;
+      stoppedFor = null;
+      void connect();
+    },
     pairing: () => ({
       steps: [
         "1. Make a server in Discord for your bots: **Add a Server › Create My Own**.",

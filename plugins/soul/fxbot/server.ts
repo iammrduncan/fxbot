@@ -123,4 +123,29 @@ export default async function setup(fx: PluginApi) {
     }
     return json({ started: true });
   });
+
+  // A bot moving to another fxbot takes its soul and its versions (fxbot 0.15.0).
+  // Rows go as JSON, and come back without the ids this fxbot counts itself.
+  type Moved = Record<string, unknown>;
+  const asRows = async (query: PromiseLike<readonly object[]>) => ((await query) as { row: Moved }[]).map((r) => r.row);
+  const putRows = async (sql: Pick<typeof fx.sql, "unsafe">, table: string, rows: Moved[]) => {
+    if (!rows.length) return;
+    const cols = Object.keys(rows[0]).map((c) => `"${c}"`).join(", ");
+    await sql.unsafe(`insert into ${table} (${cols}) select ${cols} from jsonb_populate_recordset(null::${table}, $1::text::jsonb)`, [JSON.stringify(rows)]);
+  };
+  fx.on("bot.export", async ({ bot, parts }) => {
+    const souls = await asRows(fx.sql`select to_jsonb(s) as row from souls s where bot = ${bot}`);
+    const versions = await asRows(fx.sql`select to_jsonb(v) - 'id' as row from versions v where bot = ${bot} order by id`);
+    if (souls.length || versions.length) parts.soul = { souls, versions };
+  });
+  fx.on("bot.import", async ({ bot, parts, preview }) => {
+    const part = (await parts.soul?.()) as { souls: Moved[]; versions: Moved[] } | undefined;
+    if (preview || !part) return;
+    await fx.sql.begin(async (sql) => {
+      await sql`delete from souls where bot = ${bot}`;
+      await sql`delete from versions where bot = ${bot}`;
+      await putRows(sql, "souls", part.souls);
+      await putRows(sql, "versions", part.versions);
+    });
+  });
 }

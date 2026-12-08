@@ -1,11 +1,11 @@
 {
   "name": "chat-rooms",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "Rooms where several of your bots talk with you: tag a bot with @, bots hand work to each other, and each room keeps memories of its own and starts over from a summary.",
   "license": "Apache-2.0",
   "extensions": {
     "sh.fxbot": {
-      "minFxbot": "0.12.0",
+      "minFxbot": "0.15.0",
       "server": "./fxbot/server.ts",
       "page": "./fxbot/page.js",
       "migrations": "./fxbot/migrations",

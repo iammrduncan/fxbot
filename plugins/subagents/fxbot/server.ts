@@ -486,6 +486,29 @@ export default async function setup(fx: PluginApi) {
   });
 
   // Unloading, for an update, a switch, or fxbot stopping, cuts off the ones working, as a restart does.
+
+  // A bot moving to another fxbot takes its subagents' records (fxbot 0.15.0). The move stopped the ones working.
+  // Rows go as JSON, and come back without the ids this fxbot counts itself.
+  type Moved = Record<string, unknown>;
+  const asRows = async (query: PromiseLike<readonly object[]>) => ((await query) as { row: Moved }[]).map((r) => r.row);
+  const putRows = async (sql: Pick<typeof fx.sql, "unsafe">, table: string, rows: Moved[]) => {
+    if (!rows.length) return;
+    const cols = Object.keys(rows[0]).map((c) => `"${c}"`).join(", ");
+    await sql.unsafe(`insert into ${table} (${cols}) select ${cols} from jsonb_populate_recordset(null::${table}, $1::text::jsonb)`, [JSON.stringify(rows)]);
+  };
+  fx.on("bot.export", async ({ bot, parts }) => {
+    const rows = await asRows(fx.sql`select to_jsonb(s) - 'id' as row from subagents s where bot = ${bot} order by id`);
+    if (rows.length) parts.subagents = rows;
+  });
+  fx.on("bot.import", async ({ bot, parts, preview }) => {
+    const rows = (await parts.subagents?.()) as Moved[] | undefined;
+    if (preview || !rows) return;
+    const stopped = { state: "stopped", stopped_by: "restart", ended: "It was cut off when its bot moved to another fxbot.", ended_at: new Date().toISOString() };
+    await fx.sql.begin(async (sql) => {
+      await sql`delete from subagents where bot = ${bot}`;
+      await putRows(sql, "subagents", rows.map((r) => (r.state === "working" ? { ...r, ...stopped } : r)));
+    });
+  });
   return () => {
     clearTimeout(first);
     clearInterval(timer);

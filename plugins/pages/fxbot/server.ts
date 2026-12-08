@@ -339,4 +339,34 @@ export default async function setup(fx: PluginApi) {
     const answer = await revise(id, { bot: page.bot, session: (await newest(id)).session }, row.title, row.type, row.text);
     return answer.startsWith("Saved") ? Response.json({ ok: true }) : Response.json({ error: answer }, { status: 409 });
   });
+
+  // A bot moving to another fxbot takes its pages, each with its versions and what it saved (fxbot 0.15.0). A page's id
+  // is its library item's, which the move keeps, or makes another name for.
+  // Rows go as JSON, and come back without the ids this fxbot counts itself.
+  type Moved = Record<string, unknown>;
+  const asRows = async (query: PromiseLike<readonly object[]>) => ((await query) as { row: Moved }[]).map((r) => r.row);
+  const putRows = async (sql: Pick<typeof fx.sql, "unsafe">, table: string, rows: Moved[]) => {
+    if (!rows.length) return;
+    const cols = Object.keys(rows[0]).map((c) => `"${c}"`).join(", ");
+    await sql.unsafe(`insert into ${table} (${cols}) select ${cols} from jsonb_populate_recordset(null::${table}, $1::text::jsonb)`, [JSON.stringify(rows)]);
+  };
+  fx.on("bot.export", async ({ bot, parts }) => {
+    const pages = await asRows(fx.sql`select to_jsonb(p) as row from pages p where bot = ${bot}`);
+    if (!pages.length) return;
+    parts.pages = {
+      pages,
+      versions: await asRows(fx.sql`select to_jsonb(v) as row from versions v join pages p on p.id = v.page where p.bot = ${bot}`),
+      saved: await asRows(fx.sql`select to_jsonb(s) as row from saved s join pages p on p.id = s.page where p.bot = ${bot}`),
+    };
+  });
+  fx.on("bot.import", async ({ bot, parts, preview }) => {
+    const part = (await parts.pages?.()) as { pages: Moved[]; versions: Moved[]; saved: Moved[] } | undefined;
+    if (preview || !part) return;
+    await fx.sql.begin(async (sql) => {
+      await sql`delete from pages where bot = ${bot}`;
+      await putRows(sql, "pages", part.pages);
+      await putRows(sql, "versions", part.versions);
+      await putRows(sql, "saved", part.saved);
+    });
+  });
 }

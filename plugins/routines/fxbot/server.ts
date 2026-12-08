@@ -450,6 +450,33 @@ export default async function setup(fx: PluginApi) {
     return json({ ok: true });
   });
 
+
+  // A bot moving to another fxbot takes its routines and their runs, and they go on there at once (fxbot 0.15.0). On
+  // this fxbot the bot is off, so they stop.
+  // Rows go as JSON, and come back without the ids this fxbot counts itself.
+  type Moved = Record<string, unknown>;
+  const asRows = async (query: PromiseLike<readonly object[]>) => ((await query) as { row: Moved }[]).map((r) => r.row);
+  const putRows = async (sql: Pick<typeof fx.sql, "unsafe">, table: string, rows: Moved[]) => {
+    if (!rows.length) return;
+    const cols = Object.keys(rows[0]).map((c) => `"${c}"`).join(", ");
+    await sql.unsafe(`insert into ${table} (${cols}) select ${cols} from jsonb_populate_recordset(null::${table}, $1::text::jsonb)`, [JSON.stringify(rows)]);
+  };
+  fx.on("bot.export", async ({ bot, parts }) => {
+    const routines = await asRows(fx.sql`select to_jsonb(r) as row from routines r where bot = ${bot} order by id`);
+    if (routines.length) parts.routines = { routines, runs: await asRows(fx.sql`select to_jsonb(x) - 'id' as row from runs x join routines r on r.id = x.routine where r.bot = ${bot} order by x.id`) };
+  });
+  fx.on("bot.import", async ({ bot, parts, preview }) => {
+    const part = (await parts.routines?.()) as { routines: Moved[]; runs: Moved[] } | undefined;
+    if (preview || !part) return;
+    await fx.sql.begin(async (sql) => {
+      await sql`delete from routines where bot = ${bot}`;
+      const ids = new Map<number, number>();
+      for (const r of part.routines) ids.set(Number(r.id), (await sql<{ id: number }[]>`select nextval(pg_get_serial_sequence('routines', 'id'))::int as id`)[0].id);
+      await putRows(sql, "routines", part.routines.map((r) => ({ ...r, id: ids.get(Number(r.id)) })));
+      const ended = { state: "stopped", ended_at: new Date().toISOString(), reply: "Its bot moved to another fxbot during it." };
+      await putRows(sql, "runs", part.runs.map((r) => ({ ...r, routine: ids.get(Number(r.routine)), ...(r.state === "running" ? ended : {}) })));
+    });
+  });
   return () => {
     clearTimeout(first);
     clearInterval(timer);

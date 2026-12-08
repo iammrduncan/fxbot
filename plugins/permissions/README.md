@@ -69,6 +69,10 @@ on(listener: (ask: Ask) => void): () => void;  // each card as it opens and as i
 
 `answer` does exactly what the card's button in the app does, and the app's buttons tell `on` too. Read `fx.need("permissions")` at each use, and listen again when it's a new object, since a reload of permissions forgets its listeners.
 
+## Moving a bot
+
+A bot moving to another fxbot takes its mode and the calls it may always make. Its open asks end with the move. Since fxbot 0.15.0.
+
 ## Tables
 
 In the plugin's own schema, `plugin_permissions`, from `fxbot/migrations/0001_permissions.sql`:

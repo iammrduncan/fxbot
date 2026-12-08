@@ -34,6 +34,10 @@ Its skill, `routines`, says when a request is a routine, how to write a task tha
 
 A value outside its range means its default, with a line in the plugin's log.
 
+## Moving a bot
+
+A bot moving to another fxbot takes its routines and their runs. They go on there at once, and stop here, since the bot is off here. A run that was going is stopped. Since fxbot 0.15.0.
+
 ## Tables
 
 In the plugin's own schema, `plugin_routines`, from `fxbot/migrations/0001_routines.sql`:

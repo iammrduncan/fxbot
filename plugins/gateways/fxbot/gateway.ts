@@ -9,8 +9,11 @@ export type Gateway = {
   missing(): string[];
   /** Whether it's connected, as whom ("@fxbot_ada_bot"), and what's wrong, in words for the owner, with **bold** and
    * [links](https://…) as in the steps. A problem while connected, such as a setting the app wants changed, shows under
-   * the connection. */
-  status(): { connected: boolean; as?: string; problem?: string };
+   * the connection. `stopped`: it stopped itself, as Discord does when a bot moves to another fxbot with its app, and
+   * connects again only when the owner presses Connect again, which calls `resume`. */
+  status(): { connected: boolean; as?: string; problem?: string; stopped?: boolean };
+  /** Connects again after it stopped itself. */
+  resume?(): Promise<void>;
   /** How the owner sends a pairing code here: a link that carries it, if the app has one, and the steps, in lines with
    * **bold** and [links](https://…). */
   pairing(code: string): { link?: string; steps: string };

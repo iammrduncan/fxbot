@@ -2,9 +2,11 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
-import { request, type IncomingHttpHeaders } from "node:http";
+import { request, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
 import { tmpdir, userInfo } from "node:os";
 import { join, posix, resolve } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import type { ComputerExit, MachineJob, PluginApi } from "@fxbot/sdk";
 
 // A Linux computer for each bot, in the machine's own container engine, podman or docker, which host/setup.sh runs
@@ -617,11 +619,16 @@ export default async function setup(fx: PluginApi) {
       starting.set(key, (stopping.get(key) ?? Promise.resolve()).catch(() => {}).then(() => start(computer)).then((name) => (used(key), name)).finally(() => starting.delete(key)));
     return starting.get(key)!;
   }
-  async function start({ key, name: title, by }: Computer) {
+  // Whether the engine answers, after checking it again, and waking the Mac's VM, if it doesn't.
+  async function reachable() {
     if (engine.state === "ready" && (await call("GET", "/_ping", { timeout: 3000 }).catch(() => null))?.status !== 200) engine = { ...engine, state: "unreachable" };
     if (engine.state !== "ready") await check();
     if (engine.state !== "ready" && vmSocket) await wake(true);
-    if (engine.state !== "ready") throw new Error(notReady());
+    return engine.state === "ready";
+  }
+  // With `run` false, the computer is made, and left stopped.
+  async function start({ key, name: title, by }: Computer, run = true) {
+    if (!(await reachable())) throw new Error(notReady());
     const name = nameOf(key);
     const info = await inspect(name);
     const whose = info?.Config?.Labels?.["fxbot.install"];
@@ -656,6 +663,7 @@ export default async function setup(fx: PluginApi) {
       });
       if (stale) void prune(tag).catch(() => {});
     }
+    if (!run) return name;
     await json("POST", `/containers/${name}/start`);
     // Its desktop is ready when XFCE has opened the terminal window, a second or two from cold. Before that, the window
     // manager's own windows are still unsettled, and agent-desktop can't list them.
@@ -667,6 +675,101 @@ export default async function setup(fx: PluginApi) {
     return name;
   }
 
+
+  // A bot moving to another fxbot takes its home: when the file reaches it, its computer stops, and /root goes as the
+  // engine's tar, streamed. There, its computer is made, stopped, with the home put in (fxbot 0.15.0). Its browser's
+  // sign-ins are in the home, so they come too.
+  function flow(method: "GET" | "PUT", path: string, body?: AsyncIterable<Uint8Array>) {
+    return new Promise<IncomingMessage>((done, fail) => {
+      const req = request({ socketPath: engine.socket || socket(), path, method, headers: body ? { "content-type": "application/x-tar" } : {} }, done);
+      req.setTimeout(10 * 60_000, () => req.destroy(new Error(`The engine stopped answering ${method} ${path.split("?")[0]}.`)));
+      req.on("error", fail);
+      if (body) pipeline(body, req).catch((error) => req.destroy(error));
+      else req.end();
+    });
+  }
+  const said = async (res: IncomingMessage) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of res) chunks.push(chunk as Buffer);
+    return Buffer.concat(chunks).toString("utf8").trim() || `HTTP ${res.statusCode}`;
+  };
+  fx.on("bot.export", async ({ bot, parts }) => {
+    if (!(await reachable())) {
+      if (fx.bots.on(bot)) throw new Error(`${notReady()} Its home can't come along until it is.`);
+      return;
+    }
+    const name = nameOf(bot);
+    const info = await inspect(name);
+    const whose = info?.Config?.Labels?.["fxbot.install"];
+    if (!info || (whose && whose !== install)) return;
+    parts.home = async () => {
+      await (stopping.get(bot) ?? Promise.resolve()).catch(() => {});
+      last.delete(bot);
+      await call("POST", `/containers/${name}/stop?t=5`, { timeout: 30_000 });
+      const holder = await hold(name);
+      try {
+        const res = await flow("GET", `/containers/${holder}/archive?path=/root`);
+        if ((res.statusCode ?? 0) >= 400) throw new Error(`The engine couldn't read the home: ${await said(res)}`);
+        // The holder goes once the home is read, or its read ends otherwise.
+        res.once("close", () => void call("DELETE", `/containers/${holder}?force=true`, { timeout: 60_000 }).catch(() => {}));
+        return res;
+      } catch (error) {
+        await call("DELETE", `/containers/${holder}?force=true`, { timeout: 60_000 }).catch(() => {});
+        throw error;
+      }
+    };
+  });
+  // A container that only holds a computer's home volume open, for reading or writing the home as an archive. Through
+  // the computer's own container, a stopped one's archive names its files from / on podman and from root/ on Docker,
+  // and podman writes into the container's own files under the volume, which then hides them; through a running
+  // container, both name them root/ and write into the volume.
+  async function hold(name: string) {
+    const holder = `${name}-home`;
+    await call("DELETE", `/containers/${holder}?force=true`);
+    await json("POST", `/containers/create?name=${holder}`, {
+      Image: await image(),
+      Entrypoint: ["sleep"],
+      Cmd: ["3600"],
+      Labels: { "fxbot.install": install },
+      HostConfig: { NetworkMode: "none", Mounts: [{ Type: "volume", Source: name, Target: "/root" }] },
+    });
+    await json("POST", `/containers/${holder}/start`);
+    return holder;
+  }
+  // Another fxbot on this machine, sharing its engine, may hold the bot's computer under the same name: it's left be.
+  async function sharedBy(bot: string) {
+    const name = nameOf(bot);
+    const whose = (await inspect(name))?.Config?.Labels?.["fxbot.install"] ?? (await json("GET", `/volumes/${name}`).catch(() => null))?.Labels?.["fxbot.install"];
+    return whose && whose !== install
+      ? "This machine's engine has the bot's computer from the other fxbot, which shares it. Delete the bot there and restart that fxbot, which removes its computer, or import without its home."
+      : null;
+  }
+  fx.on("bot.import", async ({ bot, parts, preview, problems, notes }) => {
+    if (!parts.home) return;
+    if (preview) {
+      const problem = (await reachable()) ? await sharedBy(bot) : `${notReady()} Set up the computer here first, or import without its home.`;
+      if (problem) problems.push(problem);
+      else notes.push("Its computer's home comes, with its browser's sign-ins.");
+      return;
+    }
+    if (!(await reachable())) throw new Error(notReady());
+    const problem = await sharedBy(bot);
+    if (problem) throw new Error(problem);
+    // A home here by this name, from a try before, or the bot's own coming back, is replaced.
+    const name = nameOf(bot);
+    await call("DELETE", `/containers/${name}?force=true`, { timeout: 60_000 });
+    await call("DELETE", `/volumes/${name}?force=true`);
+    await json("POST", "/volumes/create", { Name: name, Labels: { "fxbot.computer": bot, "fxbot.install": install } });
+    const holder = await hold(name);
+    try {
+      const res = await flow("PUT", `/containers/${holder}/archive?path=/`, Readable.fromWeb((await parts.home()) as import("node:stream/web").ReadableStream<Uint8Array>));
+      if ((res.statusCode ?? 0) >= 400) throw new Error(`The engine couldn't put the home in: ${await said(res)}`);
+      res.resume();
+    } finally {
+      await call("DELETE", `/containers/${holder}?force=true`, { timeout: 60_000 });
+    }
+    await start({ key: bot, by: null }, false);
+  });
   // Skills with files, which a bot read: their files go to /skills/<name> before its next computer call.
   const noted = new Map<string, Set<string>>();
   const folderOf = (skill: string) => `/skills/${skill.replace(/[^\w.-]+/g, "_")}`;

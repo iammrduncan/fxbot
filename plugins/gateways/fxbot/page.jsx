@@ -154,6 +154,13 @@ function App({ app, refresh, bots }) {
     <section className="grid gap-3 rounded-xl border p-3" aria-label={app.label}>
       <h3 className="font-medium">{app.label}</h3>
       <Status app={app} />
+      {app.running && app.status.stopped && (
+        <div>
+          <Button size="sm" variant="outline" onClick={() => act(`resume/${app.name}`)}>
+            Connect again
+          </Button>
+        </div>
+      )}
       {app.owner ? (
         <div className="grid gap-1 text-sm">
           <div className="flex items-center justify-between gap-3">

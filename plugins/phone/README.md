@@ -82,6 +82,10 @@ A bot's settings have a **Phone** section:
 
 A value outside its range means its default, with a line in the plugin's log. The plugin's tab lists the carriers and what each still needs, confirms your number with a call through the default, and lists the last 20 calls.
 
+## Moving a bot
+
+A bot moving to another fxbot takes its voice and call settings, a callback it promised, and its calls' records. A call on with it ends. A call's room stays, since it's a chat room here. The line and the owner's number are each fxbot's own. Since fxbot 0.15.0.
+
 ## Tables
 
 In the plugin's own schema, from `fxbot/migrations/`:

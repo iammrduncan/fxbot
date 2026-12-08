@@ -932,6 +932,40 @@ export default async function setup(fx: PluginApi) {
     return json({ ok: true });
   });
 
+
+  // A bot moving to another fxbot takes its voice and call settings, a callback it promised, and its calls' records
+  // (fxbot 0.15.0). A call on with it ends. A call's room is a chat room here, so it's left out. Rows go as JSON.
+  type Moved = Record<string, unknown>;
+  const asRows = async (query: PromiseLike<readonly object[]>) => ((await query) as { row: Moved }[]).map((r) => r.row);
+  const putRows = async (sql: Pick<typeof fx.sql, "unsafe">, table: string, rows: Moved[]) => {
+    if (!rows.length) return;
+    const cols = Object.keys(rows[0]).map((c) => `"${c}"`).join(", ");
+    await sql.unsafe(`insert into ${table} (${cols}) select ${cols} from jsonb_populate_recordset(null::${table}, $1::text::jsonb)`, [JSON.stringify(rows)]);
+  };
+  fx.on("bot.export", async ({ bot, parts }) => {
+    const call = live;
+    if (call?.members.includes(bot)) {
+      await Promise.race([call.conversation.end(), new Promise((resolve) => setTimeout(resolve, 3000))]);
+      await finish(call.id, "Its bot moved to another fxbot.");
+    }
+    const bots = await asRows(fx.sql`select to_jsonb(b) as row from bots b where bot = ${bot}`);
+    const callbacks = await asRows(fx.sql`select to_jsonb(c) as row from callbacks c where bot = ${bot}`);
+    const calls = await asRows(fx.sql`select to_jsonb(c) - 'id' - 'room' - 'call_room' as row from calls c where bot = ${bot} order by id`);
+    if (bots.length || callbacks.length || calls.length) parts.phone = { bots, callbacks, calls };
+  });
+  fx.on("bot.import", async ({ bot, parts, preview }) => {
+    const part = (await parts.phone?.()) as Record<"bots" | "callbacks" | "calls", Moved[]> | undefined;
+    if (preview || !part) return;
+    const ended = { status: "ended", ended_at: new Date().toISOString(), error: "Its bot moved to another fxbot during it." };
+    await fx.sql.begin(async (sql) => {
+      await sql`delete from bots where bot = ${bot}`;
+      await sql`delete from callbacks where bot = ${bot}`;
+      await sql`delete from calls where bot = ${bot}`;
+      await putRows(sql, "bots", part.bots);
+      await putRows(sql, "callbacks", part.callbacks);
+      await putRows(sql, "calls", part.calls.map((c) => (c.status === "ringing" || c.status === "on" ? { ...c, ...ended } : c)));
+    });
+  });
   // Unloading ends a call that's on, and saves how it ended while Postgres is still there: fxbot waits 5 seconds at most
   // for a cleanup, so the hang-up gets 3 of them.
   return async () => {

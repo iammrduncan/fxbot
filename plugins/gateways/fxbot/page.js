@@ -2748,6 +2748,12 @@ function App({ app, refresh, bots }) {
 				children: app.label
 			}),
 			/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Status, { app }),
+			app.running && app.status.stopped && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
+				size: "sm",
+				variant: "outline",
+				onClick: () => act(`resume/${app.name}`),
+				children: "Connect again"
+			}) }),
 			app.owner ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: "grid gap-1 text-sm",
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {

@@ -39,6 +39,10 @@ The skill `import-profile` brings a soul and memories over from another assistan
 
 The bot shows what it will save before it saves, keeps the imported words, and never brings keys over. Bots can't read your machine's folders, so you send the files.
 
+## Moving a bot
+
+A bot moving to another fxbot takes its soul and its versions. Since fxbot 0.15.0.
+
 ## Tables
 
 In the plugin's own schema, `plugin_soul`, from `fxbot/migrations/0001_souls.sql`:

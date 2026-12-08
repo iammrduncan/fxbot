@@ -855,6 +855,54 @@ export default async function setup(fx: PluginApi) {
     return new Response(body, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" } });
   });
 
+
+  // A bot moving to another fxbot takes each room it's the only bot in, whole, with its call rooms (fxbot 0.15.0). Rooms
+  // it shares stay here, and its own sessions in them go as past sessions it can read, as every session of its does.
+  // Rows go as JSON, and come back under that fxbot's ids.
+  type Moved = Record<string, unknown>;
+  const asRows = async (query: PromiseLike<readonly object[]>) => ((await query) as { row: Moved }[]).map((r) => r.row);
+  const putRows = async (sql: Pick<typeof fx.sql, "unsafe">, table: string, rows: Moved[]) => {
+    if (!rows.length) return;
+    const cols = Object.keys(rows[0]).map((c) => `"${c}"`).join(", ");
+    await sql.unsafe(`insert into ${table} (${cols}) select ${cols} from jsonb_populate_recordset(null::${table}, $1::text::jsonb)`, [JSON.stringify(rows)]);
+  };
+  fx.on("bot.export", async ({ bot, parts }) => {
+    const solo = fx.sql`select r.id from rooms r where (select array_agg(m.bot) from members m where m.room = r.id) = array[${bot}]::text[]`;
+    const rooms = await asRows(fx.sql`select to_jsonb(r) as row from rooms r where id in (${solo}) and (call_of is null or call_of in (${solo})) order by id`);
+    if (!rooms.length) return;
+    const ids = rooms.map((r) => Number(r.id));
+    parts.rooms = {
+      rooms,
+      members: await asRows(fx.sql`select to_jsonb(m) as row from members m where room = any(${ids})`),
+      messages: await asRows(fx.sql`select to_jsonb(m) as row from messages m where room = any(${ids}) order by id`),
+      sessions: await asRows(fx.sql`select to_jsonb(s) as row from sessions s where room = any(${ids})`),
+      memories: await asRows(fx.sql`select to_jsonb(m) - 'id' - 'key' as row from memories m where room = any(${ids}) order by id`),
+    };
+  });
+  fx.on("bot.import", async ({ bot, parts, preview }) => {
+    const part = (await parts.rooms?.()) as Record<"rooms" | "members" | "messages" | "sessions" | "memories", Moved[]> | undefined;
+    if (preview || !part) return;
+    await fx.sql.begin(async (sql) => {
+      // The same rooms, from an import that ran before.
+      await sql`delete from rooms r where (select array_agg(m.bot) from members m where m.room = r.id) = array[${bot}]::text[]`;
+      const fresh = async (table: string, n: number) =>
+        (await sql<{ id: number }[]>`select nextval(pg_get_serial_sequence(${table}, 'id'))::int as id from generate_series(1, ${n})`).map((r) => r.id);
+      const mapOf = async (table: string, rows: Moved[]) => {
+        const ids = await fresh(table, rows.length);
+        return new Map(rows.map((r, i) => [Number(r.id), ids[i]]));
+      };
+      const rooms = await mapOf("rooms", part.rooms);
+      const messages = await mapOf("messages", part.messages);
+      const room = (id: unknown) => (id == null ? null : (rooms.get(Number(id)) ?? null));
+      const message = (id: unknown) => (id == null ? null : (messages.get(Number(id)) ?? null));
+      await putRows(sql, "rooms", part.rooms.map((r) => ({ ...r, id: room(r.id), call_of: room(r.call_of), position: null })));
+      await putRows(sql, "members", part.members.map((m) => ({ ...m, room: room(m.room) })));
+      await putRows(sql, "messages", part.messages.map((m) => ({ ...m, id: message(m.id), room: room(m.room), chain: message(m.chain) })));
+      await putRows(sql, "sessions", part.sessions.map((x) => ({ ...x, room: room(x.room), seen: message(x.seen) ?? 0 })));
+      await putRows(sql, "memories", part.memories.map((m) => ({ ...m, room: room(m.room) })));
+    });
+  });
+
   return async () => {
     clearInterval(sweep);
     listeners.clear();

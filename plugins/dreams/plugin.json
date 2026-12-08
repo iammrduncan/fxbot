@@ -1,11 +1,11 @@
 {
   "name": "dreams",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Each night, a bot goes over its day and keeps what it learned as memories and skills, with Undo.",
   "license": "Apache-2.0",
   "extensions": {
     "sh.fxbot": {
-      "minFxbot": "0.6.0",
+      "minFxbot": "0.15.0",
       "server": "./fxbot/server.ts",
       "page": "./fxbot/page.js",
       "migrations": "./fxbot/migrations",

@@ -45,12 +45,18 @@ What works is gateways': see [its README](../gateways/). In Discord:
 
 Not in 0.1.0: threads, reactions, voice, and more than one server.
 
+## Moving a bot
+
+A bot moving to another fxbot takes its webhook, and, when it's in Discord, this app's token. An app's messages reach every fxbot connected with it, so this fxbot's Discord stops when the file is made, for every bot. The Gateways tab says why, with **Connect again**: press it only once the other fxbot no longer uses the app. The stop is kept, so it holds across restarts.
+
+On the new fxbot, a Discord with no app, or one that stopped, connects with the app the bot brings. One with an app of its own keeps it, and the bot answers in a channel of its own there. Since fxbot 0.15.0.
+
 ## Files
 
 | File | What it is |
 | --- | --- |
 | `plugin.json` | Its name, version, its need of gateways, and its setting |
 | `fxbot/server.ts` | The gateway, the server's channels and webhooks, messages in and out, and Markdown for Discord |
-| `fxbot/migrations/` | `0001_discord.sql`: each bot's webhook, and the last message read in each channel. `0002_faces.sql`: the face the app's bot wears |
+| `fxbot/migrations/` | `0001_discord.sql`: each bot's webhook, and the last message read in each channel. `0002_faces.sql`: the face the app's bot wears. `0003_stopped.sql`: the bot it stopped for, when one moved with the app |
 
 `FXBOT_DISCORD_API`, read when fxbot starts, points it at another address than Discord's, for checks.

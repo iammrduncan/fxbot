@@ -439,5 +439,43 @@ export default async function setup(fx: PluginApi) {
     return json({ ok: true });
   });
 
+
+  // A bot moving to another fxbot takes its dreams: its turns waiting for a night, its nights and what they changed, and
+  // its skills (fxbot 0.15.0). Its memories have new ids there, so each change's mem:<id> is mapped.
+  // Rows go as JSON, and come back without the ids this fxbot counts itself.
+  type Moved = Record<string, unknown>;
+  const asRows = async (query: PromiseLike<readonly object[]>) => ((await query) as { row: Moved }[]).map((r) => r.row);
+  const putRows = async (sql: Pick<typeof fx.sql, "unsafe">, table: string, rows: Moved[]) => {
+    if (!rows.length) return;
+    const cols = Object.keys(rows[0]).map((c) => `"${c}"`).join(", ");
+    await sql.unsafe(`insert into ${table} (${cols}) select ${cols} from jsonb_populate_recordset(null::${table}, $1::text::jsonb)`, [JSON.stringify(rows)]);
+  };
+  fx.on("bot.export", async ({ bot, parts }) => {
+    const nights = await asRows(fx.sql`select to_jsonb(n) as row from nights n where bot = ${bot} order by id`);
+    const turns = await asRows(fx.sql`select to_jsonb(t) - 'id' as row from turns t where bot = ${bot} order by id`);
+    const skills = await asRows(fx.sql`select to_jsonb(s) as row from skills s where bot = ${bot}`);
+    if (!nights.length && !turns.length && !skills.length) return;
+    parts.dreams = { nights, turns, skills, changes: await asRows(fx.sql`select to_jsonb(c) - 'id' as row from changes c join nights n on n.id = c.night where n.bot = ${bot} order by c.id`) };
+  });
+  fx.on("bot.import", async ({ bot, parts, preview, memories }) => {
+    const part = (await parts.dreams?.()) as { nights: Moved[]; turns: Moved[]; skills: Moved[]; changes: Moved[] } | undefined;
+    if (preview || !part) return;
+    // A memory that didn't come, as a team memory the owner saved, is named by an id no memory has.
+    const mem = (ref: unknown) => (typeof ref === "string" && ref.startsWith("mem:") ? `mem:${memories.get(Number(ref.slice(4))) ?? 0}` : ref);
+    const stopped = { state: "stopped", ended_at: new Date().toISOString(), summary: "Its bot moved to another fxbot during it." };
+    await fx.sql.begin(async (sql) => {
+      await sql`delete from nights where bot = ${bot}`;
+      await sql`delete from turns where bot = ${bot}`;
+      await sql`delete from skills where bot = ${bot}`;
+      const ids = new Map<number, number>();
+      for (const n of part.nights) ids.set(Number(n.id), (await sql<{ id: number }[]>`select nextval(pg_get_serial_sequence('nights', 'id'))::int as id`)[0].id);
+      const night = (id: unknown) => (id == null ? null : (ids.get(Number(id)) ?? null));
+      await putRows(sql, "nights", part.nights.map((n) => ({ ...n, id: night(n.id), ...(n.state === "dreaming" ? stopped : {}) })));
+      await putRows(sql, "turns", part.turns.map((t) => ({ ...t, night: night(t.night) })));
+      await putRows(sql, "skills", part.skills);
+      await putRows(sql, "changes", part.changes.map((c) => ({ ...c, night: night(c.night), target: c.kind === "memory" ? mem(c.target) : c.target, merged_into: mem(c.merged_into) })));
+    });
+    await giveSkills(bot);
+  });
   return () => (clearTimeout(first), clearInterval(timer));
 }

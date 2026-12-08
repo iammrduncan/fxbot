@@ -93,6 +93,14 @@ Since 0.7.0, `setup.sh --exit` sets where the computers reach the internet from,
 
 `host/exit-server.sh` makes a VM of your own, Debian or Ubuntu, a WireGuard exit. Each run adds a client and prints its WireGuard file. Its clients reach the internet only: not the VM's services, its private networks, or its cloud's metadata. See [Send the computers through a VPN](https://fxbot.sh/docs/how-to/send-computers-through-a-vpn/).
 
+## Moving a bot
+
+A bot moving to another fxbot takes its computer's home, `/root`, with its browser's sign-ins. When the file reaches it, the computer stops, and the home goes as the engine's tar, streamed. On the new fxbot, the computer is made, stopped, with the home put in. A room's computer stays.
+
+Both ways go through a small container that holds the volume, `fxbot-computer-<bot>-home`, with no network, removed when it's done. Podman reads a stopped container's archive with paths from `/`, and writes one into the container's own layer, under the volume, so the holder is how both ways reach the volume itself.
+
+The import needs the engine. On an fxbot without the computer set up, the preview says to set it up, or to import without the home. Two fxbots that share one engine can't both hold the bot's computer: delete the bot on the old one and restart it, which removes its computer, or import without the home. Since fxbot 0.15.0.
+
 ## Settings
 
 | Setting | Default | What it is |

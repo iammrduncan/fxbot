@@ -141,7 +141,7 @@ export default async function setup(fx: PluginApi) {
         const can = await manages({ token: tok }, me);
         const hook = await call<{ url?: string }>({ token: tok }, "getWebhookInfo");
         if (hook.url) await call({ token: tok }, "deleteWebhook", { drop_pending_updates: false }).then(() => (hooked = true));
-        const kept = await Promise.all([...rows.values()].map(async (row) => [row, row.telegram_id ? await fx.secrets.get(`contact-${row.telegram_id}`) : null] as const));
+        const kept = await Promise.all([...rows.values()].map(async (row) => [row, row.telegram_id && !(await away(row.bot)) ? await fx.secrets.get(`contact-${row.telegram_id}`) : null] as const));
         if (mine !== session) return;
         [main, manager, problem, checked] = [tgOf(tok, me, ""), can, "", Date.now()];
         poll(main);
@@ -181,6 +181,7 @@ export default async function setup(fx: PluginApi) {
             checked = Date.now();
             if ((manager = await manages(tg, await call<User>(tg, "getMe")))) settle();
           }
+          if (tg === main && Date.now() - looked > minute) void contacts().catch(log("Couldn't check the contacts"));
           for (const u of updates) {
             offset = u.update_id + 1;
             if (handled.includes(u.update_id)) continue;
@@ -484,6 +485,50 @@ export default async function setup(fx: PluginApi) {
     file,
     typing,
   };
+
+  // A bot that moved to another fxbot is polled there, so its contact here stops, until it's brought back: checked at
+  // each connect and each minute (fxbot 0.15.0). Two programs polling one Telegram bot each miss messages.
+  const away = async (bot: string) => Boolean((await fx.bots.get(bot).catch(() => null))?.movedAt);
+  let looked = Date.now();
+  async function contacts() {
+    looked = Date.now();
+    for (const row of [...rows.values()]) {
+      if (!row.telegram_id || !main) continue;
+      const tg = live.get(row.bot);
+      if (await away(row.bot)) {
+        tg?.stop.abort();
+        live.delete(row.bot);
+      } else if (!tg) {
+        const tok = await fx.secrets.get(`contact-${row.telegram_id}`);
+        if (tok && !live.has(row.bot)) start(row, tok);
+      }
+    }
+  }
+  // A bot moving to another fxbot takes its contact, with its token, and the contact stops here.
+  fx.on("bot.export", async ({ bot, parts }) => {
+    const row = rows.get(bot);
+    const tok = row?.telegram_id ? await fx.secrets.get(`contact-${row.telegram_id}`) : null;
+    if (!row || !tok) return;
+    parts.telegram = { contact: { ...row, photo: row.photo?.toString("base64") ?? null }, token: tok };
+    live.get(bot)?.stop.abort();
+    live.delete(bot);
+  });
+  fx.on("bot.import", async ({ bot, parts, preview, notes }) => {
+    const part = (await parts.telegram?.()) as { contact: Omit<Contact, "photo"> & { photo: string | null }; token: string } | undefined;
+    if (!part) return;
+    if (preview)
+      return void notes.push(
+        main ? `Its Telegram contact, @${part.contact.username}, answers from here.` : `Its Telegram contact, @${part.contact.username}, answers from here once Telegram is set up here.`,
+      );
+    const row: Contact = { ...part.contact, bot, photo: part.contact.photo ? Buffer.from(part.contact.photo, "base64") : null, asked_at: null };
+    live.get(bot)?.stop.abort();
+    live.delete(bot);
+    await fx.sql`delete from contacts where bot = ${bot}`;
+    await fx.sql`insert into contacts (bot, telegram_id, username, name, photo) values (${bot}, ${row.telegram_id}, ${row.username}, ${row.name}, ${row.photo})`;
+    await fx.secrets.set(`contact-${row.telegram_id}`, part.token);
+    rows.set(bot, row);
+    if (main) start(row, part.token);
+  });
   fx.provide(gateway);
   let connected = token();
   fx.on("settings", () => {

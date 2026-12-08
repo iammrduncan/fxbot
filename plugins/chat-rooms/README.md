@@ -52,6 +52,10 @@ Since 0.6.0, for phone's calls in a room and for subagents:
 
 The room's header leaves a place, `chat-rooms.room-header`, which a plugin fills with `app.slot`; each part gets `room`. Since 0.6.0, so does the space above its message box, `chat-rooms.room-box`, where [phone](../phone/) shows a room's call. The [computer](../computer/) uses `roomOf` and the header, for a room's computer. On fxbot 0.4, which has neither, the room works as in 0.2.0.
 
+## Moving a bot
+
+A bot moving to another fxbot takes each room it's the only bot in, whole, with its call rooms, under the new fxbot's ids. Rooms it shares stay here, and its own sessions in them go as past sessions it can read. A room's computer stays. Since fxbot 0.15.0.
+
 ## Files
 
 | File | What it is |

@@ -41,6 +41,10 @@ What works is gateways': see [its README](../gateways/). In Telegram:
 
 Not in 0.1.0: Telegram's drafts and rich messages, topics, reactions, and a local Bot API server.
 
+## Moving a bot
+
+A bot moving to another fxbot takes its contact, with its token. The contact stops here, and the new fxbot answers on it once Telegram is set up there. Since fxbot 0.15.0.
+
 ## Files
 
 | File | What it is |

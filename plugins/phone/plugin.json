@@ -1,11 +1,11 @@
 {
   "name": "phone",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Talk with a bot by voice, in the app or on your phone, and cut in whenever you like. A call is a side conversation: the bot works in the background while you talk, and its summary lands in its chat. In a chat room, it calls all its bots. Voice providers are logins: ElevenLabs, Deepgram, one you have, a speech server on your machine, or your browser's own speech.",
   "license": "Apache-2.0",
   "extensions": {
     "sh.fxbot": {
-      "minFxbot": "0.12.0",
+      "minFxbot": "0.15.0",
       "server": "./fxbot/server.ts",
       "page": "./fxbot/page.js",
       "migrations": "./fxbot/migrations",

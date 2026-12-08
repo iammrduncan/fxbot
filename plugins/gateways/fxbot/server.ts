@@ -994,6 +994,12 @@ export default async function setup(fx: PluginApi) {
     });
     return json({ own: own(), permissions: Boolean(perms), faces: Object.fromEntries([...faces].map(([bot, face]) => [bot, face.look])), apps: list });
   });
+  fx.route("POST", "/resume/:gateway", async (_request, { gateway }) => {
+    const g = running().get(gateway);
+    if (!g?.resume) return json({ error: "That chat app isn't running." }, 404);
+    await g.resume();
+    return json({ ok: true });
+  });
   fx.route("POST", "/pair/:gateway", async (_request, { gateway }) => {
     const g = running().get(gateway);
     if (!g) return json({ error: "That chat app isn't running." }, 404);
@@ -1084,6 +1090,50 @@ export default async function setup(fx: PluginApi) {
     return json({ ok: true });
   });
 
+
+  // A bot moving to another fxbot takes its places in the chat apps and where it got to in each, its conversations in
+  // places others are in, and the places it answers every message in. The owner's pairing with an app comes too, for an
+  // app that fxbot isn't paired with (fxbot 0.15.0). Rows go as JSON, and rooms come back under that fxbot's ids.
+  type Moved = Record<string, unknown>;
+  const asRows = async (query: PromiseLike<readonly object[]>) => ((await query) as { row: Moved }[]).map((r) => r.row);
+  const putRows = async (sql: Pick<typeof fx.sql, "unsafe">, table: string, rows: Moved[], tail = "") => {
+    if (!rows.length) return [];
+    const cols = Object.keys(rows[0]).map((c) => `"${c}"`).join(", ");
+    return sql.unsafe(`insert into ${table} (${cols}) select ${cols} from jsonb_populate_recordset(null::${table}, $1::text::jsonb) ${tail}`, [JSON.stringify(rows)]);
+  };
+  fx.on("bot.export", async ({ bot, parts }) => {
+    const part = {
+      places: await asRows(fx.sql`select to_jsonb(p) as row from places p where bot = ${bot}`),
+      follows: await asRows(fx.sql`select to_jsonb(f) as row from follows f where bot = ${bot}`),
+      rooms: await asRows(fx.sql`select to_jsonb(r) - 'id' as row from rooms r where bot = ${bot}`),
+      listening: await asRows(fx.sql`select to_jsonb(l) as row from listening l where bot = ${bot}`),
+      owners: await asRows(fx.sql`select to_jsonb(o) as row from owners o where gateway in (select gateway from places where bot = ${bot})`),
+    };
+    if (part.places.length || part.follows.length || part.rooms.length || part.listening.length) parts.gateways = part;
+  });
+  fx.on("bot.import", async ({ bot, parts, preview }) => {
+    const part = (await parts.gateways?.()) as Record<"places" | "follows" | "rooms" | "listening" | "owners", Moved[]> | undefined;
+    if (preview || !part) return;
+    let heardIn: { gateway: string; place: string }[] = [];
+    let pairings: { gateway: string; account: string; others: boolean }[] = [];
+    await fx.sql.begin(async (sql) => {
+      for (const table of ["places", "follows", "rooms", "listening"]) await sql.unsafe(`delete from ${table} where bot = $1`, [bot]);
+      await putRows(sql, "places", part.places);
+      await putRows(sql, "follows", part.follows);
+      await putRows(sql, "rooms", part.rooms);
+      // A place another bot here answers every message in keeps that bot.
+      heardIn = (await putRows(sql, "listening", part.listening, "on conflict do nothing returning gateway, place")) as unknown as typeof heardIn;
+      pairings = (await putRows(sql, "owners", part.owners, "on conflict do nothing returning gateway, account, others")) as unknown as typeof pairings;
+    });
+    for (const [key, to] of listening) if (to === bot) listening.delete(key);
+    for (const row of heardIn) listening.set(`${row.gateway}:${row.place}`, bot);
+    for (const row of pairings) {
+      owners.set(row.gateway, row.account);
+      if (row.others) others.add(row.gateway);
+    }
+    tell();
+    void sync();
+  });
   // Stopping, for a switch or an update, ends what runs in the rooms, the conversations other people are in, where no
   // one would see it now: a turn, and a message waiting for one.
   return async () => {

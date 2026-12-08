@@ -47,7 +47,8 @@ A chat app's plugin gives only the app: its connection, how a message looks ther
 type Gateway = {
   label: string;                                     // "Telegram"
   missing(): string[];                               // its settings still to fill in
-  status(): { connected: boolean; as?: string; problem?: string };  // problem: words, with **bold** and [links](https://…)
+  status(): { connected: boolean; as?: string; problem?: string; stopped?: boolean };  // problem: words, with **bold** and [links](https://…)
+  resume?(): Promise<void>;                          // connects again after it stopped itself
   pairing(code: string): { link?: string; steps: string };
   owner(account: string | null): void;               // the paired account, at start and on each change
   on?(bot: string): boolean;                         // whether the app's plugin is on for the bot
@@ -84,8 +85,13 @@ type Gateways = {
 - **Markdown comes as the bot wrote it,** and the plugin turns it into what its app shows.
 - **A reply underway when fxbot restarts** is put again from its start, under the same keys. Keep the keys you've seen, with their messages, in a table of your own, and it comes as edits rather than new messages.
 - **A button's `id`** is up to 32 letters, digits, and colons. Hand a press to `pressed` with the presser's account, and show what it answers. For a place others are in, add the place it was pressed in and the presser's name, so its Stop takes anyone's press there.
+- **`stopped`, in `status`, says the plugin stopped itself,** as Discord does when a bot moves to another fxbot with its app. The tab shows its problem with **Connect again**, which calls `resume` through `POST /api/plugins/gateways/resume/<gateway>`. Since fxbot 0.15.0.
 
 A plugin that needs another version of the contract is listed in the tab as needing an update.
+
+## Moving a bot
+
+A bot moving to another fxbot takes its places in the chat apps and where it got to in each, its conversations in places others are in, and the places it answers every message in. On the new fxbot, a place another bot there already answers every message in keeps that bot. The owner's pairing with an app comes too, for an app the new fxbot isn't paired with. Since fxbot 0.15.0.
 
 ## Tables
 

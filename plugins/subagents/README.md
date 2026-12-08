@@ -63,6 +63,10 @@ A value outside its range means its default, with one line in the plugin's log.
 - **Storage:** about 260 bytes a subagent in the plugin's table, and its session, kept as any chat's is.
 - **The page:** the list reads the bot's subagents every 5 seconds while one works and the panel is open, and every 30 seconds otherwise. A thread streams while it's open. A closed panel asks nothing.
 
+## Moving a bot
+
+A bot moving to another fxbot takes its subagents' records. Those working stop with the move, and say so. Since fxbot 0.15.0.
+
 ## Building it
 
 `fxbot/page.js` is `fxbot/page.jsx` bundled with [rolldown](https://rolldown.rs), which comes with fxbot's packages. Run this in this folder, in a checkout of fxbot, after changing `page.jsx`:

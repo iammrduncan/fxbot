@@ -28,6 +28,10 @@ The bot's settings show **Dreams**: when it dreams, each night with what it read
 | `minutes` | The most minutes one dream runs | `10` |
 | `skills` | Whether dreams write skills: `on` or `off` | `on` |
 
+## Moving a bot
+
+A bot moving to another fxbot takes its dreams: its turns waiting for a night, its nights and what they changed, and its skills. Its memories have new ids there, so each change's `mem:<id>` follows. Since fxbot 0.15.0.
+
 ## Tables
 
 In the plugin's own schema, `plugin_dreams`, from `fxbot/migrations/0001_dreams.sql`:

@@ -80,6 +80,10 @@ Every check is on the reader's side, and a page's id and version come from the r
 
 **What a page says** goes to the bot's own chat only when you press **Send**, marked as from the page. It's a plugin's turn, not your word, so a risky tool still asks. Text that starts with `/` is refused, and so is text over 4,000 characters.
 
+## Moving a bot
+
+A bot moving to another fxbot takes its pages, each with its versions and what it saved. A page's id is its library item's, which the move keeps, so its address and its links still open. Since fxbot 0.15.0.
+
 ## Tables
 
 - `pages`: each page, by its library item's id, and the bot that wrote it
