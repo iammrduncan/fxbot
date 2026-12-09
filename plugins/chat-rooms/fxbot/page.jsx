@@ -46,7 +46,8 @@ async function call(path, method, body) {
 }
 
 // The bots chat rooms is on for: only they get a room's instructions and skills. Read when a dialog opens. It's for
-// every bot but those switched off, which fxbot lists in `off` since 0.15.0, or for those switched on.
+// every bot but those switched off, which fxbot lists in `off` since 0.15.0, or for those switched on. Not a private bot,
+// which shares no room (fxbot 0.15.0).
 function useRoomBots() {
   const bots = useBots() ?? [];
   const [mine, setMine] = useState(null);
@@ -56,8 +57,9 @@ function useRoomBots() {
       () => {},
     );
   }, []);
-  if (!mine) return bots;
-  return bots.filter((bot) => (mine.bots === "all" ? !mine.off?.includes(bot.id) : mine.on?.includes(bot.id)));
+  const open = bots.filter((bot) => !bot.private);
+  if (!mine) return open;
+  return open.filter((bot) => (mine.bots === "all" ? !mine.off?.includes(bot.id) : mine.on?.includes(bot.id)));
 }
 
 const Plus = () => (

@@ -25,7 +25,8 @@ type Row = {
 };
 type Upload = { name: string; type: string; data: string };
 type Call = { bot: string; session: string; messageId: string };
-type Bot = { id: string; name: string };
+// `private` since fxbot 0.15.0: a private bot is left out both ways.
+type Bot = { id: string; name: string; private?: boolean };
 type Post = { conversation: number; from: Bot; to: Bot; text: string; reply: Reply; answers?: number; key: string; files?: Upload[]; named?: string[] };
 
 // Each setting's lowest, highest, and default. The owner sets them, and no tool can.
@@ -79,16 +80,22 @@ export default async function setup(fx: PluginApi) {
   const all = () => fx.bots.list() as Promise<Bot[]>;
   const nameOf = async (id: string) => (await all()).find((bot) => bot.id === id)?.name ?? "A bot that's gone";
 
-  // Who a bot can reach: the others the plugin is on for.
-  const reachable = async (me: string) => (await all()).filter((bot) => bot.id !== me && fx.bots.on(bot.id));
+  // Who a bot can reach: the others the plugin is on for, but no private bot, and none from a private bot, since a reply
+  // would carry its words out (fxbot 0.15.0).
+  const open = (bot: Bot) => fx.bots.on(bot.id) && !bot.private;
+  const reachable = async (me: string) => {
+    const bots = await all();
+    return bots.some((bot) => bot.id === me && bot.private) ? [] : bots.filter((bot) => bot.id !== me && open(bot));
+  };
   function find(to: string, me: string, bots: Bot[]) {
     // A tag from the owner's message may come whole.
     const word = (/\/profiles\/([0-9a-f]{12})/i.exec(to)?.[1] ?? to.trim()).toLowerCase();
     if (word === me.toLowerCase()) return "You can't message yourself.";
-    const others = bots.filter((bot) => bot.id !== me && fx.bots.on(bot.id));
+    if (bots.some((bot) => bot.id === me && bot.private)) return "You're private, so you can't message the other bots.";
+    const others = bots.filter((bot) => bot.id !== me && open(bot));
     const byId = others.find((bot) => bot.id.toLowerCase() === word);
     if (byId) return byId;
-    const named = bots.filter((bot) => bot.name.toLowerCase() === word && (bot.id === me || fx.bots.on(bot.id)));
+    const named = bots.filter((bot) => bot.name.toLowerCase() === word && (bot.id === me || open(bot)));
     if (named.length > 1) return `Two bots are called ${named[0].name}. Use an id: ${named.filter((bot) => bot.id !== me).map((bot) => bot.id).join(" or ")}.`;
     if (named[0]?.id === me) return "You can't message yourself.";
     return named[0] ?? `There's no bot called ${to.trim()} that you can message. You can message: ${others.map((bot) => bot.name).join(", ") || "no one, yet"}.`;
@@ -398,6 +405,8 @@ export default async function setup(fx: PluginApi) {
   };
   fx.tool({
     name: "bots",
+    // Since fxbot 0.15.0: a private bot gets none of the plugin's tools.
+    offered: (_chat, bot) => !bot?.private,
     description:
       "The owner's other bots you can message, at a glance: what each is for, whether it's working now, held up waiting (such as on a card for the owner), or idle, when it last finished a turn, and how its latest reply starts. It wakes no one. Use it for questions like what's going on, how the owner's bots are doing, or what the lab is up to.",
     inputSchema: { type: "object", properties: {} },
@@ -421,6 +430,7 @@ export default async function setup(fx: PluginApi) {
 
   fx.tool({
     name: "send",
+    offered: (_chat, bot) => !bot?.private,
     description: "Send a message to another of the owner's bots. It wakes in its own chat and knows only what you write. A reply comes later, as a new message: don't wait for it. The skill messages says how to write one.",
     inputSchema: {
       type: "object",

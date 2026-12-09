@@ -160,6 +160,7 @@ export default async function setup(fx: PluginApi) {
     // own, with the room's bots and settings, left out of the list. A pill in the middle of a room, such as the call's,
     // which the bots read when it's in context.
     callRoom: async (id: number) => {
+      await evict(Number(id));
       const found = (await room(Number(id))) ?? fail("No such room.");
       const [made] = await fx.sql<{ id: number }[]>`insert into rooms (name, untagged, replies, call_of)
         values (${`${found.name}, a call`.slice(0, 80)}, ${found.untagged}, ${found.replies}, ${found.id}) returning id`;
@@ -672,7 +673,10 @@ export default async function setup(fx: PluginApi) {
       sweeping = false;
     }
   }
-  const sweep = setInterval(() => void idleSweep().catch((error) => fx.log(`Idle compaction: ${said(error)}`)), 60_000);
+  const sweep = setInterval(() => {
+    void evict().catch((error) => fx.log(`Taking private bots out of rooms: ${said(error)}`));
+    void idleSweep().catch((error) => fx.log(`Idle compaction: ${said(error)}`));
+  }, 60_000);
 
   // A room's queue, one turn at a time, until it's empty. A bot taken out of the room meanwhile doesn't answer.
   async function drain(id: number) {
@@ -684,6 +688,7 @@ export default async function setup(fx: PluginApi) {
         const turn: Turn = { bot: step.bot, session: "", stopped: false, unloading: false };
         running.set(id, turn);
         try {
+          await evict(id);
           const found = await room(id);
           if (!found?.members.includes(step.bot)) continue;
           await answer(found, step, turn).catch(async (error) => {
@@ -701,11 +706,30 @@ export default async function setup(fx: PluginApi) {
     }
   }
 
-  // Bots for a room: known bots, each once, in the order given.
-  async function members(input: unknown) {
+  // Bots for a room: known bots, each once, in the order given. Not a private bot (fxbot 0.15.0), but one that was in the
+  // room is left out without a word, since it's being taken out.
+  async function members(input: unknown, was: string[] = []) {
     if (!Array.isArray(input) || input.some((bot) => typeof bot !== "string")) throw Object.assign(new Error("bots must be a list of bot ids"), { status: 400 });
-    for (const bot of input) await fx.bots.get(bot);
-    return [...new Set(input as string[])];
+    const out: string[] = [];
+    for (const id of new Set(input as string[])) {
+      const bot = (await fx.bots.get(id)) as { name: string; private?: boolean };
+      if (!bot.private) out.push(id);
+      else if (!was.includes(id)) throw Object.assign(new Error(`${bot.name} is private, so it can't share a room with other bots.`), { status: 400 });
+    }
+    return out;
+  }
+  // A bot made private leaves each room it's in, saying so there, since what it hears stays with it (fxbot 0.15.0). Each
+  // minute, and before a room's turn.
+  async function evict(only?: number) {
+    const gone = ((await fx.bots.list()) as { id: string; name: string; private?: boolean }[]).filter((bot) => bot.private);
+    if (!gone.length) return;
+    const out = await fx.sql<{ room: number; bot: string }[]>`delete from members where bot = any(${gone.map((bot) => bot.id)}::text[])
+      and (${only ?? null}::int is null or room = ${only ?? null}) returning room, bot`;
+    for (const id of new Set(out.map((row) => row.room))) {
+      for (const row of out.filter((row) => row.room === id)) await say(id, "note", `${gone.find((bot) => bot.id === row.bot)?.name ?? "A bot"} is private now, so it left this room.`);
+      const now = await room(id);
+      if (now) emit(id, { type: "room", room: now, messages: await messages(id), replying: replying.get(id) ?? null, queue: queued(id), starting: pending.has(id) });
+    }
   }
   const failure = (error: unknown) => json({ error: said(error) }, (error as { status?: number }).status ?? 500);
   const nameOf = (name: unknown) => {
@@ -747,7 +771,8 @@ export default async function setup(fx: PluginApi) {
       if (untagged !== "lead" && untagged !== "everyone") return json({ error: "untagged must be lead or everyone" }, 400);
       const replies = body.replies ?? found.replies;
       if (!Number.isInteger(replies) || (replies as number) < 1 || (replies as number) > 30) return json({ error: "replies must be a whole number from 1 to 30" }, 400);
-      const chosen = body.bots === undefined ? found.members : await members(body.bots);
+      await evict(found.id);
+      const chosen = body.bots === undefined ? (await room(found.id))!.members : await members(body.bots, found.members);
       await fx.sql.begin(async (tx) => {
         await tx`update rooms set name = ${name}, untagged = ${untagged}, replies = ${replies as number} where id = ${found.id}`;
         await tx`delete from members where room = ${found.id}`;

@@ -14,6 +14,7 @@ Its skill, `messages`, says when to message another bot, how to write a message 
 - **What the owner asked:** when the owner's own words began the conversation, what started that turn and what they added while it ran, up to 2,000 characters, every bot it reaches but the one they were said to gets them in its frame, quoted from that bot's chat, not from the sender's message, before the sender's words. It says when they name the bot. The message passes them to core as `asked`, for a reviewer such as the permissions plugin's, on fxbot 0.7.0 or newer.
 - **What the others are doing:** `messages_bots` lists the bots a bot can reach, read-only, waking none: each one's line, whether it's in a turn, held up by a plugin (such as on a card for the owner), or idle, when it last finished a turn since fxbot started, and how its latest reply starts, quoted. The skill has it checked, with `herdr_agents` when that's there, for "what's going on" or "how are my bots".
 - **Who a bot can reach:** the others the plugin is on for, named in its instructions, each with its line from **Messages** in its settings. Any can reach any: the plugin's switch for each bot is how an owner narrows it.
+- **A private bot is left out both ways,** since 0.5.0 on fxbot 0.15.0: no bot can reach it, `messages_bots` doesn't list it, and it gets none of the plugin's tools or instructions, since a reply would carry its words to the sender. See [Keep a private channel private](https://fxbot.sh/docs/how-to/talk-with-your-bots-on-discord/#keep-a-private-channel-private).
 
 ## In a chat
 

@@ -383,8 +383,9 @@ function useRoomBots() {
 	(0, react.useEffect)(() => {
 		_fxbot_app.client.plugins.list().then((list) => setMine(list.find((p) => p.name === "chat-rooms") ?? null), () => {});
 	}, []);
-	if (!mine) return bots;
-	return bots.filter((bot) => mine.bots === "all" ? !mine.off?.includes(bot.id) : mine.on?.includes(bot.id));
+	const open = bots.filter((bot) => !bot.private);
+	if (!mine) return open;
+	return open.filter((bot) => mine.bots === "all" ? !mine.off?.includes(bot.id) : mine.on?.includes(bot.id));
 }
 const Plus = () => (0, react_jsx_runtime.jsx)("svg", {
 	viewBox: "0 0 24 24",

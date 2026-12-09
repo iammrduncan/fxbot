@@ -30,7 +30,7 @@ A plugin for [fxbot](https://fxbot.sh): rooms where several of your bots talk wi
 - **Edit**, on a room, changes its name, its bots and their order, what an untagged message does, and its replies per message, or deletes it.
 - **Order:** drag a room in the sidebar to move it, with a mouse, or with a finger after a moment's hold. On fxbot before 0.7.0, rooms stay in the order they were made.
 
-Add it from **Plugins**, where fxbot's list has it. It runs inside fxbot: read its code there before you add it. Only bots it's on for can be in a room. See [Talk with several bots in a room](https://fxbot.sh/docs/how-to/talk-in-a-room/).
+Add it from **Plugins**, where fxbot's list has it. It runs inside fxbot: read its code there before you add it. Only bots it's on for can be in a room, and no private bot, on fxbot 0.15.0: what it hears stays with it. A bot made private leaves each room it's in, within a minute or before the room's next turn, and the room says so. See [Keep a private channel private](https://fxbot.sh/docs/how-to/talk-with-your-bots-on-discord/#keep-a-private-channel-private). See [Talk with several bots in a room](https://fxbot.sh/docs/how-to/talk-in-a-room/).
 
 On fxbot 0.4.0, which has neither `fx.chats.cancel` nor `createPortal`:
 - **Stop** lets the reply being written finish.
