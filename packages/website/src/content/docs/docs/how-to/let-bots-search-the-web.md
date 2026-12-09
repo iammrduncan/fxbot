@@ -18,7 +18,7 @@ A bot reads a page on its own from fxbot's machine, and only from the public int
 
 1. Open **Settings** › **Providers**, and choose **Add provider**. Under **For web**, pick one.
 2. Make a key on the provider's site, as the card says, and paste it. fxbot checks it where the provider has a way to, and keeps it sealed on the server. The page never gets it back.
-3. Open **Settings** › **Plugins** › **web**, and press **Try it** beside each job the provider does. For a provider with no way to check a key, Try it is how you know it works.
+3. Open **Settings** › **Web**, and press **Try it** beside each job the provider does. For a provider with no way to check a key, Try it is how you know it works.
 
 | Provider | Searches | Reads pages | Researches | Free | Price, as of November 2026 |
 | --- | --- | --- | --- | --- | --- |
@@ -43,7 +43,7 @@ Keiro is sold as BrowserFoundry too: one key, one entry. Nous Portal's web tools
 
 ## Pick a provider for each job
 
-In **Settings** › **Plugins** › **web**, under **Web**:
+In **Settings** › **Web**, under **Web**:
 
 - **Search with:** the provider bots search with. With none picked, it's the first one added that searches, in the table's order. With none added, it's Parallel's free search.
 - **Read pages with:** fxbot itself, the default, which costs nothing, or a provider, which gets past more pages that refuse a plain request.

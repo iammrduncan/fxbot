@@ -38,7 +38,7 @@ A provider a bot already uses may hear you too, with no new key:
 
 ## Pick the voice
 
-In **Settings** › **Plugins** › **phone**, under **Voice**:
+In **Settings** › **Phone**, under **Voice**:
 
 1. **Listening:** what hears you. With nothing picked, it's ElevenLabs, else Deepgram or Cloudflare, else Mistral, else one of the others, else This device.
 2. **Speaking:** what speaks. ElevenLabs, then Deepgram, then the others.

@@ -9,7 +9,7 @@ fxbot opens a connection to Discord and holds it, and Discord never connects to 
 
 1. Make an app in Discord, below.
 2. Add **gateways**, then **discord**, from **Plugins**, on **Browse**. They aren't in **Essentials**. They need fxbot 0.15.0 or newer.
-3. Paste the bot's token in **Settings** › **Plugins** › **discord**. **Settings** › **Gateways** then says Discord is connected, as your bot.
+3. Paste the bot's token in **Settings** › **Discord**. **Settings** › **Gateways** then says Discord is connected, as your bot.
 4. Make a server, add the bot to it, and pair your account, below.
 5. Give the bot **Manage Roles** in your server, so each of your bots gets a role: see [Each bot's role](#each-bots-role).
 
@@ -64,7 +64,7 @@ Your bots answer you in the server's other channels too. To call one there:
 
 Each bot writes there with its own name and face, through a webhook the plugin makes in the channel, so it's clear who answered. To let everyone else in the bot's servers talk with them the same way, turn on **Answer others in its servers** under Discord in **Settings** › **Gateways**. It's off until you turn it on, and the direct messages stay yours either way.
 
-- **Each channel is a conversation of its own** for each bot, apart from its chat with you. The bot is told it's in a channel with other people, and each message comes to it with who wrote it, with you as its owner. With each message that calls on it comes what was said in the channel since the last one it got there, read from Discord, so a restart loses none: the newest 20, with their images, and none of a bot's. With **Answer others in its servers** off, only yours. Set how many, from 0 to 100, with **How many of a channel's earlier messages a bot reads** in **Settings** › **Plugins** › **gateways**.
+- **Each channel is a conversation of its own** for each bot, apart from its chat with you. The bot is told it's in a channel with other people, and each message comes to it with who wrote it, with you as its owner. With each message that calls on it comes what was said in the channel since the last one it got there, read from Discord, so a restart loses none: the newest 20, with their images, and none of a bot's. With **Answer others in its servers** off, only yours. Set how many, from 0 to 100, with **How many of a channel's earlier messages a bot reads** in **Settings** › **Gateways**.
 - **A channel of a bot's own:** to have a bot answer every message in a channel, open its settings with **Edit**, and pick the channel under **Discord channels**. Everyone's messages there go to that bot, unless one starts with another bot's name, and it keeps one conversation going there. With **Answer others in its servers** off, it answers only yours. The bot says so in the channel, and again when **Remove** takes it back.
 - **A channel not everyone sees,** one that `@everyone` can't view, has no bot until you pick one for it, so a new members' channel stays closed until you choose. Your call there says so once, and anyone else's is kept as context. For such a channel, a private bot is best: see [Keep a private channel private](#keep-a-private-channel-private).
 - **There it has what it has for you:** its memories, tools, and plugins, and a subagent it starts there reports back there. Routines, and changes to its soul, are made only in its chat with you. Anyone who calls on it can ask it to use the rest, and what it remembers can come up there. With [Permissions](/docs/how-to/choose-what-a-bot-can-do-alone/), a request that needs your OK comes to the channel as a card, and only your press answers it. To give a bot less in Discord, switch plugins and **Team memories** off for it in its settings.
@@ -130,7 +130,7 @@ These stay in the app:
 - A turn you start in fxbot.
 - A reply's steps, its thinking and tool calls.
 - Pages, which come as a line, since they open only in fxbot. The computer's screen, and calls.
-- A turn no person started, such as a routine's report, until you turn on **Send what bots do on their own** in **Settings** › **Plugins** › **gateways**.
+- A turn no person started, such as a routine's report, until you turn on **Send what bots do on their own** in **Settings** › **Gateways**.
 
 ## Turn it off for a while
 
@@ -144,7 +144,7 @@ Switch **gateways** on again, and they connect. What you sent the bots meanwhile
 ## Unpair, or use a new token
 
 - **Unpair**, in the Gateways tab, forgets your account. The bots stop answering in Discord until you pair again. The channels stay.
-- **A new token:** on the app's **Bot** page, press **Reset Token**. Paste the new one in **Settings** › **Plugins** › **discord**, and the plugin connects with it.
+- **A new token:** on the app's **Bot** page, press **Reset Token**. Paste the new one in **Settings** › **Discord**, and the plugin connects with it.
 
 ## When it doesn't work
 

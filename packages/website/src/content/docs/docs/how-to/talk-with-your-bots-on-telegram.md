@@ -9,7 +9,7 @@ fxbot asks Telegram for new messages, and Telegram never connects to fxbot. Your
 
 1. Make a bot in Telegram, below.
 2. Add **gateways**, then **telegram**, from **Plugins**, on **Browse**. They aren't in **Essentials**. They need fxbot 0.15.0 or newer.
-3. Paste the bot's token in **Settings** › **Plugins** › **telegram**. **Settings** › **Gateways** then says Telegram is connected, as your bot.
+3. Paste the bot's token in **Settings** › **Telegram**. **Settings** › **Gateways** then says Telegram is connected, as your bot.
 4. Pair your account, and make each bot's contact, below.
 
 ## Make a bot
@@ -65,7 +65,7 @@ These stay in the app:
 - A turn you start in fxbot.
 - A reply's steps, its thinking and tool calls.
 - Pages, which come as a line, since they open only in fxbot. The computer's screen, and calls.
-- A turn no person started, such as a routine's report, until you turn on **Send what bots do on their own** in **Settings** › **Plugins** › **gateways**.
+- A turn no person started, such as a routine's report, until you turn on **Send what bots do on their own** in **Settings** › **Gateways**.
 
 ## Turn it off for a while
 
@@ -74,7 +74,7 @@ Switch **gateways** off, under **Installed** in **Plugins**, and Telegram stops 
 ## Unpair, or use a new token
 
 - **Unpair**, in the Gateways tab, forgets your account. The bots stop answering in Telegram until you pair again. The contacts stay.
-- **A new token:** in @BotFather, send `/revoke` and choose your bot. Paste the new token in **Settings** › **Plugins** › **telegram**, and the plugin connects with it. The contacts keep their own tokens.
+- **A new token:** in @BotFather, send `/revoke` and choose your bot. Paste the new token in **Settings** › **Telegram**, and the plugin connects with it. The contacts keep their own tokens.
 - **A contact you delete** in @BotFather is forgotten, and the main chat asks for a new one.
 
 ## When it doesn't work
