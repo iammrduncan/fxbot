@@ -343,6 +343,8 @@ export default async function setup(fx: PluginApi) {
         await catchUp();
       })().catch(log("Couldn't read the messages missed"));
     } else if (t === "RESUMED") [ready, resumes, problem, until] = [true, 0, "", 0];
+    // A new name or picture given on the Developer Portal's Bot page, for the status line.
+    else if (t === "USER_UPDATE" && d.id === me?.id) me = { ...me, ...d };
     else if (t === "GUILD_CREATE" || t === "GUILD_UPDATE") {
       const known = guilds.get(d.id);
       const roles: Role[] | undefined = d.roles;

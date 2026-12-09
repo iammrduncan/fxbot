@@ -16,8 +16,9 @@ fxbot opens a connection to Discord and holds it, and Discord never connects to 
 ## Make an app
 
 1. Open Discord's [Developer Portal](https://discord.com/developers/applications), and sign in with your Discord account.
-2. Press **New Application**, name it "fxbot", or whatever you'd like to call it, and create it. On its **General Information** page, give it a picture, if you like. That's how the app shows in your server: typing while a bot works, writing the commands' answers, and in `@` lists, where `@fxbot` calls a channel's own bot. Your bots write with their own names and faces.
+2. Press **New Application**, name it "fxbot", or whatever you'd like to call it, and create it.
 3. On its **Bot** page:
+   - Check the **Username**, and give it an **Icon**, if you like. That's how the app shows in your server: typing while a bot works, writing the commands' answers, and in `@` lists, where `@fxbot` calls a channel's own bot. Your bots write with their own names and faces.
    - Press **Reset Token**, and copy the token.
    - Turn **Public Bot** off, so no one else can add the bot to a server.
    - Under **Privileged Gateway Intents**, turn **Message Content Intent** on, so the bot can read what you write in its server. The plugin turns it on too, if Discord lets it.
@@ -52,7 +53,7 @@ The direct messages with your app's bot are the main chat. A reply there starts 
 
 In the main chat, a message that starts with a bot's name, such as "Ada, what's on today?", goes to that bot, and anything else to your default bot. If Discord is off for your default bot, it goes to the first bot in your sidebar that Discord is on for.
 
-Your app's bot keeps the name and picture you gave the app in the Developer Portal.
+Your app's bot keeps the username and icon on the app's **Bot** page in the Developer Portal. The name and icon on its **General Information** page are the app's, which Discord shows when you add it to a server, not the bot's.
 
 ## Others in your server
 

@@ -1,6 +1,6 @@
 # discord
 
-A chat app for fxbot's [gateways](../gateways/) plugin: talk with your bots in [Discord](https://discord.com). Your direct messages with your Discord app's bot are the main chat. Each fxbot bot gets a channel of its own in a server you own, and a role to @mention it by, and writes with its own name and face in every channel. The app keeps the name and picture you gave it in the Developer Portal, such as fxbot. Pairing, which bot a message goes to, replies, requests, and **Stop** are gateways'.
+A chat app for fxbot's [gateways](../gateways/) plugin: talk with your bots in [Discord](https://discord.com). Your direct messages with your Discord app's bot are the main chat. Each fxbot bot gets a channel of its own in a server you own, and a role to @mention it by, and writes with its own name and face in every channel. The app keeps the username and icon on its **Bot** page in the Developer Portal, such as fxbot. Pairing, which bot a message goes to, replies, requests, and **Stop** are gateways'.
 
 **Every connection goes out.** fxbot holds Discord's gateway, a WebSocket it opens, and calls Discord's API. Discord never connects to fxbot. Your messages and the bots' replies pass through Discord.
 
