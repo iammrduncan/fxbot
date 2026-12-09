@@ -1,7 +1,7 @@
 {
   "name": "discord",
   "version": "0.1.0",
-  "description": "Discord for gateways: talk with your bots in Discord, each in a channel of its own in your server, with its name and face. Paste the token of your Discord app's bot. fxbot connects out to Discord, and nothing reaches fxbot.",
+  "description": "Discord for gateways: talk with your bots in Discord, each in a channel of its own in your server, writing with its name and face, and with a role to @mention it by. Paste the token of your Discord app's bot. fxbot connects out to Discord, and nothing reaches fxbot.",
   "license": "Apache-2.0",
   "extensions": {
     "sh.fxbot": {

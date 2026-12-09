@@ -128,7 +128,7 @@
     },
     {
       "name": "discord",
-      "description": "Talk with your bots in Discord, each in a channel of its own in your server, with its name and face, and in direct messages. fxbot holds a connection it opens to Discord, and nothing reaches fxbot.",
+      "description": "Talk with your bots in Discord, each in a channel of its own in your server, with its name and face and a role to @mention it by, and in direct messages. fxbot holds a connection it opens to Discord, and nothing reaches fxbot.",
       "note": "It needs the gateways plugin, added first, an app made in Discord's Developer Portal, and a server you own.",
       "repo": "iammrduncan/fxbot",
       "path": "plugins/discord",
