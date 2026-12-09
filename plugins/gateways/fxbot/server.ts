@@ -386,7 +386,7 @@ export default async function setup(fx: PluginApi) {
     if (mine && typed === "/listen") return setListener(g, gateway, m.place, bot);
     if (mine && typed === "/mentions") return wall ? setListener(g, gateway, m.place, wall, false) : setListener(g, gateway, m.place, null);
     if (mine && typed === "/fresh") {
-      for (const row of await fx.sql<Room[]>`delete from rooms where gateway = ${gateway} and place = ${m.place} and bot = ${bot.id} returning *`) stopRoom(row.id);
+      for (const row of await fx.sql<Room[]>`delete from rooms where gateway = ${gateway} and place = ${m.place} and bot = ${bot.id} returning *`) endRoom(row);
       before.delete(key);
       return say(g, m.place, `Started fresh: ${bot.name}'s next message here starts a new conversation.`);
     }
@@ -636,8 +636,9 @@ export default async function setup(fx: PluginApi) {
       for (const bot of bots.filter((b) => reaches(g, b.id))) {
         const row = rows.get(bot.id);
         const face = faces.get(bot.id)?.look === lookOf(bot) ? faces.get(bot.id) : undefined;
-        // A bot in the main chat is asked again, since the app may have a place for it now, such as a Discord server.
-        if (row?.place && row.name === bot.name && (!face || row.look === face.look)) continue;
+        // A bot in the main chat is asked again, since the app may have a place for it now, such as a Discord server. So is
+        // one whose place the app says isn't its own, such as a channel another Discord app made.
+        if (row?.place && row.name === bot.name && (!face || row.look === face.look) && safe(() => g.holds?.(row.place) ?? true, true)) continue;
         await make(name, g, bot, face).catch((error) => fx.log(`${g.label} couldn't make ${bot.name}'s place: ${error.message}`));
       }
       await walls(name, g, bots).catch((error) => fx.log(`Couldn't update ${g.label}'s private places: ${error.message}`));
@@ -663,7 +664,7 @@ export default async function setup(fx: PluginApi) {
       const wall = walled.find((w) => w.place === room.place);
       if (wall && wall.bot.id !== room.bot) {
         await fx.sql`delete from rooms where id = ${room.id}`;
-        stopRoom(room.id);
+        endRoom(room);
         sharedRooms.delete(room.id);
         await fx.chats.share(room.session, false).catch(() => {});
         continue;
@@ -713,13 +714,33 @@ export default async function setup(fx: PluginApi) {
     roomFollowers.get(id)?.stop.abort();
     roomFollowers.delete(id);
   }
+  // A room's conversation that ends while its bot may be working, as /fresh and a private bot's pick end one: its turn
+  // stops, and each place showing it stops typing, with no Stop left on its message, since no one follows it now.
+  function endRoom(room: Room) {
+    endViews((v) => v.room === room.id, "Stopped.");
+    stopRoom(room.id);
+    void fx.chats.cancel(room.bot, room.session).catch(() => {});
+  }
+  // Ends the views of the turns being shown that `which` picks, each with `note`.
+  function endViews(which: (v: View) => boolean, note: string) {
+    for (const [turn, views] of turns) {
+      if (!views.some(which)) continue;
+      for (const v of views.filter(which)) finish(v, note);
+      const left = views.filter((v) => !which(v));
+      if (left.length) turns.set(turn, left);
+      else turns.delete(turn);
+    }
+  }
   const idle = () => {
     for (const [id, f] of roomFollowers)
       if (Date.now() - (f.last ?? 0) > 15 * minute && ![...turns.values()].some((views) => views.some((v) => v.room === id))) stopRoom(id);
   };
   function followAll(bots: Profile[]) {
     const wanted = new Set(owners.size ? bots.filter((b) => fx.bots.on(b.id)).map((b) => b.id) : []);
-    for (const [bot, f] of followers) if (!wanted.has(bot)) (f.stop.abort(), followers.delete(bot));
+    // A bot no longer followed, such as one gateways was switched off for, stops typing where its own chat's turn shows.
+    // The turn goes on in fxbot.
+    for (const [bot, f] of followers)
+      if (!wanted.has(bot)) (f.stop.abort(), followers.delete(bot), endViews((v) => v.bot.id === bot && v.room === undefined, "The rest is in fxbot."));
     for (const bot of wanted) {
       if (followers.has(bot)) continue;
       let begin = () => {};

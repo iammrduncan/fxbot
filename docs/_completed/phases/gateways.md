@@ -678,3 +678,11 @@ The checks:
 **Later, 2026-12-07:** a status's words, like the pairing steps', take **bold** and [links](https://…), so Discord's install link is a link. See [Telegram and Discord](telegram-and-discord.md#what-the-build-changed).
 
 **Later, 2026-12-07:** others, where an app has them: a switch for each app, and a conversation for each place and bot, apart from the bot's chat, at the owner's word. See [Telegram and Discord](telegram-and-discord.md#what-the-build-changed).
+
+### Fixes before the release (2026-12-09)
+
+From the release review. Each was checked against the stand-in Discord on throwaway fxbots with the mock model, which shows the wiring, not a real model.
+
+- **A conversation that stops being followed ends its reply.** `/fresh` in a channel, picking another bot for the channel, or switching Gateways off for a bot stopped following the conversation, but its reply kept typing until it ended, kept its Stop, and the turn ran on. Now `/fresh` and a new pick end the message with "Stopped.", stop typing, and cancel the turn. Gateways off ends the message with "The rest is in fxbot.", with no Stop, and the turn goes on to its end in fxbot.
+  - Checked for each, with a slow reply: typing had shown, and stopped. The message had no Stop and ended as above. With `/fresh` and a pick, the turn ended before its reply would have.
+- **`holds` in the contract.** A chat app's plugin can say it no longer has a bot's place, and gateways asks it for the place again. Discord uses it for a bot imported from an fxbot with another Discord app, whose place was a channel there: see [Telegram and Discord](telegram-and-discord.md#fixes-before-the-release-2026-12-09). It's optional. Left out, a place is kept until `put` says it's gone, as before.

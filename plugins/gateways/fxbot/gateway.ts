@@ -31,6 +31,10 @@ export type Gateway = {
   /** Where the app has other people, such as "in its servers", if it hands gateways their messages there (`shared` in
    * heard). The Gateways tab offers the owner a switch to answer them, named with these words. */
   others?: string;
+  /** Whether a bot's place is still the app's own, such as a channel it writes in. One it isn't, such as a moved bot's
+   * channel from another Discord app, is made again at the next minute's sync. Without this, every place is. Since
+   * fxbot 0.15.0. */
+  holds?(place: string): boolean;
   /** Whether the app writes each bot as itself in the places others are in, with its name and face, such as Discord
    * through each channel's webhook, given the bot in put's and file's `as`. Then gateways never heads a bot's messages
    * there with its name. Since fxbot 0.15.0. */
