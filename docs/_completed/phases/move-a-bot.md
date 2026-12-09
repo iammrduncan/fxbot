@@ -426,3 +426,7 @@ From the release review. Each was checked on throwaway fxbots with the mock mode
   - Checked: Mira, private, reads Ada. Ada moves to a second fxbot and back. Mira still reads her, and Mira's model is still told so. Deleting Ada still takes her out of Mira's Reads.
 - **A moved bot's past sessions say it moved.** They showed a message box, and sending failed with 409. Now each says "Ada moved to another fxbot. Bring it back from its chat to carry this on here." in the box's place.
   - Checked: before the move, a past session on Ada's provider takes a message. After it, both her past sessions say she moved, and a message there is still refused.
+- **Bring back asks first.** It brought the bot back at one click, and a bot still running on the other fxbot then ran on both: two Telegram pollers missing messages, and routines firing twice. It now asks "Bring Ada back? Delete it on the other fxbot first, or it runs on both.", as Delete beside it asks.
+  - Checked in Chromium: Cancel leaves Ada moved, and OK brings her back.
+- **An export's Download survives a reload.** The file's link lived only in the page, so a reload before Download lost it, while the server kept the file for an hour. The browser now keeps the link for that hour, and forgets it once the file is downloaded.
+  - Checked in Chromium: export Ada from her settings, reload, and Download is still there. It downloads her file, and after another reload the section says she moved.

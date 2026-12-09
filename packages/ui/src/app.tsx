@@ -784,7 +784,10 @@ function Chat({ id, past, profiles, onChange, onShown }: { id: string; past?: st
   const away = !past && profile?.movedAt ? profile : null;
   const stuck = !profile || !profile.provider || Boolean(away) || (Boolean(past) && (!pastSession || Boolean(why)));
   const [awayProblem, setAwayProblem] = useState("");
+  // A bot still running on the other fxbot would run on both, so it asks first, as Delete beside it does.
   const bringBack = () =>
+    away &&
+    confirm(`Bring ${away.name} back? Delete it on the other fxbot first, or it runs on both.`) &&
     client.profiles.back(id).then(
       (back) => (setProfile(back), setAwayProblem(""), onChange()),
       (e: Error) => setAwayProblem(e.message),

@@ -18,6 +18,23 @@ const counted = (c: MoveCounts) =>
 const stepWords: Record<string, string> = { plugins: "Asking the plugins", chats: "Chats", library: "Library", records: "Records", done: "Done" };
 const said = (step: MoveStep | null) => (step ? `${stepWords[step.step] ?? step.step}${step.of ? ` ${Math.min((step.done ?? 0) + 1, step.of)} of ${step.of}` : ""}…` : "");
 const label = "grid gap-1.5 text-sm font-medium";
+// A file made here, kept in the browser for the hour the server keeps it, so a reload before Download still finds it.
+type Made = { file: string; size: number; name: string };
+const keptAt = (bot: string) => `fxbot:export:${bot}`;
+function kept(bot: string): Made | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(keptAt(bot)) ?? "null") as (Made & { at: number }) | null;
+    return saved && Date.now() - saved.at < 60 * 60 * 1000 ? saved : null;
+  } catch {
+    return null;
+  }
+}
+const keep = (bot: string, made: Made | null) => {
+  try {
+    if (made) localStorage.setItem(keptAt(bot), JSON.stringify({ ...made, at: Date.now() }));
+    else localStorage.removeItem(keptAt(bot));
+  } catch {}
+};
 const problem = "rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive";
 
 // The bot's settings' last section: the passphrase twice, then Export, then Download.
@@ -26,7 +43,7 @@ export function MoveBot({ profile, onMoved }: { profile: Profile; onMoved: (prof
   const [pass, setPass] = useState("");
   const [again, setAgain] = useState("");
   const [step, setStep] = useState<MoveStep | null>(null);
-  const [made, setMade] = useState<{ file: string; size: number; name: string } | null>(null);
+  const [made, setMade] = useState<Made | null>(() => (profile.movedAt ? kept(profile.id) : null));
   const [error, setError] = useState("");
   useEffect(() => void client.profiles.exportCounts(profile.id).then(setCounts, () => {}), [profile.id]);
   const short = [...pass].length < minPassphrase;
@@ -37,7 +54,9 @@ export function MoveBot({ profile, onMoved }: { profile: Profile; onMoved: (prof
     setError("");
     setStep({ step: "plugins" });
     try {
-      setMade(await client.profiles.export(profile.id, pass, setStep));
+      const file = await client.profiles.export(profile.id, pass, setStep);
+      setMade(file);
+      keep(profile.id, file);
       setPass("");
       setAgain("");
       onMoved(await client.profiles.get(profile.id));
@@ -69,7 +88,7 @@ export function MoveBot({ profile, onMoved }: { profile: Profile; onMoved: (prof
             The file is ready. It downloads once, and goes from here in an hour. Keep it and its passphrase as carefully as {profile.name}'s keys: they open both.
           </p>
           <div>
-            <a href={client.moves.url(made.file)} download={made.name} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+            <a href={client.moves.url(made.file)} download={made.name} onClick={() => keep(profile.id, null)} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">
               Download {made.name} ({bytes(made.size)})
             </a>
           </div>
