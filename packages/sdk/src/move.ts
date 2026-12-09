@@ -438,7 +438,7 @@ export function createMove(deps: MoveDeps) {
         const memories = new Map<number, number>();
         const messages = new Map<number, number>();
         const pills = new Map<number, number>();
-        let reads: string | null = null;
+        let reads: string[] = [];
         const pill = (id: unknown) => (typeof id === "string" && /^pill-\d+$/.test(id) ? `pill-${pills.get(Number(id.slice(5))) ?? id.slice(5)}` : id);
         await sql.begin(async (t) => {
           const tx = t as unknown as Sql;
@@ -450,8 +450,11 @@ export function createMove(deps: MoveDeps) {
             let list = await cursor.current.json<Row[]>();
             await next();
             if (!list.length) continue;
-            // The bot it reads, if it's private, is read here only when that bot is here by the same id (below).
-            if (table === "profiles") (reads = typeof list[0].reads === "string" ? list[0].reads : null), (list = list.map((r) => ({ ...r, id: bot, moved_at: null, pinned_at: null, position: null, reads: null })));
+            // The bots it reads, if it's private, are read here only when they're here by the same ids (below). A file
+            // made before reads was a list has one id, or none.
+            if (table === "profiles")
+              (reads = (Array.isArray(list[0].reads) ? list[0].reads : [list[0].reads]).filter((id): id is string => typeof id === "string")),
+                (list = list.map((r) => ({ ...r, id: bot, moved_at: null, pinned_at: null, position: null, reads: [] })));
             if (table === "pills" || table === "messages" || table === "memories") {
               const ids = await fresh(table, list.length);
               const map = table === "pills" ? pills : table === "messages" ? messages : memories;
@@ -466,7 +469,7 @@ export function createMove(deps: MoveDeps) {
           }
         });
         if (!made.profile) fail(400, "The file is damaged: it has no bot.");
-        if (reads) await sql`update profiles set reads = ${reads} where id = ${bot} and private and ${reads} <> ${bot} and exists (select 1 from profiles r where r.id = ${reads} and not r.private)`;
+        if (reads.length) await sql`update profiles set reads = array(select id from profiles where id = any(${reads}) and id <> ${bot} order by id) where id = ${bot} and private`;
         // Its switches, for what's here, then the MCP servers and skills it had that aren't, as the owner adds them.
         const all = await reached("");
         for (const s of carried.switches) {

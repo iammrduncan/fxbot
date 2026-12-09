@@ -4,6 +4,10 @@ import { fuse, near, type Embeddings } from "./embeddings.ts";
 import type { Sql } from "./store.ts";
 import type { Upload } from "./types.ts";
 
+// Names in a sentence: "Ada", "Ada and Bo", "Ada, Bo, and Cy", or with "or".
+export const listed = (names: string[], joined: "and" | "or" = "and") =>
+  new Intl.ListFormat("en", { style: "long", type: joined === "and" ? "conjunction" : "disjunction" }).format(names);
+
 // What the summary on a provider switch asks for, after fx's compaction: requests in order, the rest summed up.
 export const switchAsk =
   "Write a handoff summary of this conversation so far, for the assistant that continues it on another model. " +
@@ -129,41 +133,42 @@ export function createHistory(sql: Sql, embeddings?: Embeddings, zone: () => str
     return lines.join("\n\n");
   }
 
-  // What it says: with `reads`, the bot whose conversations in places everyone sees this bot reads with `of`.
-  const describe = (reads?: string) =>
+  // What it says: with `reads`, the bots whose conversations in chat apps' channels this bot reads with `of`.
+  const describe = (reads: string[] = []) =>
     "Search this bot's own history across all of its chats, or read it in full: what was said to it there, by the owner and by anyone else in them, such as people in a chat app's channel or other bots in a chat room, its replies, its thinking, and its tool calls with their results. " +
-    (reads
-      ? `With of: "${reads}", it reads ${reads}'s conversations in places everyone sees instead, such as a chat app's public channels: what was said there and ${reads}'s replies, read-only. It reads no other bot's chats. `
+    (reads.length
+      ? `With of: the name of a bot it reads, ${listed(reads.map((name) => `"${name}"`), "or")}, it reads that bot's conversations in chat apps' channels instead: what was said there and that bot's replies, read-only. It reads no other bot's chats. `
       : "It never reads another bot's chats. ") +
     "With query: a message matching any of the words counts, " +
     "more matches rank higher, a word also matches longer words it starts, and, with meaning search on, messages close in meaning count too. Returns the best matches oldest first, each with its date, " +
     "msg:<id>, and where it is from: an earlier chat, your own chat, or a plugin's session, such as a chat room's. With around: a msg:<id>, reads that message and the ones before and after it in " +
     "its chat, in full; call again with the first or last id to page.";
-  // The bot a private bot reads, while it's private and that one isn't, or undefined.
+  // The bots a private bot reads, while it's private.
   const readsOf = async (bot: string) =>
-    (await sql<{ id: string; name: string }[]>`select r.id, r.name from profiles p join profiles r on r.id = p.reads and not r.private where p.id = ${bot} and p.private`)[0];
+    sql<{ id: string; name: string }[]>`select r.id, r.name from profiles p join profiles r on r.id = any(p.reads) and r.id <> p.id where p.id = ${bot} and p.private order by lower(r.name), r.id`;
 
   const tool: FxAgentTool = {
     name: "chat_history",
-    description: describe("the bot it reads"),
+    description: describe(["a bot it reads"]),
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string", description: "Words to look for" },
         limit: { type: "integer", minimum: 1, maximum: 20 },
         around: { type: "string", description: "A msg:<id> from a search, to read in full with its neighbours" },
-        of: { type: "string", description: "The name of the bot this bot reads, to search or read its conversations in places everyone sees" },
+        of: { type: "string", description: "The name of a bot this bot reads, to search or read its conversations in chat apps' channels" },
       },
     },
     idempotent: true,
     async execute(input: { query?: unknown; limit?: unknown; around?: unknown; of?: unknown }, call) {
-      // The bot is the session's, never the model's to choose. Another bot's is read only as the one it reads.
+      // The bot is the session's, never the model's to choose. Another bot's is read only as one it reads.
       const bot = (call.context as { bot?: string } | undefined)?.bot;
       if (!bot) return "chat_history is unavailable in this chat.";
       const asked = typeof input.of === "string" ? input.of.trim().replace(/^@/, "") : "";
-      const of = asked ? await readsOf(bot) : undefined;
-      if (asked && !of) return "This bot reads no other bot's conversations. Leave out of.";
-      if (of && of.name.toLowerCase() !== asked.toLowerCase()) return `This bot reads only ${of.name}'s conversations, with of: "${of.name}".`;
+      const readable = asked ? await readsOf(bot) : [];
+      if (asked && !readable.length) return "This bot reads no other bot's conversations. Leave out of.";
+      const of = readable.find((r) => r.name.toLowerCase() === asked.toLowerCase());
+      if (asked && !of) return `This bot reads only the conversations of ${listed(readable.map((r) => r.name))}, with of and that bot's name.`;
       if (typeof input.around === "string" && input.around.trim()) return around(bot, input.around, of);
       const words = anyWords(String(input.query ?? ""));
       if (!words) return "Give words to look for in query, or a msg:<id> in around.";
@@ -209,8 +214,8 @@ export function createHistory(sql: Sql, embeddings?: Embeddings, zone: () => str
 
   return {
     tool,
-    // What a bot's model is sent of chat_history: `of` only for a private bot that reads another, which it names.
-    view: (reads?: string) => new Map([["chat_history", reads ? { description: describe(reads), drop: [] as string[] } : { description: describe(), drop: ["of"] }]]),
+    // What a bot's model is sent of chat_history: `of` only for a private bot that reads others, which it names.
+    view: (reads: string[] = []) => new Map([["chat_history", reads.length ? { description: describe(reads), drop: [] as string[] } : { description: describe(), drop: ["of"] }]]),
     // A new message also gets its vector, in the background. Thinking and tool calls are found by their words.
     async record(bot: string, sessionId: string, messageId: string, role: Role, text: string) {
       await sql`insert into messages (profile_id, session_id, message_id, role, text)

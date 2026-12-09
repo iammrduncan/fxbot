@@ -2,7 +2,7 @@ import type { FxAgentTool, FxResumeTurn, FxSessionPromptInput, FxTurn } from "li
 import { createArchives } from "./archive.ts";
 import type { ToolView } from "./bot-tools.ts";
 import { createEmbeddings, type EmbeddingSettings } from "./embeddings.ts";
-import { compactAsk, compactCommand, createHistory, freshAsk, freshCommand, idleAsk, sentLine, summarize, switchAsk, unstamped, when } from "./history.ts";
+import { compactAsk, compactCommand, createHistory, freshAsk, freshCommand, idleAsk, listed, sentLine, summarize, switchAsk, unstamped, when } from "./history.ts";
 import { createLibrary, pdf } from "./library.ts";
 import { createMcp } from "./mcp.ts";
 import { createMemories } from "./memories.ts";
@@ -385,8 +385,8 @@ export async function createFxbot(options: FxbotOptions) {
     return sessionBots.get(sessionId);
   }
   // What a session's model is sent of the agents' tools: none of a plugin, MCP server, or skill that's off for its bot,
-  // memory tools that say what the bot reaches of the team's memories and another bot's, and chat_history's `of` only for
-  // a private bot that reads another. One of the bot's own chats that ended is the
+  // memory tools that say what the bot reaches of the team's memories and other bots', and chat_history's `of` only for
+  // a private bot that reads others. One of the bot's own chats that ended is the
   // chat "past", and so is any session while a turn the owner sent it from the bot's past sessions runs there.
   async function toolsFor(sessionId: string): Promise<ToolView | undefined> {
     const { bot, chat } = (await botOf(sessionId)) ?? {};
@@ -396,7 +396,7 @@ export async function createFxbot(options: FxbotOptions) {
     const reach = await memories.reachOf(bot);
     return {
       hidden: new Set([...packages.offFor(bot), ...packages.notIn(here, { id: bot, private: profile?.private === true }), ...mcp.offFor(bot), ...skills.offFor(bot)]),
-      changed: new Map([...memories.view(reach), ...history.view(reach.reads?.name)]),
+      changed: new Map([...memories.view(reach), ...history.view(reach.reads.map((r) => r.name))]),
     };
   }
   const providers = await createProviders({ store, secretKey: key, durability: sessions.durability, vercelClientId, hfClientId: options.hfClientId, catalog, fetch, tools: await toolsNow(), toolsFor });
@@ -439,8 +439,13 @@ export async function createFxbot(options: FxbotOptions) {
   ];
   // A start-over's summary, a switch's, idle compaction's, or /fresh's, follows the bot's own instructions in the chat it
   // began, the bot's own: not in a room's session, a subagent's, or another plugin's, which never had that chat.
+  // A bot is told its own name first: without it, one that reads another bot's memories took that bot's name.
   const instructionsFor = (profile: StoredProfile, sessionId = profile.sessionId) =>
-    [profile.instructions, profile.handoff && sessionId === profile.sessionId ? `${profile.handoff}\n\nSearch earlier messages with chat_history.` : ""].filter(Boolean);
+    [
+      `Your name is ${profile.name}.`,
+      profile.instructions,
+      profile.handoff && sessionId === profile.sessionId ? `${profile.handoff}\n\nSearch earlier messages with chat_history.` : "",
+    ].filter(Boolean);
 
   // What a bot reads in a session the owner opened from its past sessions: one of its own chats that ended, or a session
   // a plugin started, whose place the turn doesn't reach.
@@ -452,9 +457,10 @@ export async function createFxbot(options: FxbotOptions) {
   // Each message a bot reads starts with when it was sent, so it can tell what's old: a chat can sit for days, and what
   // it said then reads as if it came just before.
   const sentNote = "Each message starts with when it was sent, in brackets, in the owner's time zone. The newest message's time is about now; what's older may be out of date.";
-  // What a private bot that reads another is told.
-  const readNote = (name: string) =>
-    `You can read ${name}'s memories with memory_search, marked ${name}'s, and ${name}'s conversations in places everyone sees, such as a chat app's public channels, with chat_history and of: "${name}". Read-only: nothing you do reaches ${name}.`;
+  // What a private bot that reads others is told.
+  const readNote = (self: string, names: string[]) =>
+    `You can read the memories of ${listed(names)} with memory_search, each marked with its bot's name, and their conversations in chat apps' channels with chat_history and of: the bot's name. ` +
+    `They're theirs, not yours: you are ${self}. Read-only: nothing you do reaches them.`;
 
   async function modelFor(profile: StoredProfile) {
     if (!profile.provider) return fail(400, "This bot has no provider. Add one in Settings, then pick it in the bot's settings.");
@@ -515,9 +521,9 @@ export async function createFxbot(options: FxbotOptions) {
     if (memory) room -= size(memory);
     let team = profile.teamMemories ? await memories.teamSection(Math.max(0, Math.min(window ? share(0.01) : 4000, room - 2))) : "";
     if (team && size(team) > room) team = "";
-    // A private bot that reads another bot is told so.
-    const reads = profile.private && profile.reads ? await store.profiles.get(profile.reads) : null;
-    let read = reads && !reads.private ? readNote(reads.name) : "";
+    // A private bot that reads other bots is told so.
+    const { reads } = profile.private && profile.reads.length ? await memories.reachOf(profile.id) : { reads: [] };
+    let read = reads.length ? readNote(profile.name, reads.map((r) => r.name)) : "";
     if (read && size(read) > room) read = "";
     if (read) room -= size(read);
     if (memory) instructions.push(memory);
@@ -536,23 +542,20 @@ export async function createFxbot(options: FxbotOptions) {
     return agent.session(sessionId, { model: effort ? { id: model, effort } : model || undefined, instructions, context: { bot: profile.id, messageId, label: session.label } });
   }
 
-  // A bot's `private` and `reads`, checked against the other bots: only a private bot reads another, and not itself or a
-  // private one, and a bot another reads can't be made private. Turning `private` off clears `reads`.
-  async function privacy(profile: StoredProfile, input: ProfileUpdate): Promise<{ private?: boolean; reads?: string | null }> {
+  // A bot's `private` and `reads`, checked against the other bots: only a private bot reads others, any number of them,
+  // private ones too, but not itself (the owner's call, 2026-12-09). Turning `private` off clears `reads`.
+  async function privacy(profile: StoredProfile, input: ProfileUpdate): Promise<{ private?: boolean; reads?: string[] }> {
     if (input.private === undefined && input.reads === undefined) return {};
     if (input.private !== undefined && typeof input.private !== "boolean") fail(400, "private must be true or false");
-    if (input.reads !== undefined && input.reads !== null && typeof input.reads !== "string") fail(400, "reads must be a bot's id, or null");
+    if (input.reads !== undefined && input.reads !== null && !(Array.isArray(input.reads) && input.reads.every((id) => typeof id === "string")))
+      fail(400, "reads must be a list of bots' ids");
     const alone = input.private ?? profile.private;
-    const reads = input.reads !== undefined ? input.reads || null : alone ? profile.reads : null;
-    if (reads) {
-      if (!alone) fail(400, `Only a private bot reads another. Make ${profile.name} private first.`);
-      if (reads === profile.id) fail(400, `${profile.name} can't read itself.`);
-      const other = (await store.profiles.get(reads)) ?? fail(400, "There's no such bot to read.");
-      if (other.private) fail(400, `${other.name} is private, so no bot reads it.`);
-    }
-    if (alone && !profile.private) {
-      const [reader] = await store.sql<{ name: string }[]>`select name from profiles where reads = ${profile.id} and id <> ${profile.id}`;
-      if (reader) fail(400, `${reader.name} reads ${profile.name}, so ${profile.name} can't be private. Set ${reader.name}'s Reads to none first.`);
+    const asked = input.reads === undefined ? undefined : [...new Set(input.reads ?? [])];
+    if (asked?.length && !alone) fail(400, `Only a private bot reads others. Make ${profile.name} private first.`);
+    const reads = !alone ? [] : (asked ?? profile.reads);
+    for (const id of asked ?? []) {
+      if (id === profile.id) fail(400, `${profile.name} can't read itself.`);
+      if (!(await store.profiles.get(id))) fail(400, "There's no such bot to read.");
     }
     return { private: alone, reads };
   }

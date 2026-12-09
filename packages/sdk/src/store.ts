@@ -64,7 +64,7 @@ export async function createStore({ databaseUrl, dataDir, backupsDir }: MigrateO
           values (${newId()}, ${fields.name}, ${fields.instructions}, ${fields.provider || null}, ${fields.model}, ${fields.effort}, ${fields.shape}, ${fields.color}, ${fields.mood}, ${fields.head}, ${fields.face}, ${fields.outfit}, ${fields.tint},
             case when exists (select 1 from profiles) then null else now() end)
           returning ${columns}`)!,
-      update: async (id: string, fields: Partial<Fields & { sessionId: string | null; handoff: string | null; preview: string; teamMemories: boolean; private: boolean; reads: string | null }>) => {
+      update: async (id: string, fields: Partial<Fields & { sessionId: string | null; handoff: string | null; preview: string; teamMemories: boolean; private: boolean; reads: string[] }>) => {
         const values = { ...fields, ...(fields.provider === undefined ? {} : { provider: fields.provider || null }) };
         // A body with nothing fxbot reads changes nothing.
         if (!Object.keys(values).length) return profile(await sql<StoredProfile[]>`select ${columns} from profiles where id = ${id}`);
@@ -82,7 +82,12 @@ export async function createStore({ databaseUrl, dataDir, backupsDir }: MigrateO
           : (await sql`update profiles set position = case when pinned_at is null then position else null end, pinned_at = null where id = ${id}`, true),
       // The owner's order for the bots given, from 1. The others keep theirs.
       order: async (ids: string[]) => void (await sql`update profiles set position = x.n from unnest(${ids}::text[]) with ordinality as x(id, n) where profiles.id = x.id`),
-      remove: async (id: string) => void (await sql`delete from profiles where id = ${id}`),
+      // The bots that read it stop reading it.
+      remove: async (id: string) =>
+        void (await sql.begin(async (tx) => {
+          await tx`update profiles set reads = array_remove(reads, ${id}) where ${id} = any(reads)`;
+          await tx`delete from profiles where id = ${id}`;
+        })),
       usingProvider: async (provider: string) => Number((await sql`select count(*) from profiles where provider = ${provider}`)[0].count),
     },
     // The default provider and bot. Memory search's fields are embeddings.ts's.

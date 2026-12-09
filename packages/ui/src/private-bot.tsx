@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { pluginReaches, type Profile } from "@fxbot/sdk/client";
 import { client } from "./client.ts";
 
-// A bot's Private section, on its edit screen (docs/_completed/phases/private-channels.md): its switch, and the bot it
-// reads while it's private. Each saves as it's changed.
+// A bot's Private section, on its edit screen (docs/_completed/phases/private-channels.md): its switch, and the bots it
+// reads while it's private, each a switch. Each saves as it's changed.
 export function BotPrivate({ profile, onChange }: { profile: Profile; onChange: (profile: Profile) => void }) {
   const [bots, setBots] = useState<Profile[]>([]);
   const [herdr, setHerdr] = useState(false);
@@ -14,13 +13,13 @@ export function BotPrivate({ profile, onChange }: { profile: Profile; onChange: 
     void client.profiles.list().then(setBots, () => {});
     void client.plugins.list().then((all) => setHerdr(all.some((p) => p.name === "herdr" && p.enabled && pluginReaches(p, profile.id))), () => {});
   }, [profile.id]);
-  const save = (fields: { private?: boolean; reads?: string | null }) => {
+  const save = (fields: { private?: boolean; reads?: string[] }) => {
     setError("");
     client.profiles.update(profile.id, fields).then(onChange, (e: Error) => setError(e.message));
   };
-  // Only a bot that isn't private can be read.
-  const readable = bots.filter((b) => b.id !== profile.id && !b.private);
-  const read = bots.find((b) => b.id === profile.reads);
+  // Any other bot can be read: one that moved away only while it's still read.
+  const readable = bots.filter((b) => b.id !== profile.id && (!b.movedAt || profile.reads.includes(b.id)));
+  const read = (id: string, on: boolean) => save({ reads: on ? [...profile.reads, id] : profile.reads.filter((r) => r !== id) });
   return (
     <section aria-labelledby="private" className="mx-auto mt-10 grid max-w-xl gap-3">
       <h2 id="private" className="font-medium">
@@ -36,23 +35,30 @@ export function BotPrivate({ profile, onChange }: { profile: Profile; onChange: 
           other bots can't message it or share a room with it.
         </p>
       </div>
-      {profile.private && (
-        <label className="grid gap-1.5 text-sm font-medium">
-          Reads
-          <NativeSelect className="w-full" value={profile.reads ?? ""} onChange={(e) => save({ reads: e.target.value || null })}>
-            <NativeSelectOption value="">None</NativeSelectOption>
+      {profile.private && readable.length > 0 && (
+        <fieldset className="grid gap-2">
+          <legend className="mb-1.5 text-sm font-medium">Reads</legend>
+          <p className="text-sm text-muted-foreground">
+            {profile.name} can read the memories of the bots switched on here, and their conversations in chat apps' channels, never the other way.
+          </p>
+          <ul className="divide-y overflow-hidden rounded-xl border">
             {readable.map((b) => (
-              <NativeSelectOption key={b.id} value={b.id}>
-                {b.name}
-              </NativeSelectOption>
+              <li key={b.id}>
+                <label className="flex items-center gap-3 px-3 py-2 text-sm transition-colors hover:bg-muted has-focus-visible:bg-muted">
+                  <span className="min-w-0 flex-1">
+                    {b.name}
+                    {b.private && (
+                      <span className="block text-xs text-muted-foreground">
+                        Private: what's said in {b.name}'s channels reaches {profile.name}'s. Read it only if everyone in {profile.name}'s channels sees {b.name}'s too.
+                      </span>
+                    )}
+                  </span>
+                  <Switch checked={profile.reads.includes(b.id)} onCheckedChange={(on) => read(b.id, on)} />
+                </label>
+              </li>
             ))}
-          </NativeSelect>
-          <span className="font-normal text-muted-foreground">
-            {read
-              ? `${profile.name} can read ${read.name}'s memories and ${read.name}'s conversations in channels everyone sees, never the other way.`
-              : `A bot ${profile.name} can read, never the other way: its memories, and its conversations in channels everyone sees.`}
-          </span>
-        </label>
+          </ul>
+        </fieldset>
       )}
       {profile.private && herdr && <p className="text-sm text-muted-foreground">herdr is on for {profile.name}: its agents are shared with your other bots there.</p>}
       {error && (
