@@ -41,7 +41,7 @@ const commands = [
 const quiet = { allowed_mentions: { parse: [] }, flags: 4 };
 // Close codes that stop until the token changes.
 const stops: Record<number, string> = {
-  4004: "Discord doesn't accept this token. Reset it on the Bot page of the Developer Portal, and paste it in Settings › Plugins › discord.",
+  4004: "Discord doesn't accept this token. Reset it on the Bot page of the Developer Portal, and paste it in Settings › Discord.",
   4010: "Discord refused the shard it was sent.",
   4011: "Discord says this bot is in too many servers for one connection.",
   4012: "Discord refused the gateway's version.",
@@ -195,7 +195,7 @@ export default async function setup(fx: PluginApi) {
     ws?.close(1000);
     [ws, app, me, problem, full, session, ready, dm, pause, identified] = [null, null, null, "", true, null, false, null, second, 0];
     guilds.clear();
-    if (!token()) return void (problem = "Make an app in Discord's Developer Portal, and paste its bot's token in Settings › Plugins › discord.");
+    if (!token()) return void (problem = "Make an app in Discord's Developer Portal, and paste its bot's token in Settings › Discord.");
     if (stoppedFor) return void (problem = stoppedWords());
     for (let wait = second; mine === generation && !fx.signal.aborted; wait = Math.min(wait * 2, 5 * minute)) {
       try {

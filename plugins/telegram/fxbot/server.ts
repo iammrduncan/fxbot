@@ -133,8 +133,8 @@ export default async function setup(fx: PluginApi) {
     [main, problem, manager, hooked] = [null, "", false, false];
     live.clear();
     const tok = token();
-    if (!tok) return void (problem = "Make a bot with /newbot in @BotFather, and paste its token in Settings › Plugins › telegram.");
-    if (!/^\d+:[\w-]+$/.test(tok) || tok.length > 80) return void (problem = "That isn't a bot token. @BotFather's look like 123456789:AAH… Paste it again in Settings › Plugins › telegram.");
+    if (!tok) return void (problem = "Make a bot with /newbot in @BotFather, and paste its token in Settings › Telegram.");
+    if (!/^\d+:[\w-]+$/.test(tok) || tok.length > 80) return void (problem = "That isn't a bot token. @BotFather's look like 123456789:AAH… Paste it again in Settings › Telegram.");
     for (let wait = second; mine === session && !fx.signal.aborted; wait = Math.min(wait * 2, 5 * minute)) {
       try {
         const me = await call<User>({ token: tok }, "getMe");
@@ -148,7 +148,7 @@ export default async function setup(fx: PluginApi) {
         for (const [row, contact] of kept) if (contact) start(row, contact);
         return void settle();
       } catch (error) {
-        if (refused(error, 401) || refused(error, 404)) return void (problem = "Telegram doesn't accept this token. Make a new one with /token in @BotFather, and paste it in Settings › Plugins › telegram.");
+        if (refused(error, 401) || refused(error, 404)) return void (problem = "Telegram doesn't accept this token. Make a new one with /token in @BotFather, and paste it in Settings › Telegram.");
         problem = `Couldn't connect to Telegram: ${(error as Error).message}`;
         await sleep(wait, fx.signal);
       }
@@ -192,7 +192,7 @@ export default async function setup(fx: PluginApi) {
         } catch (error) {
           if (tg.stop.signal.aborted || fx.signal.aborted) return;
           if (refused(error, 401)) {
-            if (!tg.place) problem = "Telegram doesn't accept this token any more. Make a new one with /token in @BotFather, and paste it in Settings › Plugins › telegram.";
+            if (!tg.place) problem = "Telegram doesn't accept this token any more. Make a new one with /token in @BotFather, and paste it in Settings › Telegram.";
             else void forget(tg.place).catch(log("Couldn't forget a contact"));
             return;
           }

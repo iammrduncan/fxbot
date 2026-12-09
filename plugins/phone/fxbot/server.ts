@@ -133,10 +133,10 @@ export default async function setup(fx: PluginApi) {
   const providerOf = async (f: Features) => providers().find((p) => p.name === f.provider) ?? (await chosen());
   // Why no call can go through this provider yet, in words for a bot and the page, or nothing.
   function unready(p: Found | null) {
-    if (!phone.test(setting("to"))) return "Phone isn't set up: the owner's number is missing, in Settings › Plugins › phone.";
+    if (!phone.test(setting("to"))) return "Phone isn't set up: the owner's number is missing, in Settings › Phone.";
     if (!p) return "Phone has no provider: add one, such as phone-signalwire, from Plugins.";
     const absent = p.api.missing();
-    if (absent.length) return `${p.api.label} isn't set up: ${absent.join(", ")} ${absent.length === 1 ? "is" : "are"} missing, in Settings › Plugins › ${p.name}.`;
+    if (absent.length) return `${p.api.label} isn't set up: ${absent.join(", ")} ${absent.length === 1 ? "is" : "are"} missing, in Settings › ${p.name.charAt(0).toUpperCase() + p.name.slice(1).replace(/-/g, " ")}.`;
     return "";
   }
 
@@ -401,7 +401,7 @@ export default async function setup(fx: PluginApi) {
     if (!("phone" in via)) return "";
     const problem = unready(via.phone);
     if (problem) return problem;
-    if (!(await confirmed())) return "The owner's number isn't confirmed yet: they confirm it in Settings › Plugins › phone.";
+    if (!(await confirmed())) return "The owner's number isn't confirmed yet: they confirm it in Settings › Phone.";
     if (cfg.listen === "device" || cfg.speak === "device")
       return "A call on the owner's phone needs phone's Voice section to listen and speak with providers, not This device, which is the browser's own.";
     return "";

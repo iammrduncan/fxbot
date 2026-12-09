@@ -1400,7 +1400,7 @@ export async function createFxbot(options: FxbotOptions) {
       : isSkill(ref)
         ? registry.ourSkill(ref.skill)
         : "registry" in ref && ref.from === "fxbot" && (await registry.lookup(String(ref.registry), "fxbot"));
-    if (!listed) fail(400, "fxbot doesn't vet this plugin. To add it, turn on unvetted plugins in Settings.");
+    if (!listed) fail(400, "fxbot doesn't vet this plugin. To add it, turn on Show unvetted plugins in Plugins, on Browse.");
   }
 
   // A turn left open by a process that died waits for the session's next prompt unless resumed.

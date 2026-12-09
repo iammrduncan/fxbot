@@ -139,6 +139,10 @@ export function App() {
   };
 
   const [, top, id, sub, session] = path.split("/");
+  // Settings listed plugins at /settings/plugins before 0.15.0: an old link opens Plugins, at its own address.
+  useEffect(() => {
+    if (path === "/settings/plugins") (history.replaceState(null, "", "/plugins"), dispatchEvent(new PopStateEvent("popstate")));
+  }, [path]);
   // The app paints once its first screen is whole: the bots, and on a chat its messages. Until then it's laid out but
   // hidden, so nothing flashes in as it loads. After that, a chat hides only its own messages while it loads.
   // Where first-run setup is up to, null once it's over, and undefined until the settings are read.
@@ -165,10 +169,10 @@ export function App() {
   const onboarding = path === "/" && Boolean(firstRun) && profiles !== null && (profiles.length === 0 || firstRun!.startsWith("plugins"));
   if (onboarding) screen = <Onboarding step={firstRun!} profiles={profiles!} onStep={setFirstRun} onRefresh={refresh} onDone={(bot) => (setFirstRun(null), bot && go(`/profiles/${bot}`))} />;
   else if (path === "/") screen = <Home profiles={profiles} offline={offline} onNew={() => setCreating(true)} />;
+  // /addons is where Plugins was before 0.4.0, and /settings/plugins where Settings listed them before 0.15.0.
+  else if (path === "/plugins" || path === "/addons" || path === "/settings/plugins") screen = <PluginsPage profiles={profiles} />;
   else if (top === "settings") screen = <SettingsScreen tab={path.split("/").slice(2).join("/")} profiles={profiles} />;
   else if (path === "/library") screen = <LibraryPage profiles={profiles} />;
-  // /addons is where it was before 0.4.0.
-  else if (path === "/plugins" || path === "/addons") screen = <PluginsPage profiles={profiles} />;
   else if (top === "profiles" && id && sub === "edit") screen = <ProfileForm key={id} id={id} onSaved={refresh} />;
   else if (top === "profiles" && id && sub === undefined) screen = <Chat key={id} id={id} profiles={profiles} onChange={refresh} onShown={() => setChatShown(true)} />;
   // One of the bot's past sessions, to read and write in (docs/_completed/phases/past-sessions.md).
