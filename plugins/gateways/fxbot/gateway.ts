@@ -28,21 +28,17 @@ export type Gateway = {
   /** Whether the app's plugin is on for the bot, as its fx.bots.on says. A bot it's off for gets no place in the app,
    * and the main chat doesn't answer as it. Without this, every bot gateways is on for. */
   on?(bot: string): boolean;
-  /** The bot the main chat answers as when a message names none, or null when none does, given at each sync. `avatar`
-   * is its face once the page has drawn it, and `look` names that face. An app whose own account shows a face, such as
-   * Discord's bot, can wear it. */
-  main?(bot: { id: string; name: string; look?: string; avatar?: { png: Buffer; jpg: Buffer } } | null): void;
   /** Where the app has other people, such as "in its servers", if it hands gateways their messages there (`shared` in
    * heard). The Gateways tab offers the owner a switch to answer them, named with these words. */
   others?: string;
+  /** Whether the app writes each bot as itself in the places others are in, with its name and face, such as Discord
+   * through each channel's webhook, given the bot in put's and file's `as`. Then gateways never heads a bot's messages
+   * there with its name. Since fxbot 0.15.0. */
+  voices?: boolean;
   /** The places other people are in where it hands gateways their messages, such as a server's channels, for the owner
    * to pick one for a bot to answer every message in: each one's place and where, as heard's `place` and `shared.where`
    * give them, and `private`, as heard's `shared.private` gives it. */
   sharedPlaces?(): { place: string; where: string; private?: boolean }[];
-  /** The places walled for a private bot, given whole at each sync: in each, the app writes as that bot, with its name
-   * and face, as in the bot's own place, and a reply to one of those messages calls on the bot. `avatar` is its face
-   * once the page has drawn it, and `look` names that face. A place left out is the app's own again. */
-  walls?(walls: { place: string; bot: { id: string; name: string; color: string; look?: string; avatar?: { png: Buffer; jpg: Buffer } } }[]): void;
   /** One of those places' messages from before `before`, the newest `limit`, and only those after `after` when it's
    * given, oldest first: people's, not a bot's, each as `heard` gets it, with the sender's handle. A bot reads them
    * before a message that calls on it, so they come from the app, and outlast a restart. Throw when it can't, and
@@ -56,10 +52,11 @@ export type Gateway = {
   /** Shows a message, given whole each time: new under a new key, edited under one it has seen. The app keeps to its
    * own pace, and the newest version of a message wins. `id` is the app's id for a message an earlier run showed. It
    * answers the app's id once that version or a newer one shows, and throws an error with `gone: true` when the place
-   * is gone, such as a deleted channel. */
-  put(key: string, message: { place: string; text: string; buttons?: Button[]; id?: string }): Promise<string>;
+   * is gone, such as a deleted channel. `as` is the bot that writes it, in a place others are in, for an app with
+   * `voices`; a message without it is gateways' own, such as a note or a command's answer. */
+  put(key: string, message: { place: string; text: string; buttons?: Button[]; id?: string; as?: { id: string; name: string } }): Promise<string>;
   /** Sends a file to the place, with a line to go with it. */
-  file(place: string, file: { name: string; type: string; bytes: Buffer }, caption?: string): Promise<void>;
+  file(place: string, file: { name: string; type: string; bytes: Buffer }, caption?: string, as?: { id: string; name: string }): Promise<void>;
   /** Shows that the bot is working, for a few seconds. Gateways asks every 4 seconds while a turn runs, but not while
    * one of its cards waits for the owner, and again a second after each new message the turn puts there, since a new
    * message from the bot takes typing down in most apps. An app can show it less often. */
@@ -85,10 +82,11 @@ export type Gateways = {
    * and its words, which the bot gets with it.
    * `shared.private` is whether some people there can't see the place, such as a server's channel hidden from
    * @everyone. Left out, gateways counts the place as private: only a bot picked for it answers there.
-   * `shared.mentioned` also counts a reply to a message the app wrote as a walled place's bot (`walls`). */
+   * `shared.called`, since fxbot 0.15.0, is the bot a message calls by the app's own way of naming it, such as an
+   * @mention of the bot's role in Discord, or a reply to a message it wrote: the bot's id. */
   heard(
     gateway: string,
-    message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean; private?: boolean }; replyTo?: { name: string; text: string } },
+    message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean; private?: boolean; called?: string }; replyTo?: { name: string; text: string } },
   ): Promise<void>;
   /** A button pressed: what to say back, briefly, such as "Allowed". With the place it was pressed in and the presser's
    * name, a Stop in a place others are in takes anyone's press there. */

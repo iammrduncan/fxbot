@@ -14,7 +14,7 @@ type Place = { gateway: string; bot: string; place: string; name: string; look: 
 type Face = { look: string; png: Buffer; jpg: Buffer };
 // A bot's conversation in a place others are in, such as a server's channel, apart from its own chat.
 type Room = { id: number; gateway: string; place: string; bot: string; session: string; where: string; cursor: number };
-type Heard = { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean; private?: boolean }; replyTo?: { name: string; text: string } };
+type Heard = { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean; private?: boolean; called?: string }; replyTo?: { name: string; text: string } };
 // The message a reply is to, as a line after its words, cut at 2,000 characters, or nothing.
 function replying(m: Heard) {
   if (!m.replyTo) return [];
@@ -23,7 +23,7 @@ function replying(m: Heard) {
 }
 // A message shown in a place: what it says and its buttons now, and the app's id once it has one. One put at a time.
 // `made` runs once the app has made it a new message.
-type Shown = { key: string; gateway: string; place: string; text: string; buttons?: Button[]; id?: string; busy?: boolean; again?: boolean; remade?: boolean; made?: () => void };
+type Shown = { key: string; gateway: string; place: string; text: string; buttons?: Button[]; id?: string; as?: { id: string; name: string }; busy?: boolean; again?: boolean; remade?: boolean; made?: () => void };
 // A turn shown in one place: the bot, whether its name heads each message, the message it's writing and that one's
 // words, the tools run since them, whether the next words start a new message, and its typing, until it's over.
 type View = { gateway: string; place: string; bot: Profile; named: boolean; room?: number; turn: string; n: number; open?: Shown; words: string; calls: Call[]; after: boolean; since: number; typing?: NodeJS.Timeout; over?: boolean };
@@ -147,7 +147,7 @@ export default async function setup(fx: PluginApi) {
     return wall && wall.id !== bot.id ? `It's ${wall.name}'s, who is private: no other bot answers there.` : "";
   };
   // A bot to answer every message in a place, or for a private bot, with `every` false, only those that call on it, or
-  // none, said there. A private bot's place is walled, and its walls go to the app before it says so.
+  // none, said there. A private bot's place is walled, and the walls are synced before it says so.
   async function setListener(g: Gateway, gateway: string, place: string, bot: Profile | null, every = true) {
     const key = `${gateway}:${place}`;
     const othersOff = others.has(gateway) ? "" : ", but only yours, since Others is off";
@@ -330,6 +330,8 @@ export default async function setup(fx: PluginApi) {
       if (name) [bot, text] = [each, text.slice(name[0].length)];
       if (name) break;
     }
+    // A bot the app says it calls, such as by its role in Discord, anywhere in the message.
+    bot ??= m.shared.called ? bots.find((b) => b.id === m.shared.called && reaches(g, b.id)) : undefined;
     // The owner's commands need no call.
     let command = mine && /^\/(listen|mentions|fresh|help|stop)$/i.test(text.trim());
     const listener = listenerOf(g, key, bots);
@@ -337,7 +339,8 @@ export default async function setup(fx: PluginApi) {
     // every one, or only those that call on it, as the owner set. Its name anywhere else calls on nothing, but the owner's
     // /listen, which picks it for the place.
     const wall = wallOf(key, bots);
-    // A bot made private, or not, since the last sync: the app writes as it here before it answers.
+    // A bot made private, or not, since the last sync: the walls are synced before it answers, so its conversations
+    // here are marked shared or not as they should be.
     if ((wall && reaches(g, wall.id) ? wall.id : undefined) !== wallsGiven.get(key)) await sync();
     const here = m.shared.where.includes(" in ") ? m.shared.where.slice(0, m.shared.where.indexOf(" in ")) : m.shared.where;
     if (bot && wall && bot.id !== wall.id) {
@@ -395,7 +398,7 @@ export default async function setup(fx: PluginApi) {
     const earlier = await earlierIn(gateway, g, account, key, m, bot);
     const { files, notes } = await intake([...(m.files ?? []), ...earlier.images]);
     for (let tries = 0; ; tries++) {
-      const { room, fresh } = await roomFor(gateway, g, m.place, bot, m.shared.where, tries > 0, !wall && m.shared.private === false);
+      const { room, fresh } = await roomFor(gateway, g, m.place, bot, m.shared.where, tries > 0, wall ? true : m.shared.private === false);
       const intro = fresh ? await introFor(gateway, g, m.shared.where) : "";
       const context = earlier.lines.length ? `Said in ${m.shared.where} ${earlier.since ? "since the last message you got from there" : "before this"}:\n${earlier.lines.join("\n")}\n\n` : "";
       const words = [`${intro}${context}${who}: ${text}`, ...replying(m), ...notes].join("\n");
@@ -517,11 +520,11 @@ export default async function setup(fx: PluginApi) {
       if (!bot.private && target.private !== false && listener?.id !== bot.id) return `${to} isn't a channel everyone there can see, and ${bot.name} wasn't picked for it, so it doesn't answer there.`;
       const posted = `${people.join(" ")} picking this up from ${from}:\n\n${summary}`;
       try {
-        await g.put(`move:${randomUUID()}`, { place: target.place, text: `${wall || mainOf(g, bots)?.id === bot.id ? "" : `**${bot.name}:** `}${posted}` });
+        await g.put(`move:${randomUUID()}`, { place: target.place, text: `${g.voices || wall || mainOf(g, bots)?.id === bot.id ? "" : `**${bot.name}:** `}${posted}`, as: { id: bot.id, name: bot.name } });
       } catch (error) {
         return `Couldn't post in ${to}: ${(error as Error).message}`;
       }
-      const { room: there, fresh } = await roomFor(room.gateway, g, target.place, bot, target.where, false, !wall && target.private === false);
+      const { room: there, fresh } = await roomFor(room.gateway, g, target.place, bot, target.where, false, wall ? true : target.private === false);
       const intro = fresh ? await introFor(room.gateway, g, target.where) : "";
       await fx.chats.pill(bot.id, { session: there.session, label: `Moved here from ${from}`.slice(0, 80), text: `${intro}You moved a conversation here from ${from}, and wrote here:\n${posted}`.slice(0, 8000), inContext: true });
       return `Posted in ${to}, tagging ${people.join(" ")}, and your conversation there starts with your summary. Now tell them here, in a line, that it goes on in ${to}.`;
@@ -534,7 +537,8 @@ export default async function setup(fx: PluginApi) {
   };
 
   // A bot's room in a place, made with a session of its own the first time, or again when `renew` says so. Its session is
-  // shared when everyone there sees the place, so a private bot that reads this bot reads it.
+  // shared when everyone there sees the place, or it's a private bot's own place, so a private bot that reads this bot
+  // reads it. A bot that isn't private keeps what it hears in a place some people can't see.
   async function roomFor(gateway: string, g: Gateway, place: string, bot: Profile, where: string, renew: boolean, shared: boolean) {
     const [found] = await fx.sql<Room[]>`select * from rooms where gateway = ${gateway} and place = ${place} and bot = ${bot.id}`;
     if (found && !renew) {
@@ -636,17 +640,14 @@ export default async function setup(fx: PluginApi) {
         if (row?.place && row.name === bot.name && (!face || row.look === face.look)) continue;
         await make(name, g, bot, face).catch((error) => fx.log(`${g.label} couldn't make ${bot.name}'s place: ${error.message}`));
       }
-      const main = mainOf(g, bots);
-      const worn = main && faces.get(main.id)?.look === lookOf(main) ? faces.get(main.id) : undefined;
-      safe(() => g.main?.(main ? { id: main.id, name: main.name, ...(worn ? { look: worn.look, avatar: { png: worn.png, jpg: worn.jpg } } : {}) } : null), undefined);
       await walls(name, g, bots).catch((error) => fx.log(`Couldn't update ${g.label}'s private places: ${error.message}`));
     }
   }
-  // Walls: each place a private bot was picked for, which the app writes in as that bot. Another bot's conversation in
-  // one ends, as /fresh ends it, and is no longer shared. Every other room is shared while everyone there sees its place,
-  // as the app says, and stays as it was while the app doesn't know the place.
+  // Walls: each place a private bot was picked for. Another bot's conversation in one ends, as /fresh ends it, and is no
+  // longer shared. The bot's own there is shared, for the bots that read it. Every other room is shared while everyone
+  // there sees its place, as the app says, and stays as it was while the app doesn't know the place.
   const sharedRooms = new Map<number, boolean>();
-  // The walls each app was given last, by place key: the bot's id.
+  // The walls at each app's last sync, by place key: the bot's id.
   const wallsGiven = new Map<string, string>();
   async function walls(gateway: string, g: Gateway, bots: Profile[]) {
     const walled = [...listening.keys()]
@@ -655,15 +656,8 @@ export default async function setup(fx: PluginApi) {
         const bot = wallOf(key, bots);
         return bot ? [{ place: key.slice(gateway.length + 1), bot }] : [];
       });
-    const given = walled
-      .filter((w) => reaches(g, w.bot.id))
-      .map(({ place, bot }) => {
-        const face = faces.get(bot.id)?.look === lookOf(bot) ? faces.get(bot.id) : undefined;
-        return { place, bot: { id: bot.id, name: bot.name, color: bot.color, ...(face ? { look: face.look, avatar: { png: face.png, jpg: face.jpg } } : {}) } };
-      });
-    safe(() => g.walls?.(given), undefined);
     for (const key of [...wallsGiven.keys()]) if (key.startsWith(`${gateway}:`)) wallsGiven.delete(key);
-    for (const w of given) wallsGiven.set(`${gateway}:${w.place}`, w.bot.id);
+    for (const w of walled) if (reaches(g, w.bot.id)) wallsGiven.set(`${gateway}:${w.place}`, w.bot.id);
     const places = new Map(safe(() => g.sharedPlaces?.() ?? [], []).map((p) => [p.place, p]));
     for (const room of await fx.sql<Room[]>`select * from rooms where gateway = ${gateway}`) {
       const wall = walled.find((w) => w.place === room.place);
@@ -676,7 +670,7 @@ export default async function setup(fx: PluginApi) {
       }
       const known = places.get(room.place);
       if (!known) continue;
-      const shared = !wall && known.private === false;
+      const shared = wall ? true : known.private === false;
       if (sharedRooms.get(room.id) === shared) continue;
       await fx.chats.share(room.session, shared);
       sharedRooms.set(room.id, shared);
@@ -883,10 +877,10 @@ export default async function setup(fx: PluginApi) {
       fx.bots.get(bot),
     ]);
     // In a room the app's own account writes, so the bot's name heads its messages only when the account isn't the bot
-    // the main chat answers as.
+    // the main chat answers as, and the app doesn't write each bot as itself (`voices`).
     const g = running().get(gateway);
     const bots = await fx.bots.list();
-    const named = room ? !g || (wallOf(`${gateway}:${place}`, bots)?.id !== bot && mainOf(g, bots)?.id !== bot) : place === "" || place !== row?.place;
+    const named = room ? !g || (!g.voices && wallOf(`${gateway}:${place}`, bots)?.id !== bot && mainOf(g, bots)?.id !== bot) : place === "" || place !== row?.place;
     const v = { gateway, place, bot: profile, named, room: room?.id, turn, n: 0, words: "", calls: [], after: false, since } as View;
     typing(v, 0);
     return v;
@@ -932,7 +926,7 @@ export default async function setup(fx: PluginApi) {
   // The view's message, made if it isn't yet: its words, and while the turn runs a Stop button, and its tool calls, each
   // as it goes, and once it's done, one line of the tools it used.
   function show(v: View, live: boolean, note = "") {
-    v.open ??= { key: `${v.turn}:${v.place}:${++v.n}`, gateway: v.gateway, place: v.place, text: "", made: () => typing(v, 1000) };
+    v.open ??= { key: `${v.turn}:${v.place}:${++v.n}`, gateway: v.gateway, place: v.place, text: "", made: () => typing(v, 1000), ...(v.room ? { as: { id: v.bot.id, name: v.bot.name } } : {}) };
     const head = v.named ? `**${v.bot.name}:**${!v.words && v.calls.length ? "\n" : " "}` : "";
     const room = (running().get(v.gateway)?.textMax ?? 2000) - head.length - v.words.length - note.length - 4;
     const calls = v.calls.length ? `${v.words ? "\n\n" : ""}${callLines(v.calls, live, room)}` : "";
@@ -956,7 +950,7 @@ export default async function setup(fx: PluginApi) {
         if (!g) break;
         try {
           const made = !s.id;
-          s.id = await g.put(s.key, { place: s.place, text: s.text, ...(s.buttons ? { buttons: s.buttons } : {}), ...(s.id ? { id: s.id } : {}) });
+          s.id = await g.put(s.key, { place: s.place, text: s.text, ...(s.buttons ? { buttons: s.buttons } : {}), ...(s.id ? { id: s.id } : {}), ...(s.as ? { as: s.as } : {}) });
           if (made) s.made?.();
         } catch (error) {
           if (!(error as { gone?: boolean }).gone || s.remade) fx.log(`${g.label} couldn't show a message: ${(error as Error).message}`);
@@ -987,7 +981,7 @@ export default async function setup(fx: PluginApi) {
         if (!g) continue;
         if (item.type === "text/html") await say(g, v.place, `${bot.name} made a page, “${item.name.replace(/\.html$/, "")}”. Open it in fxbot.`);
         else if (item.size > g.fileMax) await say(g, v.place, `${item.name} is too big for ${g.label}. It's in ${bot.name}'s library.`);
-        else await g.file(v.place, await fx.library.read(bot.id, item.id), v.named ? bot.name : undefined).catch((error) => say(g, v.place, `Couldn't send ${item.name}: ${error.message}`));
+        else await g.file(v.place, await fx.library.read(bot.id, item.id), v.named ? bot.name : undefined, v.room ? { id: bot.id, name: bot.name } : undefined).catch((error) => say(g, v.place, `Couldn't send ${item.name}: ${error.message}`));
       }
   }
 
@@ -1032,7 +1026,7 @@ export default async function setup(fx: PluginApi) {
         { id: `card:${ask.id}:always`, label: ask.always },
         { id: `card:${ask.id}:deny`, label: "Deny", tone: "no" },
       ];
-      const id = await g.put(`card:${ask.id}`, { place: v.place, text, buttons }).catch((error) => void fx.log(`${g.label} couldn't show a card: ${error.message}`));
+      const id = await g.put(`card:${ask.id}`, { place: v.place, text, buttons, ...(v.room ? { as: { id: v.bot.id, name: v.bot.name } } : {}) }).catch((error) => void fx.log(`${g.label} couldn't show a card: ${error.message}`));
       if (id) await fx.sql`insert into cards (ask, gateway, place, shown, text) values (${ask.id}, ${v.gateway}, ${v.place}, ${id}, ${text}) on conflict do nothing`;
       carding.delete(key);
       if (over.has(ask.id)) await ended(ask.id, over.get(ask.id)!);
