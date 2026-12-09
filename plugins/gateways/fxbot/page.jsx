@@ -77,7 +77,7 @@ function Others({ app, refresh, bots }) {
         <ul className="grid gap-1 text-xs text-muted-foreground" aria-label="Conversations with others">
           {app.listening.map((p) => (
             <li key={p.place}>
-              {bots.find((b) => b.id === p.bot)?.name ?? "A bot"} in {p.where}, every message
+              {bots.find((b) => b.id === p.bot)?.name ?? "A bot"} in {p.where}, {p.every === false ? "when called" : "every message"}
             </li>
           ))}
           {app.rooms.slice(0, 10).map((r) => (
@@ -93,33 +93,46 @@ function Others({ app, refresh, bots }) {
 }
 
 // A bot's channels, in its settings: for each paired chat app with places others are in, such as Discord's servers,
-// those where the bot answers every message, keeping one conversation going in each, and the others to add.
+// those where the bot answers every message, keeping one conversation going in each, and the others to add. A private
+// bot's are its alone, and in each it answers every message or only those that call on it.
 function BotChannels({ bot }) {
-  const { Button, NativeSelect, NativeSelectOption } = ui;
+  const { Button, NativeSelect, NativeSelectOption, Switch } = ui;
   const bots = useBots() ?? [];
   const [state, setState] = useState(null);
   const [error, setError] = useState("");
   const load = () => call("listening").then(setState, (e) => setError(e.message));
   useEffect(() => void load(), [bot.id]);
-  const set = (app, place, to) => (setError(""), call(`listening/${app}`, "POST", { place, bot: to }).then(load, (e) => setError(e.message)));
+  const set = (app, place, to, every = true) => (setError(""), call(`listening/${app}`, "POST", { place, bot: to, every }).then(load, (e) => setError(e.message)));
   const nameOf = (id) => bots.find((b) => b.id === id)?.name ?? "another bot";
+  // A private bot's places can't be picked for another bot.
+  const walled = (p) => p.bot && p.bot !== bot.id && bots.find((b) => b.id === p.bot)?.private;
+  const alone = bots.find((b) => b.id === bot.id)?.private ?? bot.private;
   return (state?.apps ?? [])
     .filter((app) => app.bots.includes(bot.id))
     .map((app) => {
       const mine = app.places.filter((p) => p.bot === bot.id);
-      const rest = app.places.filter((p) => p.bot !== bot.id);
+      const rest = app.places.filter((p) => p.bot !== bot.id && !walled(p));
       return (
         <section key={app.name} className="grid gap-2 text-sm" aria-label={`${app.label} channels`}>
           <h2 className="font-medium">{app.label} channels</h2>
           <p className="text-xs text-muted-foreground">
-            {bot.name} answers every message in these{app.othersOn ? ", from anyone there" : ", but only yours, until you turn on Answer others in Settings › Gateways"}, keeping
-            one conversation going in each.
+            {alone
+              ? `Only ${bot.name} answers in these. ${bot.name} is private, so it answers nowhere else in your servers. In each, it answers every message, or only those that call on it`
+              : `${bot.name} answers every message in these`}
+            {app.othersOn ? ", from anyone there" : ", but only yours, until you turn on Answer others in Settings › Gateways"}, keeping one conversation going in each.
+            {!alone && " In a channel not everyone there can see, it answers only if it's picked here."}
           </p>
           {mine.length > 0 && (
             <ul className="grid gap-1">
               {mine.map((p) => (
                 <li key={p.place} className="flex items-center justify-between gap-3">
-                  <span>{p.where}</span>
+                  <span className="min-w-0 flex-1">{p.where}</span>
+                  {alone && (
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                      Every message
+                      <Switch checked={p.every !== false} onCheckedChange={(on) => set(app.name, p.place, bot.id, on)} />
+                    </label>
+                  )}
                   <Button type="button" size="sm" variant="outline" onClick={() => set(app.name, p.place, null)}>
                     Remove
                   </Button>
@@ -133,6 +146,7 @@ function BotChannels({ bot }) {
               {rest.map((p) => (
                 <NativeSelectOption key={p.place} value={p.place}>
                   {p.where}
+                  {p.private ? ", hidden from some" : ""}
                   {p.bot ? `, now ${nameOf(p.bot)}'s` : ""}
                 </NativeSelectOption>
               ))}

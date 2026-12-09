@@ -37,8 +37,12 @@ export type Gateway = {
   others?: string;
   /** The places other people are in where it hands gateways their messages, such as a server's channels, for the owner
    * to pick one for a bot to answer every message in: each one's place and where, as heard's `place` and `shared.where`
-   * give them. */
-  sharedPlaces?(): { place: string; where: string }[];
+   * give them, and `private`, as heard's `shared.private` gives it. */
+  sharedPlaces?(): { place: string; where: string; private?: boolean }[];
+  /** The places walled for a private bot, given whole at each sync: in each, the app writes as that bot, with its name
+   * and face, as in the bot's own place, and a reply to one of those messages calls on the bot. `avatar` is its face
+   * once the page has drawn it, and `look` names that face. A place left out is the app's own again. */
+  walls?(walls: { place: string; bot: { id: string; name: string; color: string; look?: string; avatar?: { png: Buffer; jpg: Buffer } } }[]): void;
   /** One of those places' messages from before `before`, the newest `limit`, and only those after `after` when it's
    * given, oldest first: people's, not a bot's, each as `heard` gets it, with the sender's handle. A bot reads them
    * before a message that calls on it, so they come from the app, and outlast a restart. Throw when it can't, and
@@ -78,10 +82,13 @@ export type Gateways = {
    * such as "@sam", and `mentioned` is whether it calls on the bot, with an @mention of it or a reply to it. Gateways
    * answers the owner there, and others when the owner lets it; it doesn't count anyone's as ignored.
    * `replyTo`, since 0.15.0, is the message it replies to, when it's a reply: who wrote it, by the name people there see,
-   * and its words, which the bot gets with it. */
+   * and its words, which the bot gets with it.
+   * `shared.private` is whether some people there can't see the place, such as a server's channel hidden from
+   * @everyone. Left out, gateways counts the place as private: only a bot picked for it answers there.
+   * `shared.mentioned` also counts a reply to a message the app wrote as a walled place's bot (`walls`). */
   heard(
     gateway: string,
-    message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean }; replyTo?: { name: string; text: string } },
+    message: { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean; private?: boolean }; replyTo?: { name: string; text: string } },
   ): Promise<void>;
   /** A button pressed: what to say back, briefly, such as "Allowed". With the place it was pressed in and the presser's
    * name, a Stop in a place others are in takes anyone's press there. */

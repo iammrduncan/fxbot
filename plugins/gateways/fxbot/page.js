@@ -2651,7 +2651,8 @@ function Others({ app, refresh, bots }) {
 					bots.find((b) => b.id === p.bot)?.name ?? "A bot",
 					" in ",
 					p.where,
-					", every message"
+					", ",
+					p.every === false ? "when called" : "every message"
 				] }, p.place)), app.rooms.slice(0, 10).map((r) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", { children: [
 					bots.find((b) => b.id === r.bot)?.name ?? "A bot",
 					" in ",
@@ -2663,20 +2664,23 @@ function Others({ app, refresh, bots }) {
 	});
 }
 function BotChannels({ bot }) {
-	const { Button, NativeSelect, NativeSelectOption } = _fxbot_app.ui;
+	const { Button, NativeSelect, NativeSelectOption, Switch } = _fxbot_app.ui;
 	const bots = (0, _fxbot_app.useBots)() ?? [];
 	const [state, setState] = (0, react.useState)(null);
 	const [error, setError] = (0, react.useState)("");
 	const load = () => call("listening").then(setState, (e) => setError(e.message));
 	(0, react.useEffect)(() => void load(), [bot.id]);
-	const set = (app, place, to) => (setError(""), call(`listening/${app}`, "POST", {
+	const set = (app, place, to, every = true) => (setError(""), call(`listening/${app}`, "POST", {
 		place,
-		bot: to
+		bot: to,
+		every
 	}).then(load, (e) => setError(e.message)));
 	const nameOf = (id) => bots.find((b) => b.id === id)?.name ?? "another bot";
+	const walled = (p) => p.bot && p.bot !== bot.id && bots.find((b) => b.id === p.bot)?.private;
+	const alone = bots.find((b) => b.id === bot.id)?.private ?? bot.private;
 	return (state?.apps ?? []).filter((app) => app.bots.includes(bot.id)).map((app) => {
 		const mine = app.places.filter((p) => p.bot === bot.id);
-		const rest = app.places.filter((p) => p.bot !== bot.id);
+		const rest = app.places.filter((p) => p.bot !== bot.id && !walled(p));
 		return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
 			className: "grid gap-2 text-sm",
 			"aria-label": `${app.label} channels`,
@@ -2688,23 +2692,36 @@ function BotChannels({ bot }) {
 				/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
 					className: "text-xs text-muted-foreground",
 					children: [
-						bot.name,
-						" answers every message in these",
+						alone ? `Only ${bot.name} answers in these. ${bot.name} is private, so it answers nowhere else in your servers. In each, it answers every message, or only those that call on it` : `${bot.name} answers every message in these`,
 						app.othersOn ? ", from anyone there" : ", but only yours, until you turn on Answer others in Settings › Gateways",
-						", keeping one conversation going in each."
+						", keeping one conversation going in each.",
+						!alone && " In a channel not everyone there can see, it answers only if it's picked here."
 					]
 				}),
 				mine.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
 					className: "grid gap-1",
 					children: mine.map((p) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
 						className: "flex items-center justify-between gap-3",
-						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: p.where }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
-							type: "button",
-							size: "sm",
-							variant: "outline",
-							onClick: () => set(app.name, p.place, null),
-							children: "Remove"
-						})]
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: "min-w-0 flex-1",
+								children: p.where
+							}),
+							alone && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+								className: "flex items-center gap-2 text-xs text-muted-foreground",
+								children: ["Every message", /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Switch, {
+									checked: p.every !== false,
+									onCheckedChange: (on) => set(app.name, p.place, bot.id, on)
+								})]
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
+								type: "button",
+								size: "sm",
+								variant: "outline",
+								onClick: () => set(app.name, p.place, null),
+								children: "Remove"
+							})
+						]
 					}, p.place))
 				}),
 				rest.length > 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(NativeSelect, {
@@ -2717,7 +2734,11 @@ function BotChannels({ bot }) {
 						children: "Add a channel…"
 					}), rest.map((p) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(NativeSelectOption, {
 						value: p.place,
-						children: [p.where, p.bot ? `, now ${nameOf(p.bot)}'s` : ""]
+						children: [
+							p.where,
+							p.private ? ", hidden from some" : "",
+							p.bot ? `, now ${nameOf(p.bot)}'s` : ""
+						]
 					}, p.place))]
 				}) : !mine.length && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
 					className: "text-xs text-muted-foreground",

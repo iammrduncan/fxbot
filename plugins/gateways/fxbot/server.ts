@@ -14,7 +14,7 @@ type Place = { gateway: string; bot: string; place: string; name: string; look: 
 type Face = { look: string; png: Buffer; jpg: Buffer };
 // A bot's conversation in a place others are in, such as a server's channel, apart from its own chat.
 type Room = { id: number; gateway: string; place: string; bot: string; session: string; where: string; cursor: number };
-type Heard = { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean }; replyTo?: { name: string; text: string } };
+type Heard = { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean; private?: boolean }; replyTo?: { name: string; text: string } };
 // The message a reply is to, as a line after its words, cut at 2,000 characters, or nothing.
 function replying(m: Heard) {
   if (!m.replyTo) return [];
@@ -116,31 +116,62 @@ export default async function setup(fx: PluginApi) {
     return here.find((b) => b.isDefault) ?? here[0];
   };
   const noBot = (g: Gateway) => `No bot answers here yet: in fxbot, turn on Gateways and ${g.label} for a bot, under Plugins in its settings.`;
+  // In a place others are in, a mention calls on the main chat's bot, but never a private one, which answers only in its
+  // own places (docs/_completed/phases/private-channels.md).
+  const sharedMain = (g: Gateway, bots: Profile[]) => mainOf(g, bots.filter((b) => !b.private));
 
   // Each app's owner, once paired. An app hears its owner when it starts, and on each change.
   const owners = new Map((await fx.sql<{ gateway: string; account: string }[]>`select gateway, account from owners`).map((row) => [row.gateway, row.account]));
   // Which apps answer others in their shared places, and the places where a bot answers every message: which bot, or
   // null for the one the main chat answers as.
   const others = new Set((await fx.sql<{ gateway: string }[]>`select gateway from owners where others`).map((row) => row.gateway));
-  const listening = new Map((await fx.sql<{ gateway: string; place: string; bot: string | null }[]>`select gateway, place, bot from listening`).map((row) => [`${row.gateway}:${row.place}`, row.bot]));
+  const rows = await fx.sql<{ gateway: string; place: string; bot: string | null; every: boolean }[]>`select gateway, place, bot, every from listening`;
+  const listening = new Map(rows.map((row) => [`${row.gateway}:${row.place}`, row.bot]));
+  // The places whose private bot answers only the messages that call on it.
+  const callsOnly = new Set(rows.filter((row) => !row.every).map((row) => `${row.gateway}:${row.place}`));
   // The bot that answers every message in a place, if one does: its own while the app is on for it, or the main chat's
   // for a place /listen set before places had bots.
   const listenerOf = (g: Gateway, key: string, bots: Profile[]) => {
     if (!listening.has(key)) return undefined;
     const id = listening.get(key);
-    return id ? bots.find((b) => b.id === id && reaches(g, b.id)) : mainOf(g, bots);
+    return id ? bots.find((b) => b.id === id && reaches(g, b.id)) : sharedMain(g, bots);
   };
-  // A bot to answer every message in a place, or none, said there.
-  async function setListener(g: Gateway, gateway: string, place: string, bot: Profile | null) {
+  // The private bot a place was picked for, if one was: the place is its alone, whether the app is on for it or not.
+  const wallOf = (key: string, bots: Profile[]) => {
+    const id = listening.get(key);
+    return id ? bots.find((b) => b.id === id && b.private) : undefined;
+  };
+  // Why a bot can't be picked for a place: it's another private bot's.
+  const takenBy = (key: string, bot: Profile, bots: Profile[]) => {
+    const wall = wallOf(key, bots);
+    return wall && wall.id !== bot.id ? `It's ${wall.name}'s, who is private: no other bot answers there.` : "";
+  };
+  // A bot to answer every message in a place, or for a private bot, with `every` false, only those that call on it, or
+  // none, said there. A private bot's place is walled, and its walls go to the app before it says so.
+  async function setListener(g: Gateway, gateway: string, place: string, bot: Profile | null, every = true) {
     const key = `${gateway}:${place}`;
+    const othersOff = others.has(gateway) ? "" : ", but only yours, since Others is off";
     if (bot) {
-      await fx.sql`insert into listening (gateway, place, bot) values (${gateway}, ${place}, ${bot.id}) on conflict (gateway, place) do update set bot = excluded.bot`;
+      await fx.sql`insert into listening (gateway, place, bot, every) values (${gateway}, ${place}, ${bot.id}, ${every})
+        on conflict (gateway, place) do update set bot = excluded.bot, every = excluded.every`;
       listening.set(key, bot.id);
-      return say(g, place, `${bot.name} answers every message here now${others.has(gateway) ? "" : ", but only yours, since Others is off"}. /mentions goes back to those that call on it.`);
+      if (every) callsOnly.delete(key);
+      else callsOnly.add(key);
+      if (!bot.private) return say(g, place, `${bot.name} answers every message here now${othersOff}. /mentions goes back to those that call on it.`);
+      await sync();
+      return say(
+        g,
+        place,
+        every
+          ? `${bot.name} answers every message here now${othersOff}. Only ${bot.name} answers here, since it's private. /mentions makes it answer only those that call on it.`
+          : `${bot.name} answers here only when a message @mentions it, replies to it, or starts with its name${othersOff}. Only ${bot.name} answers here, since it's private. /listen makes it answer every message.`,
+      );
     }
     const was = listenerOf(g, key, await fx.bots.list());
     await fx.sql`delete from listening where gateway = ${gateway} and place = ${place}`;
     listening.delete(key);
+    callsOnly.delete(key);
+    void sync();
     return say(g, place, `${was?.name ?? "The bot"} answers here only when a message @mentions it, replies to it, or starts with its name.`);
   }
   const told = new WeakMap<object, string | null>();
@@ -278,6 +309,15 @@ export default async function setup(fx: PluginApi) {
     void run.finally(() => inOrder.get(key) === run && inOrder.delete(key));
     return run;
   }
+  // A message no bot answers waits, with when and who wrote it, kept for the 200 places spoken in last.
+  function wait(key: string, who: string, m: Heard) {
+    const said = [...(before.get(key) ?? []), `[${sentAt(m.at)}] ${who}: ${m.text.trim() || "(files)"}`.slice(0, 2000)].slice(-20);
+    before.delete(key);
+    before.set(key, said);
+    if (before.size > 200) before.delete(before.keys().next().value!);
+  }
+  // The places the owner was told once that a bot doesn't answer there, since some people there can't see it.
+  const warned = new Set<string>();
   async function sharedNow(gateway: string, g: Gateway, account: string, key: string, m: Heard & { shared: NonNullable<Heard["shared"]> }) {
     const mine = m.from === account;
     if (!mine && !others.has(gateway)) return;
@@ -291,19 +331,47 @@ export default async function setup(fx: PluginApi) {
       if (name) break;
     }
     // The owner's commands need no call.
-    const command = mine && /^\/(listen|mentions|fresh|help|stop)$/i.test(text.trim());
-    // A place a bot answers every message in is that bot's, unless a message names another.
+    let command = mine && /^\/(listen|mentions|fresh|help|stop)$/i.test(text.trim());
     const listener = listenerOf(g, key, bots);
-    if (!bot && !m.shared.mentioned && !listener && !command) {
-      const said = [...(before.get(key) ?? []), `[${sentAt(m.at)}] ${who}: ${m.text.trim() || "(files)"}`.slice(0, 2000)].slice(-20);
-      // Kept for the 200 places spoken in last.
-      before.delete(key);
-      before.set(key, said);
-      if (before.size > 200) before.delete(before.keys().next().value!);
-      return;
+    // A place a private bot was picked for is its alone: a message there is its, whichever bot it names, and it answers
+    // every one, or only those that call on it, as the owner set. Its name anywhere else calls on nothing, but the owner's
+    // /listen, which picks it for the place.
+    const wall = wallOf(key, bots);
+    // A bot made private, or not, since the last sync: the app writes as it here before it answers.
+    if ((wall && reaches(g, wall.id) ? wall.id : undefined) !== wallsGiven.get(key)) await sync();
+    const here = m.shared.where.includes(" in ") ? m.shared.where.slice(0, m.shared.where.indexOf(" in ")) : m.shared.where;
+    if (bot && wall && bot.id !== wall.id) {
+      if (command) return say(g, m.place, `${here} is ${wall.name}'s, who is private: no other bot answers here.`);
+      [bot, text, command] = [undefined, m.text, false];
     }
-    bot ??= listener ?? mainOf(g, bots);
-    if (!bot) return mine ? say(g, m.place, noBot(g)) : undefined;
+    if (bot?.private && !wall) {
+      if (command && text.trim().toLowerCase() === "/listen") {
+        const taken = takenBy(key, bot, bots);
+        return taken ? say(g, m.place, taken) : setListener(g, gateway, m.place, bot);
+      }
+      [bot, text, command] = [undefined, m.text, false];
+    }
+    if (wall) {
+      if (!bot && callsOnly.has(key) && !m.shared.mentioned && !command) return wait(key, who, m);
+      if (!reaches(g, wall.id)) {
+        if (!mine || warned.has(`off:${key}`)) return;
+        warned.add(`off:${key}`);
+        return say(g, m.place, `${g.label} is off for ${wall.name}, who answers here. Turn it on under Plugins in ${wall.name}'s settings in fxbot.`);
+      }
+      bot = wall;
+    } else {
+      // A place a bot answers every message in is that bot's, unless a message names another.
+      if (!bot && !m.shared.mentioned && !listener && !command) return wait(key, who, m);
+      bot ??= listener ?? sharedMain(g, bots);
+      if (!bot) return mine ? say(g, m.place, noBot(g)) : undefined;
+      // The guard: in a place some people there can't see, a bot answers only where it was picked, so the wall holds
+      // for a place the owner forgot. A place whose app doesn't say counts as one.
+      if (m.shared.private !== false && !command && listener?.id !== bot.id) {
+        if (!mine || warned.has(key)) return wait(key, who, m);
+        warned.add(key);
+        return say(g, m.place, `${bot.name} isn't private, so it doesn't answer in a channel not everyone here can see. Pick ${bot.name} for ${here} in its settings in fxbot, or make a private bot for it.`);
+      }
+    }
 
     // The owner's commands, when they're the whole message. Anyone else's go as typed.
     const typed = text.trim().toLowerCase();
@@ -313,13 +381,13 @@ export default async function setup(fx: PluginApi) {
       return say(g, m.place, `${bot.name} isn't working on anything here.`);
     }
     if (mine && typed === "/listen") return setListener(g, gateway, m.place, bot);
-    if (mine && typed === "/mentions") return setListener(g, gateway, m.place, null);
+    if (mine && typed === "/mentions") return wall ? setListener(g, gateway, m.place, wall, false) : setListener(g, gateway, m.place, null);
     if (mine && typed === "/fresh") {
       for (const row of await fx.sql<Room[]>`delete from rooms where gateway = ${gateway} and place = ${m.place} and bot = ${bot.id} returning *`) stopRoom(row.id);
       before.delete(key);
       return say(g, m.place, `Started fresh: ${bot.name}'s next message here starts a new conversation.`);
     }
-    if (mine && typed === "/help") return say(g, m.place, sharedHelp(gateway, g, bot, m.shared.where, listenerOf(g, key, bots)?.id === bot.id));
+    if (mine && typed === "/help") return say(g, m.place, sharedHelp(gateway, g, bot, m.shared.where, wall ? !callsOnly.has(key) : listenerOf(g, key, bots)?.id === bot.id, Boolean(wall)));
 
     const messageId = `${gateway}-${m.id}`;
     const [first] = await fx.sql`insert into origins (message_id, gateway, place) values (${messageId}, ${gateway}, ${m.place}) on conflict (message_id) do nothing returning message_id`;
@@ -327,7 +395,7 @@ export default async function setup(fx: PluginApi) {
     const earlier = await earlierIn(gateway, g, account, key, m, bot);
     const { files, notes } = await intake([...(m.files ?? []), ...earlier.images]);
     for (let tries = 0; ; tries++) {
-      const { room, fresh } = await roomFor(gateway, g, m.place, bot, m.shared.where, tries > 0);
+      const { room, fresh } = await roomFor(gateway, g, m.place, bot, m.shared.where, tries > 0, !wall && m.shared.private === false);
       const intro = fresh ? await introFor(gateway, g, m.shared.where) : "";
       const context = earlier.lines.length ? `Said in ${m.shared.where} ${earlier.since ? "since the last message you got from there" : "before this"}:\n${earlier.lines.join("\n")}\n\n` : "";
       const words = [`${intro}${context}${who}: ${text}`, ...replying(m), ...notes].join("\n");
@@ -436,15 +504,24 @@ export default async function setup(fx: PluginApi) {
       const bots = await fx.bots.list();
       const bot = bots.find((b) => b.id === call.bot);
       if (!bot) return "This bot isn't there now.";
-      const listener = listenerOf(g, `${room.gateway}:${target.place}`, bots);
+      const key = `${room.gateway}:${target.place}`;
+      const wall = wallOf(key, bots);
+      // A private bot moves only to its own places, and no other bot to one of those.
+      if (bot.private && wall?.id !== bot.id) {
+        const own = here.filter((p) => wallOf(`${room.gateway}:${p.place}`, bots)?.id === bot.id && p.place !== room.place).map((p) => p.where.slice(0, p.where.indexOf(" in ")));
+        return `${bot.name} is private, so it moves a conversation only to its own channels${own.length ? `: ${own.join(", ")}` : ", and it has no other here"}.`;
+      }
+      if (wall && wall.id !== bot.id) return `${to} is ${wall.name}'s, who is private, so the conversation can't go on there with you.`;
+      const listener = listenerOf(g, key, bots);
       if (listener && listener.id !== bot.id) return `${to} is ${listener.name}'s: every message there goes to ${listener.name}, so the conversation can't go on there with you.`;
+      if (!bot.private && target.private !== false && listener?.id !== bot.id) return `${to} isn't a channel everyone there can see, and ${bot.name} wasn't picked for it, so it doesn't answer there.`;
       const posted = `${people.join(" ")} picking this up from ${from}:\n\n${summary}`;
       try {
-        await g.put(`move:${randomUUID()}`, { place: target.place, text: `${mainOf(g, bots)?.id === bot.id ? "" : `**${bot.name}:** `}${posted}` });
+        await g.put(`move:${randomUUID()}`, { place: target.place, text: `${wall || mainOf(g, bots)?.id === bot.id ? "" : `**${bot.name}:** `}${posted}` });
       } catch (error) {
         return `Couldn't post in ${to}: ${(error as Error).message}`;
       }
-      const { room: there, fresh } = await roomFor(room.gateway, g, target.place, bot, target.where, false);
+      const { room: there, fresh } = await roomFor(room.gateway, g, target.place, bot, target.where, false, !wall && target.private === false);
       const intro = fresh ? await introFor(room.gateway, g, target.where) : "";
       await fx.chats.pill(bot.id, { session: there.session, label: `Moved here from ${from}`.slice(0, 80), text: `${intro}You moved a conversation here from ${from}, and wrote here:\n${posted}`.slice(0, 8000), inContext: true });
       return `Posted in ${to}, tagging ${people.join(" ")}, and your conversation there starts with your summary. Now tell them here, in a line, that it goes on in ${to}.`;
@@ -456,22 +533,24 @@ export default async function setup(fx: PluginApi) {
     return name ? `@${name}` : "";
   };
 
-  // A bot's room in a place, made with a session of its own the first time, or again when `renew` says so.
-  async function roomFor(gateway: string, g: Gateway, place: string, bot: Profile, where: string, renew: boolean) {
+  // A bot's room in a place, made with a session of its own the first time, or again when `renew` says so. Its session is
+  // shared when everyone there sees the place, so a private bot that reads this bot reads it.
+  async function roomFor(gateway: string, g: Gateway, place: string, bot: Profile, where: string, renew: boolean, shared: boolean) {
     const [found] = await fx.sql<Room[]>`select * from rooms where gateway = ${gateway} and place = ${place} and bot = ${bot.id}`;
     if (found && !renew) {
       if (found.where !== where) await fx.sql`update rooms set "where" = ${where} where id = ${found.id}`;
       return { room: { ...found, where }, fresh: false };
     }
-    const session = await fx.chats.newSession(bot.id, { label: `${g.label} ${where}`.slice(0, 80) });
+    const session = await fx.chats.newSession(bot.id, { label: `${g.label} ${where}`.slice(0, 80), shared });
     const [room] = await fx.sql<Room[]>`insert into rooms (gateway, place, bot, session, "where") values (${gateway}, ${place}, ${bot.id}, ${session}, ${where})
       on conflict (gateway, place, bot) do update set session = excluded.session, "where" = excluded."where", cursor = 0, at = now() returning *`;
     stopRoom(room.id);
+    sharedRooms.set(room.id, shared);
     return { room, fresh: true };
   }
-  const sharedHelp = (gateway: string, g: Gateway, bot: Profile, where: string, every: boolean) =>
+  const sharedHelp = (gateway: string, g: Gateway, bot: Profile, where: string, every: boolean, walled = false) =>
     [
-      `In ${where}, ${bot.name} answers ${every ? "every message" : "a message that @mentions it, replies to it, or starts with its name"}, ${others.has(gateway) ? "from you or anyone else here" : `but only yours, since Others is off for ${g.label} in fxbot's Settings › Gateways`}.`,
+      `In ${where}, ${walled ? `only ${bot.name} answers, since it's private. It answers` : `${bot.name} answers`} ${every ? "every message" : "a message that @mentions it, replies to it, or starts with its name"}, ${others.has(gateway) ? "from you or anyone else here" : `but only yours, since Others is off for ${g.label} in fxbot's Settings › Gateways`}.`,
       "It has a conversation of its own here, apart from its chat with you, and everyone here sees what it writes.",
       "Only you can use these: /listen to answer every message here, which a bot's settings in fxbot can set too, /mentions for only those that call on it, /fresh to start its conversation here over, and stop to stop it.",
     ].join("\n");
@@ -560,6 +639,47 @@ export default async function setup(fx: PluginApi) {
       const main = mainOf(g, bots);
       const worn = main && faces.get(main.id)?.look === lookOf(main) ? faces.get(main.id) : undefined;
       safe(() => g.main?.(main ? { id: main.id, name: main.name, ...(worn ? { look: worn.look, avatar: { png: worn.png, jpg: worn.jpg } } : {}) } : null), undefined);
+      await walls(name, g, bots).catch((error) => fx.log(`Couldn't update ${g.label}'s private places: ${error.message}`));
+    }
+  }
+  // Walls: each place a private bot was picked for, which the app writes in as that bot. Another bot's conversation in
+  // one ends, as /fresh ends it, and is no longer shared. Every other room is shared while everyone there sees its place,
+  // as the app says, and stays as it was while the app doesn't know the place.
+  const sharedRooms = new Map<number, boolean>();
+  // The walls each app was given last, by place key: the bot's id.
+  const wallsGiven = new Map<string, string>();
+  async function walls(gateway: string, g: Gateway, bots: Profile[]) {
+    const walled = [...listening.keys()]
+      .filter((key) => key.startsWith(`${gateway}:`))
+      .flatMap((key) => {
+        const bot = wallOf(key, bots);
+        return bot ? [{ place: key.slice(gateway.length + 1), bot }] : [];
+      });
+    const given = walled
+      .filter((w) => reaches(g, w.bot.id))
+      .map(({ place, bot }) => {
+        const face = faces.get(bot.id)?.look === lookOf(bot) ? faces.get(bot.id) : undefined;
+        return { place, bot: { id: bot.id, name: bot.name, color: bot.color, ...(face ? { look: face.look, avatar: { png: face.png, jpg: face.jpg } } : {}) } };
+      });
+    safe(() => g.walls?.(given), undefined);
+    for (const key of [...wallsGiven.keys()]) if (key.startsWith(`${gateway}:`)) wallsGiven.delete(key);
+    for (const w of given) wallsGiven.set(`${gateway}:${w.place}`, w.bot.id);
+    const places = new Map(safe(() => g.sharedPlaces?.() ?? [], []).map((p) => [p.place, p]));
+    for (const room of await fx.sql<Room[]>`select * from rooms where gateway = ${gateway}`) {
+      const wall = walled.find((w) => w.place === room.place);
+      if (wall && wall.bot.id !== room.bot) {
+        await fx.sql`delete from rooms where id = ${room.id}`;
+        stopRoom(room.id);
+        sharedRooms.delete(room.id);
+        await fx.chats.share(room.session, false).catch(() => {});
+        continue;
+      }
+      const known = places.get(room.place);
+      if (!known) continue;
+      const shared = !wall && known.private === false;
+      if (sharedRooms.get(room.id) === shared) continue;
+      await fx.chats.share(room.session, shared);
+      sharedRooms.set(room.id, shared);
     }
   }
   async function make(gateway: string, g: Gateway, bot: Profile, face?: Face) {
@@ -765,7 +885,8 @@ export default async function setup(fx: PluginApi) {
     // In a room the app's own account writes, so the bot's name heads its messages only when the account isn't the bot
     // the main chat answers as.
     const g = running().get(gateway);
-    const named = room ? !g || mainOf(g, await fx.bots.list())?.id !== bot : place === "" || place !== row?.place;
+    const bots = await fx.bots.list();
+    const named = room ? !g || (wallOf(`${gateway}:${place}`, bots)?.id !== bot && mainOf(g, bots)?.id !== bot) : place === "" || place !== row?.place;
     const v = { gateway, place, bot: profile, named, room: room?.id, turn, n: 0, words: "", calls: [], after: false, since } as View;
     typing(v, 0);
     return v;
@@ -1029,7 +1150,7 @@ export default async function setup(fx: PluginApi) {
       .map((key) => {
         const place = key.slice(gateway.length + 1);
         const where = names.get(place) ?? rooms.find((r) => r.gateway === gateway && r.place === place)?.where ?? "a channel";
-        return { place, where, bot: listenerOf(g, key, bots)?.id ?? null };
+        return { place, where, bot: listenerOf(g, key, bots)?.id ?? wallOf(key, bots)?.id ?? null, every: !callsOnly.has(key) };
       });
   }
   // For a bot's settings: each paired app with places others are in, the bots it's on for, and its places, with the bot
@@ -1047,15 +1168,23 @@ export default async function setup(fx: PluginApi) {
           label: g.label,
           othersOn: others.has(name),
           bots: bots.filter((b) => reaches(g, b.id)).map((b) => b.id),
-          places: [...places.map((p) => ({ ...p, bot: every.find((e) => e.place === p.place)?.bot ?? null })), ...every.filter((e) => !places.some((p) => p.place === e.place))],
+          places: [
+            ...places.map((p) => {
+              const picked = every.find((e) => e.place === p.place);
+              return { ...p, bot: picked?.bot ?? null, every: picked?.every ?? true };
+            }),
+            ...every.filter((e) => !places.some((p) => p.place === e.place)),
+          ],
         };
       });
     return json({ apps: list });
   });
-  // A bot to answer every message in a place, or null for none: it says so there.
+  // A bot to answer every message in a place, or null for none: it says so there. A private bot's place is its alone, and
+  // with `every` false, it answers only the messages there that call on it.
   fx.route("POST", "/listening/:gateway", async (request, { gateway }) => {
-    const { place, bot } = (await request.json().catch(() => ({}))) as { place?: unknown; bot?: unknown };
+    const { place, bot, every = true } = (await request.json().catch(() => ({}))) as { place?: unknown; bot?: unknown; every?: unknown };
     if (typeof place !== "string" || !place || (bot !== null && typeof bot !== "string")) return json({ error: "place, and bot or null, are required." }, 400);
+    if (typeof every !== "boolean") return json({ error: "every must be true or false." }, 400);
     const g = running().get(gateway);
     if (!g) return json({ error: "That chat app isn't running." }, 404);
     if (!owners.has(gateway)) return json({ error: "Pair your own account first." }, 409);
@@ -1063,11 +1192,16 @@ export default async function setup(fx: PluginApi) {
       if (listening.has(`${gateway}:${place}`)) await setListener(g, gateway, place, null);
       return json({ ok: true });
     }
-    const found = (await fx.bots.list()).find((b) => b.id === bot);
+    const bots = await fx.bots.list();
+    const found = bots.find((b) => b.id === bot);
     if (!found) return json({ error: "There's no such bot." }, 404);
     if (!reaches(g, found.id)) return json({ error: `${g.label} is off for ${found.name}.` }, 409);
     if (!safe(() => g.sharedPlaces?.() ?? [], []).some((p) => p.place === place)) return json({ error: `That isn't one of ${g.label}'s channels now.` }, 404);
-    if (listening.get(`${gateway}:${place}`) !== found.id) await setListener(g, gateway, place, found);
+    const key = `${gateway}:${place}`;
+    const taken = takenBy(key, found, bots);
+    if (taken) return json({ error: taken }, 409);
+    if (!every && !found.private) return json({ error: "Only a private bot's channel answers only calls. For another bot, remove the channel." }, 400);
+    if (listening.get(key) !== found.id || callsOnly.has(key) === every) await setListener(g, gateway, place, found, every);
     return json({ ok: true });
   });
   fx.route("POST", "/unpair/:gateway", async (_request, { gateway }) => {
@@ -1114,7 +1248,7 @@ export default async function setup(fx: PluginApi) {
   fx.on("bot.import", async ({ bot, parts, preview }) => {
     const part = (await parts.gateways?.()) as Record<"places" | "follows" | "rooms" | "listening" | "owners", Moved[]> | undefined;
     if (preview || !part) return;
-    let heardIn: { gateway: string; place: string }[] = [];
+    let heardIn: { gateway: string; place: string; every: boolean }[] = [];
     let pairings: { gateway: string; account: string; others: boolean }[] = [];
     await fx.sql.begin(async (sql) => {
       for (const table of ["places", "follows", "rooms", "listening"]) await sql.unsafe(`delete from ${table} where bot = $1`, [bot]);
@@ -1122,11 +1256,14 @@ export default async function setup(fx: PluginApi) {
       await putRows(sql, "follows", part.follows);
       await putRows(sql, "rooms", part.rooms);
       // A place another bot here answers every message in keeps that bot.
-      heardIn = (await putRows(sql, "listening", part.listening, "on conflict do nothing returning gateway, place")) as unknown as typeof heardIn;
+      heardIn = (await putRows(sql, "listening", part.listening, "on conflict do nothing returning gateway, place, every")) as unknown as typeof heardIn;
       pairings = (await putRows(sql, "owners", part.owners, "on conflict do nothing returning gateway, account, others")) as unknown as typeof pairings;
     });
-    for (const [key, to] of listening) if (to === bot) listening.delete(key);
-    for (const row of heardIn) listening.set(`${row.gateway}:${row.place}`, bot);
+    for (const [key, to] of listening) if (to === bot) (listening.delete(key), callsOnly.delete(key));
+    for (const row of heardIn) {
+      listening.set(`${row.gateway}:${row.place}`, bot);
+      if (row.every === false) callsOnly.add(`${row.gateway}:${row.place}`);
+    }
     for (const row of pairings) {
       owners.set(row.gateway, row.account);
       if (row.others) others.add(row.gateway);
