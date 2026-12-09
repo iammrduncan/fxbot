@@ -147,16 +147,19 @@ export function createHistory(sql: Sql, embeddings?: Embeddings, zone: () => str
   const readsOf = async (bot: string) =>
     sql<{ id: string; name: string }[]>`select r.id, r.name from profiles p join profiles r on r.id = any(p.reads) and r.id <> p.id where p.id = ${bot} and p.private order by lower(r.name), r.id`;
 
+  // `of`, which a bot's model is sent only when the bot reads others.
+  const of = { type: "string", description: "The name of a bot this bot reads, to search or read its conversations in chat apps' channels" };
+
+  // As every bot is sent it. A private bot that reads others gets `of` and their names, from `view`.
   const tool: FxAgentTool = {
     name: "chat_history",
-    description: describe(["a bot it reads"]),
+    description: describe(),
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string", description: "Words to look for" },
         limit: { type: "integer", minimum: 1, maximum: 20 },
         around: { type: "string", description: "A msg:<id> from a search, to read in full with its neighbours" },
-        of: { type: "string", description: "The name of a bot this bot reads, to search or read its conversations in chat apps' channels" },
       },
     },
     idempotent: true,
@@ -214,8 +217,9 @@ export function createHistory(sql: Sql, embeddings?: Embeddings, zone: () => str
 
   return {
     tool,
-    // What a bot's model is sent of chat_history: `of` only for a private bot that reads others, which it names.
-    view: (reads: string[] = []) => new Map([["chat_history", reads.length ? { description: describe(reads), drop: [] as string[] } : { description: describe(), drop: ["of"] }]]),
+    // What a bot's model is sent of chat_history, when it isn't the tool as it is: `of`, for a private bot that reads
+    // others, which it names. Any other bot's requests go untouched.
+    view: (reads: string[] = []) => new Map(reads.length ? [["chat_history", { description: describe(reads), drop: [] as string[], add: { of } }]] : []),
     // A new message also gets its vector, in the background. Thinking and tool calls are found by their words.
     async record(bot: string, sessionId: string, messageId: string, role: Role, text: string) {
       await sql`insert into messages (profile_id, session_id, message_id, role, text)

@@ -5,8 +5,11 @@
 type Fetch = typeof fetch;
 
 // What a session's model is sent of its agent's tools: none named in `hidden`, and each in `changed` with its own
-// description and without the input fields it drops.
-export type ToolView = { hidden: ReadonlySet<string>; changed: ReadonlyMap<string, { description: string; drop: readonly string[] }> };
+// description, without the input fields it drops, and with the ones it adds.
+export type ToolView = {
+  hidden: ReadonlySet<string>;
+  changed: ReadonlyMap<string, { description: string; drop: readonly string[]; add?: Readonly<Record<string, unknown>> }>;
+};
 
 // libfx hands a custom provider's key only to the request it signs, so the session rides in it, as `<key> session=<id>`,
 // or `session=<id>` for a server that takes no key, and comes out before the request leaves. The id is empty outside a
@@ -25,10 +28,12 @@ export const sessionOf = (headers: Headers) =>
 type Schema = { properties?: Record<string, unknown>; required?: unknown[] };
 type Tool = { name?: unknown; parameters?: Schema; inputSchema?: Schema; function?: Tool };
 
-// An input schema without the fields `drop` names, in its properties or its required list, which goes when it's empty.
-function without({ properties, required, ...rest }: Schema, drop: readonly string[]): Schema {
+// An input schema without the fields `drop` names, in its properties or its required list, which goes when it's empty,
+// and with the fields `add` gives.
+function without({ properties, required, ...rest }: Schema, drop: readonly string[], add: Readonly<Record<string, unknown>> = {}): Schema {
   const left = Array.isArray(required) ? required.filter((key) => !drop.includes(key as string)) : [];
-  return { ...rest, properties: Object.fromEntries(Object.entries(properties!).filter(([key]) => !drop.includes(key))), ...(left.length ? { required: left } : {}) };
+  const kept = Object.entries(properties!).filter(([key]) => !drop.includes(key));
+  return { ...rest, properties: { ...Object.fromEntries(kept), ...add }, ...(left.length ? { required: left } : {}) };
 }
 
 // A request's body with a view's tools, in each shape libfx sends them: Chat Completions' under `function`, the
@@ -51,7 +56,7 @@ export function reshape(body: string, view: ToolView): string | undefined {
     if (!change) return [tool];
     const field = "inputSchema" in own ? "inputSchema" : "parameters";
     const schema = own[field];
-    const next = { ...own, description: change.description, ...(schema?.properties ? { [field]: without(schema, change.drop) } : {}) };
+    const next = { ...own, description: change.description, ...(schema?.properties ? { [field]: without(schema, change.drop, change.add) } : {}) };
     return [tool.function ? { ...tool, function: next } : next];
   });
   if (tools.length === sent.length && tools.every((tool, i) => tool === sent[i])) return undefined;

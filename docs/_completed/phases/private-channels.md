@@ -468,3 +468,11 @@ What the owner's first private bots showed, and decisions 6 to 8, built the same
   - **Discord and Reads:** 96 checks, all passed: the earlier ones, with what changed, and Reads for two bots, a private one too, each bot told its name, the roles asked for and then made, a call by role and by a reply, typing as the app, a role and a webhook deleted in Discord made again, a rename, and moving Mira with her role.
   - **The page:** 23 checks, all passed, in Chromium, desktop and phone, light and dark: the Reads switches, Ada made private while Mira reads her, and Mira's face from the page reaching her messages in a server channel, then changing with a new look. No page errors.
   - **Not run:** a real model, the owner's own server, Discord's real roles and CDN, and a card closed through a channel's webhook.
+
+### Fixes before the release (2026-12-09)
+
+From the release review. Each was checked on throwaway fxbots with the mock model, which shows the wiring, not a real model.
+
+- **Only a reader's model requests are rewritten for chat_history.** Its view always dropped `of`, so every model request of every bot was read and written again, images and all. chat_history's own definition is now the plain one, and a private bot that reads others gets `of` and their names added: a tool view can `add` fields now, beside `drop`.
+  - Checked by hand: a request with nothing to change goes to the provider as it was given, and a reader's gets `of` beside the fields it had.
+  - Checked on a throwaway fxbot: a plain bot's chat_history has no `of`. Mira's has it, naming Ada, and her call with `of` reaches the tool, though the tool libfx was given doesn't list it.
