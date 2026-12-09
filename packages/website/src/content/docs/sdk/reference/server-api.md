@@ -47,8 +47,8 @@ Other keys are ignored. An update also takes `pinned`, `teamMemories`, `private`
 
 - `pinned: true` fails with 400 when `maxPinned` (3) bots are pinned already.
 - `teamMemories: false` keeps the bot out of the team's memories: they leave its instructions, `memory_search` finds only its own, and `memory_save` with `team`, `replaces`, and `memory_forget` can't reach the team's. A new bot has them on. Since 0.15.0.
-- `private: true` makes the bot private, since 0.15.0: it saves and changes no team memories, though it reads them while `teamMemories` is on, and plugins keep it apart, such as gateways' wall, messages, and chat rooms. See [Keep a private channel private](/docs/how-to/talk-with-your-bots-on-discord/#keep-a-private-channel-private). It fails with 400 for a bot another bot reads. `private: false` clears `reads`.
-- `reads`, a bot's id or null, is the one bot a private bot reads, since 0.15.0: its memories, through `memory_search`, and its shared sessions, through `chat_history`'s `of`, never the other way. It fails with 400 on a bot that isn't private, or naming itself, a private bot, or no bot.
+- `private: true` makes the bot private, since 0.15.0: it saves and changes no team memories, though it reads them while `teamMemories` is on, and plugins keep it apart, such as gateways' wall, messages, and chat rooms. See [Keep a private channel private](/docs/how-to/talk-with-your-bots-on-discord/#keep-a-private-channel-private). `private: false` clears `reads`.
+- `reads`, a list of bots' ids, are the bots a private bot reads, since 0.15.0, private ones too: their memories, through `memory_search`, and their shared sessions, through `chat_history`'s `of`, never the other way. It fails with 400 on a bot that isn't private, or for a list that isn't one of strings, or that names the bot itself or no bot. `[]` or null reads none. A bot deleted leaves every list it was in.
 - A new `provider` without a new `model` sets `model` to `""`.
 - A new provider for a bot with a chat compacts the chat. The old provider summarizes it, or, when it can't, the new one summarizes the stored messages. The bot starts a new chat from that summary, its `handoff`, and the old chat moves to `earlier`. This fails with 400 when the old provider can't summarize and the new one has no model, and with 502 when neither provider could summarize.
 - `provider: ""` fails with 400 for a bot with a chat.
@@ -267,9 +267,9 @@ Every agent has these tools. Each one acts for the bot whose chat runs it. Since
 
 | Tool | What it does |
 | --- | --- |
-| `chat_history` | Searches the bot's history in all of its chats: messages, thinking, and tool calls with their results, since 0.6.0, by words, and messages by meaning too when message vectors are on. Since 0.10.0, a match from another chat says where it's from: "(earlier chat)", "(your own chat)" from a plugin's session, or "(in <plugin>)", such as "(in chat-rooms)". With `around`, a `msg:<id>`, it reads that message and up to 6 on each side, in full. With `of`, since 0.15.0, the name of the bot a private bot reads, it searches or reads that bot's shared sessions instead, their messages only, marked as that bot's. |
+| `chat_history` | Searches the bot's history in all of its chats: messages, thinking, and tool calls with their results, since 0.6.0, by words, and messages by meaning too when message vectors are on. Since 0.10.0, a match from another chat says where it's from: "(earlier chat)", "(your own chat)" from a plugin's session, or "(in <plugin>)", such as "(in chat-rooms)". With `around`, a `msg:<id>`, it reads that message and up to 6 on each side, in full. With `of`, since 0.15.0, the name of a bot a private bot reads, it searches or reads that bot's shared sessions instead, their messages only, marked as that bot's. |
 | `memory_save` | Saves one fact, up to 1,000 characters. With `replaces`, a `mem:<id>`, it changes that memory instead, the bot's own or a team memory. With `team: true`, since 0.10.0, it saves a team memory, with the bot as `savedByBot`. A bot with `teamMemories` off, since 0.15.0, reaches only its own, and isn't sent `team`, and so is a private bot. |
-| `memory_search` | Searches the bot's memories and, since 0.10.0, the team's, marked `team`, unless its `teamMemories` is off, and since 0.15.0, for a private bot, the memories of the bot it reads, marked with its name, which it can't change, by words and, with an embedder, by meaning: up to 20 |
+| `memory_search` | Searches the bot's memories and, since 0.10.0, the team's, marked `team`, unless its `teamMemories` is off, and since 0.15.0, for a private bot, the memories of the bots it reads, each marked with its bot's name, which it can't change, by words and, with an embedder, by meaning: up to 20 |
 | `memory_forget` | Removes one of the bot's memories, or since 0.10.0 a team memory, unless its `teamMemories` is off or, since 0.15.0, the bot is private, by its `mem:<id>` |
 | `library_search` | Searches the items tagged with the bot, by name and document text. An empty query lists the newest. |
 | `library_read` | Opens a `library:<id>`: a document's text, up to 60,000 bytes, or an image. A PDF is its text. Since 0.10.0, `from` reads on from a character |
@@ -277,7 +277,7 @@ Every agent has these tools. Each one acts for the bot whose chat runs it. Since
 | `skill` | Present while a skill is on, and since 0.15.0 sent only to a bot that has one. Loads a skill by `name`, one of its files by `file`, in parts of 60 KB, or finds skills by `search`. |
 | `<prefix>_<tool>` | Each enabled MCP server's allowed tools. The prefix comes from the server's name or host, such as `linear` for `mcp.linear.app`, and is unique among plugins. A bot the server is off for isn't sent them, since 0.15.0, and a call from one fails. |
 
-A bot's instructions on each turn are its own, then its `handoff`, its newest memories in up to 2% of the model's context window, the team's newest in up to 1% (since 0.10.0, and only when there are some), and the list of its skills in up to 1%. When the window isn't known, that's 8,000 characters for each, and 4,000 for the team's.
+A bot's instructions on each turn start with its name, since 0.15.0, "Your name is Ada.", then its own, then its `handoff`, its newest memories in up to 2% of the model's context window, the team's newest in up to 1% (since 0.10.0, and only when there are some), and the list of its skills in up to 1%. When the window isn't known, that's 8,000 characters for each, and 4,000 for the team's.
 
 ## Exports
 
@@ -325,7 +325,7 @@ type Profile = Fields & {
   teamMemories: boolean; // since 0.15.0: it reads and saves the team's memories
   movedAt: string | null; // since 0.15.0: when it moved to another fxbot, which it runs on now; it runs nothing here
   private: boolean; // since 0.15.0: kept apart from the other bots
-  reads: string | null; // since 0.15.0: the one bot a private bot reads, never the other way
+  reads: string[]; // since 0.15.0: the bots a private bot reads, never the other way
 };
 
 type Message = { text: string; messageId: string; files?: Upload[] };

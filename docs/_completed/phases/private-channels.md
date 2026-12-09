@@ -412,6 +412,12 @@ Decided by the owner on 2026-12-08, in the question tool:
 4. **The release:** 0.15.0 (recommended), on `release/0.15.0`, with core's migration 0027. Gateways and discord stay 0.1.0, since neither is released yet. Messages goes to 0.5.0. It reads `private` when fxbot gives it, so its `minFxbot` stays 0.12.0. Chat rooms stays 0.7.0, which is also unreleased.
 5. **When the private bot answers in its channels** (asked the same day, after the plan): the owner picks for each channel, every message or only when called, with `/listen` and `/mentions` or the switch in its **Discord channels** (recommended). A channel picked starts at every message. About 20 lines in gateways and discord, and gateways' migration 0005.
 
+Decided by the owner on 2026-12-09, after the first use, in the question tool:
+
+6. **Reads takes any number of bots, private ones too** ("Any bot, private ones too"). A private bot's own conversations in its channels are shared, for the bots that read it. Nothing reads a bot back.
+7. **Each bot gets a role to @mention it by** ("A role named Eve", recommended), since a webhook isn't in Discord's `@` list.
+8. **The owner's design for Discord, built at once** ("Build it now", recommended): the app is plain fxbot, named and pictured by the owner in the Developer Portal ("You, in the Developer Portal", recommended), so `@fxbot` calls a channel's own bot, the one picked for it or the default. Every bot gets a role, and writes through a webhook with its own name and face, everywhere in the server, so "fxbot is typing" shows while it works and it's clear who answered. It replaces decision 3's webhook for each private bot's channel.
+
 ## What the build changed
 
 - **Neutral words for the bots.** The plan's copy says "she" for Eve. The app, the bots' notes, and the docs say "it", and the checks named the private bot Mira, since the stand-in Discord's stranger is "eve".
@@ -440,3 +446,23 @@ Decided by the owner on 2026-12-08, in the question tool:
   - Gateways: 213, against 85, with the walls' sync, the shared marks, the move's rules, and the route's refusals.
   - Discord: 151, against 80, with the webhooks' life: made, renamed, given a new face, deleted, made again, and moved.
   - Messages and chat rooms: 51, against 15, with taking a bot out of its rooms.
+
+### After the first use (2026-12-09)
+
+What the owner's first private bots showed, and decisions 6 to 8, built the same day:
+
+- **A private bot answered as the bot it reads.** Bots were never told their own name, so one that read another's memories, full of "I'm …", took that name. Every bot's instructions now start with "Your name is Mira.", and the Reads note says the memories it reads are theirs, and who it is.
+- **Reads is a list** (core's migration 0028, `reads text[]`), with a switch for each other bot in the Private section, a private bot with a line on what reading it means. Each private bot keeps the bot it read. `memory_search` marks each read bot's memories with its name, `chat_history`'s `of` takes any of their names, and a bot deleted leaves every list. A bot another reads can now be made private.
+- **A private bot's own conversations in its channels are shared,** so a bot that reads it finds them with `chat_history`. Another bot's conversation there still ends when the channel is picked, and is unmarked.
+- **Discord, the owner's way** (discord's migration 0005):
+  - **Each bot writes as itself in every channel** of the servers, through one webhook for each channel, each message with the bot's name and the face of its own channel's webhook, on Discord's CDN, by the hash Discord gives when the face is set. A private bot's webhook in its channel became that channel's. A message with no bot, such as a note or a command's answer, is the app's.
+  - **Each bot has a role** in each of the app's servers, named after it, mentionable, granting nothing, and given to no one: an @mention of it, or a reply to what the bot wrote, calls that bot (`called`). An @mention of the app calls the channel's own bot. Roles take Manage Roles, which the install link doesn't ask for: the link stays as it was, the Gateways tab asks for it, and the plugin tries again at the next role change in the server or 10 minutes on. A role someone deletes is made again, a rename renames it, and a bot that goes loses it. Moving a bot takes its roles.
+  - **The app keeps its own name and face,** set by the owner in the Developer Portal, and no longer wears the default bot's. Typing shows as the app everywhere, since Discord has none for a webhook.
+  - **No name heads a bot's messages** in the servers' channels, since each comes with the bot's own name. The direct messages still head each with its bot's name.
+  - **A card closes through the channel's webhook** when the app can't edit it, since it was written as the bot.
+- **The gateway contract** adds `voices`, `put`'s and `file`'s `as`, and `heard`'s `shared.called`, and drops `main` and `walls`, which only Discord used. Gateways is unreleased, so nothing breaks.
+- **The checks,** on disposable fxbots from the work branch, with the mock model and the stand-in Discord, which gained roles, a webhook's own name and face for each message, its face's hash, and Discord's refusal to edit another's message:
+  - **Migrations:** 0028 and discord's 0005 on a database the code before them made, with Mira walled in a hidden channel: her reads kept as a list, the wall's webhook became the channel's, its token sealed again, and her messages there went through it with her own name, and her face once the page drew it, through two restarts. 10 checks, all passed.
+  - **Discord and Reads:** 96 checks, all passed: the earlier ones, with what changed, and Reads for two bots, a private one too, each bot told its name, the roles asked for and then made, a call by role and by a reply, typing as the app, a role and a webhook deleted in Discord made again, a rename, and moving Mira with her role.
+  - **The page:** 23 checks, all passed, in Chromium, desktop and phone, light and dark: the Reads switches, Ada made private while Mira reads her, and Mira's face from the page reaching her messages in a server channel, then changing with a new look. No page errors.
+  - **Not run:** a real model, the owner's own server, Discord's real roles and CDN, and a card closed through a channel's webhook.

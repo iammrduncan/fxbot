@@ -75,7 +75,7 @@ Each plugin brings its own part:
 | permissions | Its modes and rules. A request waiting for you ends with the move. |
 | phone | Its voice, its callbacks, and its calls' records. A call it's on ends when the file is made. The phone line and your number are each fxbot's own. |
 | gateways | Its places in chat apps, and the channels it listens in. Your pairing with an app comes too, when the new fxbot isn't paired with it. |
-| discord | Its channel's webhook, so it writes there with its own name and face, and the app, as below |
+| discord | Its channel's webhook, so it writes there with its own name and face, its roles in your servers, and the app, as below |
 | telegram | Its contact, its own Telegram bot, as below |
 | computer | Its home, `/root`, with its files and its browser's sign-ins, as below |
 | chat rooms | A room where it's the only bot, whole |

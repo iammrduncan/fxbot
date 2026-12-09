@@ -1,9 +1,9 @@
 ---
 title: "Talk with your bots on Discord"
-description: "Make an app in Discord's Developer Portal, paste its bot's token in fxbot, add it to a server of your own, and pair your account. Each of your bots gets a channel there, where it writes with its own name and face, and answers only you."
+description: "Make an app in Discord's Developer Portal, paste its bot's token in fxbot, add it to a server of your own, and pair your account. Each of your bots gets a channel there, and a role to @mention it by, and writes with its own name and face."
 ---
 
-With the gateways and discord plugins, you talk with your bots in Discord. Your direct messages with your Discord app's bot are the main chat. Each of your fxbot bots gets a channel of its own in a server you own, where it writes with its own name and face. A message in a bot's channel goes to its chat in fxbot, the same one you see in the app, and the reply comes back to the channel.
+With the gateways and discord plugins, you talk with your bots in Discord. Your direct messages with your Discord app's bot are the main chat. Each of your fxbot bots gets a channel of its own in a server you own, and a role, such as @Ada, to call it by in your server's other channels. Everywhere in the server, each bot writes with its own name and face. A message in a bot's channel goes to its chat in fxbot, the same one you see in the app, and the reply comes back to the channel.
 
 fxbot opens a connection to Discord and holds it, and Discord never connects to fxbot. Your messages, the bots' replies, and the files you send each other pass through Discord.
 
@@ -11,11 +11,12 @@ fxbot opens a connection to Discord and holds it, and Discord never connects to 
 2. Add **gateways**, then **discord**, from **Plugins**, on **Browse**. They aren't in **Essentials**. They need fxbot 0.15.0 or newer.
 3. Paste the bot's token in **Settings** › **Plugins** › **discord**. **Settings** › **Gateways** then says Discord is connected, as your bot.
 4. Make a server, add the bot to it, and pair your account, below.
+5. Give the bot **Manage Roles** in your server, so each of your bots gets a role: see [Each bot's role](#each-bots-role).
 
 ## Make an app
 
 1. Open Discord's [Developer Portal](https://discord.com/developers/applications), and sign in with your Discord account.
-2. Press **New Application**, give it a name, such as "My fxbot", and create it.
+2. Press **New Application**, name it "fxbot", or whatever you'd like to call it, and create it. On its **General Information** page, give it a picture, if you like. That's how the app shows in your server: typing while a bot works, writing the commands' answers, and in `@` lists, where `@fxbot` calls a channel's own bot. Your bots write with their own names and faces.
 3. On its **Bot** page:
    - Press **Reset Token**, and copy the token.
    - Turn **Public Bot** off, so no one else can add the bot to a server.
@@ -51,11 +52,16 @@ The direct messages with your app's bot are the main chat. A reply there starts 
 
 In the main chat, a message that starts with a bot's name, such as "Ada, what's on today?", goes to that bot, and anything else to your default bot. If Discord is off for your default bot, it goes to the first bot in your sidebar that Discord is on for.
 
-Your app's bot wears the face of that bot, the one that answers a message that names none, in place of the avatar you gave the app in the Developer Portal. A new look changes it the next time the app is open. Discord limits how often a bot's avatar changes, so a change it refuses goes again 10 minutes later.
+Your app's bot keeps the name and picture you gave the app in the Developer Portal.
 
 ## Others in your server
 
-Your bots answer you in the server's other channels too. Write `@` and your app's bot, reply to one of its messages, or start with a bot's name, such as "Ada, what do you think?". To let everyone else in the bot's servers talk with them the same way, turn on **Answer others in its servers** under Discord in **Settings** › **Gateways**. It's off until you turn it on, and the direct messages stay yours either way.
+Your bots answer you in the server's other channels too. To call one there:
+- **@ a bot's role,** such as `@Ada`, anywhere in the message, or start with its name, such as "Ada, what do you think?".
+- **Reply to one of its messages.**
+- **@ your app,** such as `@fxbot`, for the channel's own bot: the one picked for the channel, or your default bot.
+
+Each bot writes there with its own name and face, through a webhook the plugin makes in the channel, so it's clear who answered. To let everyone else in the bot's servers talk with them the same way, turn on **Answer others in its servers** under Discord in **Settings** › **Gateways**. It's off until you turn it on, and the direct messages stay yours either way.
 
 - **Each channel is a conversation of its own** for each bot, apart from its chat with you. The bot is told it's in a channel with other people, and each message comes to it with who wrote it, with you as its owner. With each message that calls on it comes what was said in the channel since the last one it got there, read from Discord, so a restart loses none: the newest 20, with their images, and none of a bot's. With **Answer others in its servers** off, only yours. Set how many, from 0 to 100, with **How many of a channel's earlier messages a bot reads** in **Settings** › **Plugins** › **gateways**.
 - **A channel of a bot's own:** to have a bot answer every message in a channel, open its settings with **Edit**, and pick the channel under **Discord channels**. Everyone's messages there go to that bot, unless one starts with another bot's name, and it keeps one conversation going there. With **Answer others in its servers** off, it answers only yours. The bot says so in the channel, and again when **Remove** takes it back.
@@ -67,12 +73,18 @@ Your bots answer you in the server's other channels too. Write `@` and your app'
 - **In fxbot,** each channel's conversation is in the bot's **Past sessions**, to read in full, and to write in. What you write there, and the bot's replies, stay in fxbot. See [Open an earlier conversation](/docs/how-to/open-an-earlier-conversation/).
 - **Not yet:** someone else's direct message still gets no answer, and a thread gets none either.
 
+## Each bot's role
+
+Each of your bots gets a role in each of your app's servers, named after it, such as `@Ada`, so anyone there can call it with an @mention. A role grants nothing, and no one is given it. A rename in fxbot renames it within a minute, and a role someone deletes is made again. A bot you delete, move to another fxbot, or switch **discord** off for loses its role.
+
+Making roles takes **Manage Roles**, which the link that adds the bot doesn't ask for. Until the bot has it, the Gateways tab says so. To give it, open your server's **Server Settings** › **Roles**, pick the role named after your app, and turn on **Manage Roles** under **Permissions**. The roles come at once.
+
 ## Keep a private channel private
 
 For a channel only some people see, such as one for members, make a second bot that's private. A private bot answers only in the channels you pick for it, and no other bot answers there, so what's said there stays with it. It can read your public bot, and your public bot reads nothing of it.
 
 1. **Make the private bot,** with **New bot**. Its name and face are what people in its channels see. Copy your public bot's soul, if it has one, and pick its provider.
-2. **Make it private:** in its settings, turn on **Private**, and set **Reads** to your public bot. Turn on **gateways** and **discord** for it, under **Plugins**. Its name in the sidebar gets a lock.
+2. **Make it private:** in its settings, turn on **Private**, and under **Reads**, switch on your public bot. Turn on **gateways** and **discord** for it, under **Plugins**. Its name in the sidebar gets a lock.
 3. **Pick its channels** under **Discord channels** in its settings, or type `/listen` in each after its name, such as `Mira, /listen`. Picking a channel ends your public bot's conversation there.
 4. **Clean up what your public bot already heard there.** The wall can't undo the past:
    - Read your public bot's memories, in its settings, and delete what came from the private channel.
@@ -81,27 +93,27 @@ For a channel only some people see, such as one for members, make a second bot t
 
 In a private bot's channels:
 - **Only it answers.** A message that starts with another bot's name is the private bot's. Your `/listen` for another bot there is refused, and no other bot moves a conversation in.
-- **It writes with its own name and face,** through a webhook of its own in each, as in its own channel. A reply to one of its messages calls on it. Typing still shows as your app's bot, and so do the commands' answers.
-- **Every message, or only when called:** a channel starts at every message. `/mentions` there makes the bot answer only a message that @mentions your app's bot, replies to it, or starts with its name, and keeps the rest as context for its next call. `/listen` goes back to every message, and the **Every message** switch beside each channel in its **Discord channels** does the same.
-- **Remove,** or turning **Private** off, opens the channel again and removes the bot's webhook there.
+- **It writes with its own name and face,** as every bot does in your server. Typing shows as your app, and so do the commands' answers.
+- **Every message, or only when called:** a channel starts at every message. `/mentions` there makes the bot answer only a message that @mentions its role or your app, replies to it, or starts with its name, and keeps the rest as context for its next call. `/listen` goes back to every message, and the **Every message** switch beside each channel in its **Discord channels** does the same.
+- **Remove,** or turning **Private** off, opens the channel again.
 
 Everywhere else, a private bot:
-- **Answers nowhere else in your servers.** Its name in another channel calls on nothing, and an @mention of your app's bot there goes to a bot that isn't private. It answers you in its own channel and the direct messages, as every bot does.
+- **Answers nowhere else in your servers.** Its name or its role in another channel calls on nothing, and an @mention of your app there goes to a bot that isn't private. It answers you in its own channel and the direct messages, as every bot does.
 - **Saves no team memories** and changes none. It reads them while its **Team memories** switch is on.
 - **Shares nothing with your other bots:** with [Messages](/docs/how-to/let-bots-work-together/), no bot can message it, and it messages none. It can't be in a chat room, and leaves the rooms it's in when you make it private.
 - **Moves a conversation** only to another of its own channels.
 
-With **Reads** set, it reads your public bot's memories, marked with that bot's name in its search, and that bot's conversations in the channels everyone in the server sees. Not its chat with you, its dreams, or its subagents. It can't change or forget any of them.
+With **Reads**, it reads the memories of each bot you switch on there, marked with that bot's name in its search, and their conversations in your servers' channels: a public bot's in the channels everyone there sees, and a private bot's in its own channels. Not their chats with you, their dreams, or their subagents. It can't change or forget any of them, and none of them reads it back.
 
 What the wall doesn't cover:
 - **Your own chats.** What you tell your public bot can reach its memories, which the private bot reads, as anyone in a public channel could draw out of it.
 - **herdr.** Its agents are on your machine, and every bot herdr is on for sees them. The private bot's settings say so when herdr is on for it.
 - **An MCP server** is one connection for every bot it's on for. Turn a server that keeps data, such as a memory server, on for one of the two bots only.
-- **Who sees each channel.** All of a private bot's channels share its memory, so give it channels the same people see. For moderators and members, make two private bots.
+- **Who sees each channel.** All of a private bot's channels share its memory, so give it channels the same people see. For moderators and members, make two private bots. The moderators' bot can read the members' bot, since moderators see the members' channels, but not the other way.
 
 ## What works in Discord
 
-- **A reply** shows the bot typing the whole time it works on it: while it thinks, runs tools, and writes, but not while a request waits for your OK. Typing shows with the app's bot's name and face, so another bot's own channel shows none. A private bot's channels show it anyway. Discord keeps it up for 10 seconds at a time, so it can stay a few seconds after the reply ends. The words come in one message that grows, at most every 1.2 seconds, with **Stop** until the turn ends. As it runs tools, the message lists each call in small text, with a short hint of what it's for, such as the search words or the page, and ⏳, then ✓ or ✗: the last 8. A call that saves or writes words, such as a memory or a page, shows its tool alone. Once the message is done, the list folds to one line, such as "Used web_search, web_read ×2", and the words after the tools come in a new one.
+- **A reply** shows the bot typing the whole time it works on it: while it thinks, runs tools, and writes, but not while a request waits for your OK. Typing shows as your app, such as "fxbot is typing", since Discord has none for a webhook. Discord keeps it up for 10 seconds at a time, so it can stay a few seconds after the reply ends. The words come in one message that grows, at most every 1.2 seconds, with **Stop** until the turn ends. As it runs tools, the message lists each call in small text, with a short hint of what it's for, such as the search words or the page, and ⏳, then ✓ or ✗: the last 8. A call that saves or writes words, such as a memory or a page, shows its tool alone. Once the message is done, the list folds to one line, such as "Used web_search, web_read ×2", and the words after the tools come in a new one.
 - **Formatting:** Discord's own Markdown. A table comes as a code block, and a small heading as a bold line. Links show no previews.
 - **Tags:** in a server's channels, a bot that writes @ and the name of someone who's spoken there, by their username, display name, or nickname, tags them. Discord notifies someone only for a tag in a new message, and a reply grows by edits, so once the reply's done a short "cc" message tags those it named after its first words. @everyone, @here, and roles are never tags, and nor is anything in your bots' own channels or the direct messages. A `#channel` a bot writes is a link.
 - **Moving a conversation:** a bot can take a channel's conversation to another channel of the server, such as a help channel, when it's better had there. It posts there, tagging the people it brings, with its summary of what was said and what's next, and its conversation there starts with that summary. It won't move one into a channel another bot answers every message in, a private bot's, or one not everyone sees that it wasn't picked for. To say when, tell the bot, or save it as a memory, such as "When a talk in #general turns into one person's setup, move it to #bot-help."
@@ -141,5 +153,6 @@ The Gateways tab says what's wrong, beside Discord:
 - **"Turn on Message Content Intent":** turn it on on the **Bot** page. Until then, only the direct messages work.
 - **"Add the bot to a server you own"** or **"None of the bot's servers is yours":** follow the link, and add the bot to a server you made.
 - **A bot doesn't answer in a channel:** pair first, and for anyone but you, turn on **Answer others in its servers**. The app's bot needs to see the channel and write there. Without Message Content Intent, it reads only the messages that @mention it.
+- **"Give the bot Manage Roles":** see [Each bot's role](#each-bots-role).
 - **"Your bots are in My bots, the first of your servers the bot joined":** the bot is in more than one of your servers. Remove it from the ones you don't want it in.
 - **"Stopped on 8 Dec: Ada moved to another fxbot":** a bot that was in Discord moved to another fxbot, which connects with this app now. An app connects to one fxbot at a time. Press **Connect again** only once the other fxbot no longer uses it. See [Move a bot to another fxbot](/docs/how-to/move-a-bot-to-another-fxbot/#discord).
