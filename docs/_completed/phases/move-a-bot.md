@@ -430,3 +430,5 @@ From the release review. Each was checked on throwaway fxbots with the mock mode
   - Checked in Chromium: Cancel leaves Ada moved, and OK brings her back.
 - **An export's Download survives a reload.** The file's link lived only in the page, so a reload before Download lost it, while the server kept the file for an hour. The browser now keeps the link for that hour, and forgets it once the file is downloaded.
   - Checked in Chromium: export Ada from her settings, reload, and Download is still there. It downloads her file, and after another reload the section says she moved.
+- **A computer never set up doesn't stop a move.** With the computer plugin added but its engine never set up, as on a Linux app that hasn't run its setup, every export was refused with "The computer isn't set up on this machine". Now the computer's part refuses only when an engine was set up, by a setting, the machine's setup, or a socket that's there, and doesn't answer now. With none, the file has no computer's part.
+  - Checked on a throwaway fxbot whose computer plugin couldn't set itself up: Ada exports, her file brings no home, and it imports again.

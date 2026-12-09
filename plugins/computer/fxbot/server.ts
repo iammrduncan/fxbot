@@ -698,7 +698,9 @@ export default async function setup(fx: PluginApi) {
   };
   fx.on("bot.export", async ({ bot, parts }) => {
     if (!(await reachable())) {
-      if (fx.bots.on(bot)) throw new Error(`${notReady()} Its home can't come along until it is.`);
+      // A computer never set up on this machine has no home to bring.
+      const setUp = Boolean(fx.settings.engine?.trim()) || setupState()?.state === "done" || sockets.some((path) => existsSync(path));
+      if (fx.bots.on(bot) && setUp) throw new Error(`${notReady()} Its home can't come along until it is.`);
       return;
     }
     const name = nameOf(bot);
