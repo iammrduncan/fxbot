@@ -953,7 +953,7 @@ function Chat({ id, past, profiles, onChange, onShown }: { id: string; past?: st
             past ? (
               <span className="flex min-w-0 items-baseline gap-2">
                 <span className="truncate">{pastSession?.title ?? "…"}</span>
-                {pastSession && <span className="shrink-0 truncate text-sm font-normal text-muted-foreground">{kindOf(pastSession)}</span>}
+                {pastSession && <span className="max-w-[40%] shrink-0 truncate text-sm font-normal text-muted-foreground">{kindOf(pastSession)}</span>}
               </span>
             ) : (
               <span className="sr-only">{profile?.name ?? "Chat"}</span>

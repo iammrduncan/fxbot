@@ -224,3 +224,8 @@ Checked on a disposable fxbot, from the branch's code, with the mock model and t
 - the screenshots of the list, a session's page, and one that can't be written in, with no page errors, looked at.
 
 A real model's titles, and the list on the owner's own bots, are the owner's to see.
+
+### Fixes before the release (2026-12-09)
+
+- **On a phone, a channel's past session shows its title.** The kind beside it, such as "Gateways · Discord #general", couldn't shrink, so the title got about five letters. The kind now takes at most 40% of the row.
+  - Checked in Chromium at 390 px, light and dark, with a channel's session titled "Spring garden party plans": the title shows 142 px of its 195, and the kind the rest.
