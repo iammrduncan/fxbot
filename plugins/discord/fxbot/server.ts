@@ -52,11 +52,11 @@ const shownByMessage = new Set(["Stopping.", "Allowed", "Always allowed", "Denie
 
 type User = { id: string; username: string; global_name?: string | null; bot?: boolean };
 type Overwrite = { id: string; type: number | string; allow: string; deny: string };
-type Channel = { id: string; type: number; name?: string; parent_id?: string | null; position?: number; permission_overwrites?: Overwrite[] };
+type Channel = { id: string; type: number; name?: string; topic?: string | null; parent_id?: string | null; position?: number; permission_overwrites?: Overwrite[] };
 // `role` is the bot's own role there, which an @mention can name, `roles` every role's name, and `everyone` what the
 // @everyone role may do, as Discord's permission bits.
 type Guild = { id: string; name: string; owner_id: string; joined_at: string; channels: Map<string, Channel>; roles: Map<string, string>; role?: string; everyone?: bigint };
-type Role = { id: string; name: string; permissions?: string; tags?: { bot_id?: string } };
+type Role = { id: string; name: string; permissions?: string; managed?: boolean; tags?: { bot_id?: string } };
 type Attachment = { filename: string; content_type?: string; size: number; url: string };
 type Message = {
   id: string;
@@ -384,6 +384,9 @@ export default async function setup(fx: PluginApi) {
   // The server: the one the bot is in that the owner owns, the first it joined if there are several. Its servers come
   // just after the gateway's READY.
   const owned = () => [...guilds.values()].filter((g) => owner && g.owner_id === owner).sort((a, b) => a.joined_at.localeCompare(b.joined_at));
+  // Where the bots answer others, have roles, and can be picked for a channel: every server the app is in, or only the
+  // owner's own while Public Bot is on, since then anyone could add the app to a server of theirs.
+  const trusted = () => (app && !app.bot_public ? [...guilds.values()] : owned());
   // While the gateway connects, a place waits for it, up to 15 seconds until it's ready again, so an outage doesn't
   // hold up every bot's place. Undefined while it isn't connected.
   let until = 0;
@@ -409,17 +412,23 @@ export default async function setup(fx: PluginApi) {
     // While Discord isn't connected, a bot with a channel keeps it, and one without stays in the direct messages.
     if (guild === undefined && hook) throw new Error("Discord isn't connected.");
     if (!guild || !me) return "";
-    let channel = hook && guild.channels.get(hook.channel);
     const topic = `${bot.name}, from fxbot`;
+    const category = [...guild.channels.values()].find((c) => c.type === 4 && c.name?.toLowerCase() === "fxbot");
+    // Without its webhook, its channel is the one this app made for it, by its topic, so a channel whose webhook Discord
+    // refused isn't made again each minute, and a moved bot finds its channel here.
+    let channel =
+      (hook && guild.channels.get(hook.channel)) ||
+      [...guild.channels.values()].find(
+        (c) => c.type === 0 && category && c.parent_id === category.id && c.topic === topic && !hookIn(c.id) && c.permission_overwrites?.some((o) => o.id === me!.id && (bits(o.allow) ?? 0n) & viewChannel),
+      );
     if (!channel) {
-      const category =
-        [...guild.channels.values()].find((c) => c.type === 4 && c.name?.toLowerCase() === "fxbot") ?? (await rest<Channel>("POST", `/guilds/${guild.id}/channels`, { name: "fxbot", type: 4 }));
-      guild.channels.set(category.id, category);
+      const fxbotCategory = category ?? (await rest<Channel>("POST", `/guilds/${guild.id}/channels`, { name: "fxbot", type: 4 }));
+      guild.channels.set(fxbotCategory.id, fxbotCategory);
       const overwrites = [
         { id: guild.id, type: 0, deny: view },
         { id: me.id, type: 1, allow: view },
       ];
-      channel = await rest<Channel>("POST", `/guilds/${guild.id}/channels`, { name: channelName(bot.name), type: 0, parent_id: category.id, topic, permission_overwrites: overwrites });
+      channel = await rest<Channel>("POST", `/guilds/${guild.id}/channels`, { name: channelName(bot.name), type: 0, parent_id: fxbotCategory.id, topic, permission_overwrites: overwrites });
       guild.channels.set(channel.id, channel);
     } else if (channel.name !== channelName(bot.name)) {
       channel = await rest<Channel>("PATCH", `/channels/${channel.id}`, { name: channelName(bot.name), topic });
@@ -439,7 +448,11 @@ export default async function setup(fx: PluginApi) {
       }
     }
     if (!kept) {
-      const made = await rest<{ id: string; token: string; avatar?: string | null }>("POST", `/channels/${channel.id}/webhooks`, { name: hookName(bot.name), ...face });
+      const made = await rest<{ id: string; token: string; avatar?: string | null }>("POST", `/channels/${channel.id}/webhooks`, { name: hookName(bot.name), ...face }).catch((error) => {
+        hooksRefused.set(bot.id, bot.name);
+        throw error;
+      });
+      hooksRefused.delete(bot.id);
       await fx.secrets.set(`webhook-${made.id}`, made.token);
       if (hook) await fx.secrets.set(`webhook-${hook.id}`, null);
       await fx.sql`insert into webhooks (bot, channel, id, avatar) values (${bot.id}, ${channel.id}, ${made.id}, ${made.avatar ?? null})
@@ -449,6 +462,8 @@ export default async function setup(fx: PluginApi) {
     return channel.id;
   }
   const hookIn = (channel: string) => [...hooks.values()].find((h) => h.channel === channel);
+  // The bots whose channel's webhook Discord refused at the last try, by name, for the status line.
+  const hooksRefused = new Map<string, string>();
   // The servers' text and announcement channels, which the owner can pick for a bot to answer every message in, in
   // Discord's order: by category, then place. Not fxbot's own channels, nor threads.
   // A channel's messages before one, for what a bot reads with it: people's, as gateways gets them, by the nickname last
@@ -485,7 +500,7 @@ export default async function setup(fx: PluginApi) {
   }
   function sharedPlaces() {
     const order = (g: Guild, c: Channel) => [c.parent_id ? (g.channels.get(c.parent_id)?.position ?? 0) + 1 : 0, c.position ?? 0];
-    return [...guilds.values()]
+    return trusted()
       .sort((a, b) => a.name.localeCompare(b.name))
       .flatMap((g) =>
         [...g.channels.values()]
@@ -509,7 +524,7 @@ export default async function setup(fx: PluginApi) {
   async function fitRolesNow() {
     if (!ready || !me || Date.now() < rolesRefused + 10 * minute) return;
     const bots = (await fx.bots.list()).filter((b) => fx.bots.on(b.id) && !b.movedAt);
-    for (const guild of guilds.values()) {
+    for (const guild of trusted()) {
       if (guild.roles.size < 1) continue;
       try {
         for (const bot of bots) {
@@ -519,7 +534,7 @@ export default async function setup(fx: PluginApi) {
           const role =
             had && guild.roles.has(had.id)
               ? await rest<Role>("PATCH", `/guilds/${guild.id}/roles/${had.id}`, { name })
-              : await rest<Role>("POST", `/guilds/${guild.id}/roles`, { name, mentionable: true, permissions: "0" });
+              : ((await untracked(guild, name)) ?? (await rest<Role>("POST", `/guilds/${guild.id}/roles`, { name, mentionable: true, permissions: "0" })));
           guild.roles.set(role.id, role.name);
           roles.set(`${guild.id}:${bot.id}`, { guild: guild.id, bot: bot.id, id: role.id, name });
           await fx.sql`insert into roles (guild, bot, id, name) values (${guild.id}, ${bot.id}, ${role.id}, ${name})
@@ -537,6 +552,13 @@ export default async function setup(fx: PluginApi) {
       }
     }
     rolesRefused = 0;
+  }
+  // A role named for a bot that no bot's role here is, such as one fxbot forgot when its bot moved away and back, or the
+  // one a failed export left: not the app's own, another app's, or a booster's.
+  async function untracked(guild: Guild, name: string) {
+    if (![...guild.roles.values()].includes(name)) return undefined;
+    const all = await rest<Role[]>("GET", `/guilds/${guild.id}/roles`);
+    return all.find((r) => r.name === name && !r.managed && !r.tags && r.id !== guild.id && ![...roles.values()].some((t) => t.guild === guild.id && t.id === r.id));
   }
   async function forgetRole(r: BotRole) {
     roles.delete(`${r.guild}:${r.bot}`);
@@ -568,7 +590,7 @@ export default async function setup(fx: PluginApi) {
     if (!me || (m.type !== undefined && m.type !== 0 && m.type !== 19)) return;
     const guild = guilds.get(m.guild_id!);
     const channel = guild?.channels.get(m.channel_id);
-    if (!guild || !channel) return;
+    if (!guild || !channel || !trusted().includes(guild)) return;
     met(guild.id, m.author, m.member?.nick);
     for (const user of [...(m.mentions ?? []), m.referenced_message?.author]) met(guild.id, user);
     // An @mention of the app, or a reply to it, calls the channel's own bot. One of a bot's role, or a reply to what it
@@ -751,17 +773,25 @@ export default async function setup(fx: PluginApi) {
     q.queue = run.catch(() => {});
     return run;
   }
-  async function target(place: string, as?: { id: string; name: string }): Promise<{ channel: string; hook?: Hook | Voice; as?: { username: string; avatar_url?: string } }> {
+  async function target(place: string, as?: { id: string; name: string }): Promise<{ channel: string; hook?: Hook | Voice; as?: { username: string; avatar_url?: string }; named?: string }> {
     if (!place) return { channel: await direct() };
     // A channel others are in, where the Discord bot writes gateways' own notes, and each bot writes through the
     // channel's webhook, with its own name and face.
     if (place.startsWith("#")) {
       const channel = place.slice(1);
       if (!as) return { channel };
-      // One at a time, so a channel's webhook is made once. One Discord refused leaves the app to write.
-      await (voiceWork = voiceWork.then(() => (voices.has(channel) ? undefined : voiceUp(channel))).then(() => {}, log("Couldn't make a channel's webhook")));
+      // One at a time, so a channel's webhook is made once. One Discord refused leaves the app to write, with the bot's
+      // name heading the message, and isn't asked for again for 10 minutes.
+      await (voiceWork = voiceWork.then(() =>
+        voices.has(channel) || Date.now() < (voicesRefused.get(channel) ?? 0) + 10 * minute
+          ? undefined
+          : voiceUp(channel).then(
+              () => void voicesRefused.delete(channel),
+              (error) => (voicesRefused.set(channel, Date.now()), log("Couldn't make a channel's webhook")(error)),
+            ),
+      ));
       const voice = voices.get(channel);
-      return voice ? { channel, hook: voice, as: await speaker(as) } : { channel };
+      return voice ? { channel, hook: voice, as: await speaker(as) } : { channel, named: as.name };
     }
     const hook = hookIn(place);
     if (!hook) throw gone("That bot's channel is gone.");
@@ -771,6 +801,7 @@ export default async function setup(fx: PluginApi) {
   // Each server channel's webhook, made the first time a bot writes there, and again when someone deleted it. A message
   // through it takes the bot's name, and its face from the bot's own channel's webhook, on Discord's CDN.
   let voiceWork = Promise.resolve();
+  const voicesRefused = new Map<string, number>();
   async function voiceUp(channel: string) {
     const made = await rest<{ id: string; token: string }>("POST", `/channels/${channel}/webhooks`, { name: "fxbot" });
     await fx.secrets.set(`voice-${made.id}`, made.token);
@@ -800,10 +831,11 @@ export default async function setup(fx: PluginApi) {
   async function put(key: string, m: { place: string; text: string; buttons?: Button[]; id?: string; as?: { id: string; name: string } }, again = false): Promise<string> {
     const [channel0, message0] = (m.id ?? "").split(":");
     const earlier = shown.get(key) ?? (message0 ? { channel: channel0, message: message0 } : undefined);
-    const { channel, hook, as } = await target(m.place, m.as);
+    const { channel, hook, as, named } = await target(m.place, m.as);
     // In the servers' other channels, a bot's @names tag people. A new message notifies those it tags, and an edit no one.
     const guild = m.place.startsWith("#") ? [...guilds.values()].find((g) => g.channels.has(channel)) : undefined;
-    const { text, ids } = guild ? tag(toDiscord(m.text), guild.id) : { text: toDiscord(m.text), ids: new Set<string>() };
+    const said = named ? `**${named}:** ${m.text}` : m.text;
+    const { text, ids } = guild ? tag(toDiscord(said), guild.id) : { text: toDiscord(said), ids: new Set<string>() };
     const body = { content: text, ...quiet, components: row(m.buttons) };
     const base = hook ? `/webhooks/${hook.id}/${hook.token}` : `/channels/${channel}`;
     if (guild) owe(channel, false);
@@ -889,6 +921,8 @@ export default async function setup(fx: PluginApi) {
       owner && guilds.size && !servers.length && `None of the bot's servers is yours. [Add it to one you own](${install()})`,
       servers.length > 1 && `Your bots are in ${servers[0].name}, the first of your servers the bot joined`,
       rolesRefused && "Give the bot Manage Roles, in your server's Settings › Roles, so each of your bots has a role to @mention it by",
+      hooksRefused.size &&
+        `Discord refused a webhook for ${[...hooksRefused.values()].join(", ")}, so ${hooksRefused.size === 1 ? "that bot has" : "those bots have"} no channel here yet. Give the bot Manage Webhooks, in your server's Settings › Roles`,
     ].filter(Boolean);
     return { connected: true, as: `@${me.username}${servers[0] ? ` in ${servers[0].name}` : ""}`, ...(notes.length ? { problem: `${notes.join(". ")}.` } : {}) };
   }
@@ -929,6 +963,8 @@ export default async function setup(fx: PluginApi) {
     if (old) await fx.secrets.set(`webhook-${old.id}`, null);
     await fx.sql`delete from webhooks where bot = ${bot}`;
     hooks.delete(bot);
+    // Its webhook and roles are the app's it brings. With another app here, the bot gets a channel of its own from it.
+    if (token() && token() !== part.token) return;
     if (part.webhook) {
       await fx.sql`insert into webhooks (bot, channel, id) values (${bot}, ${part.webhook.channel}, ${part.webhook.id})`;
       await fx.secrets.set(`webhook-${part.webhook.id}`, part.webhook.token);
@@ -949,6 +985,7 @@ export default async function setup(fx: PluginApi) {
   });
   const gateway: Gateway = {
     label: "Discord",
+    holds: (place) => Boolean(hookIn(place)),
     missing: () => (token() ? [] : ["token"]),
     status,
     async resume() {
@@ -965,8 +1002,11 @@ export default async function setup(fx: PluginApi) {
       ].join("\n"),
     }),
     owner: (account) => {
-      if (account !== owner) dm = null;
+      if (account === owner) return;
+      dm = null;
       owner = account;
+      // The owner's own servers are known now: while Public Bot is on, the bots' roles are only there.
+      fitRoles();
     },
     on: (bot) => fx.bots.on(bot),
     others: "in its servers",

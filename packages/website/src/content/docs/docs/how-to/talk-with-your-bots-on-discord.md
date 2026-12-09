@@ -150,10 +150,11 @@ Switch **gateways** on again, and they connect. What you sent the bots meanwhile
 
 The Gateways tab says what's wrong, beside Discord:
 - **"Discord doesn't accept this token":** reset it on the **Bot** page, and paste the new one.
-- **"Public Bot is on":** turn it off on the **Bot** page. If Discord says a private application can't have a default authorization link, set **Install Link** to **None** on the app's **Installation** page first.
+- **"Public Bot is on":** turn it off on the **Bot** page. If Discord says a private application can't have a default authorization link, set **Install Link** to **None** on the app's **Installation** page first. While it's on, the bots answer, get roles, and list channels only in servers you own.
 - **"Turn on Message Content Intent":** turn it on on the **Bot** page. Until then, only the direct messages work.
 - **"Add the bot to a server you own"** or **"None of the bot's servers is yours":** follow the link, and add the bot to a server you made.
 - **A bot doesn't answer in a channel:** pair first, and for anyone but you, turn on **Answer others in its servers**. The app's bot needs to see the channel and write there. Without Message Content Intent, it reads only the messages that @mention it.
 - **"Give the bot Manage Roles":** see [Each bot's role](#each-bots-role).
+- **"Discord refused a webhook for Ada":** the app's bot can't make webhooks, so Ada has no channel of her own yet. In your server's **Server Settings** › **Roles**, pick the role named after your app, and turn on **Manage Webhooks**. Her channel gets its webhook within a minute. In a server channel where Discord refuses one, the bots still answer, as your app, each message headed with the bot's name, and the plugin asks again after 10 minutes.
 - **"Your bots are in My bots, the first of your servers the bot joined":** the bot is in more than one of your servers. Remove it from the ones you don't want it in.
 - **"Stopped on 8 Dec: Ada moved to another fxbot":** a bot that was in Discord moved to another fxbot, which connects with this app now. An app connects to one fxbot at a time. Press **Connect again** only once the other fxbot no longer uses it. See [Move a bot to another fxbot](/docs/how-to/move-a-bot-to-another-fxbot/#discord).
