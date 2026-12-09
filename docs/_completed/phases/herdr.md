@@ -50,7 +50,7 @@ From herdr 0.9.3's CLI, `herdr --skill`, and its socket API's schema (`herdr api
 ### fxbot's first herdr plugin, and drovr
 
 - **herdr 0.1.0,** in 0.4.0, had two read-only tools, `herdr_list_agents` and `herdr_read_pane`, over herdr's socket, with a table card in the chat. In a release, its README had the owner run `socat` as root to offer herdr's socket inside fxbot's data folder, and warned that "the relay gives the socket to fxbot's container, where every plugin runs with everything fxbot can reach." It left in 0.4.1, "to be planned again" (`b1aa7b2`).
-- **drovr** ([archive/](../../../archive/README.md)) was a service for one person's fleet of herdr agents, planned before fxbot. Its findings that carry over: remote machines are polled, since `--machine` forwards no event stream; an agent's reply is what it wrote after herdr says it settled, not the screen; a missing acknowledgment doesn't prove a prompt wasn't delivered, so nothing is sent twice by itself; and its spike's one accident was a test that wrote into the owner's live herdr, so checks use a session of their own.
+- **drovr** (the old design, removed from the repository in 0.15.0) was a service for one person's fleet of herdr agents, planned before fxbot. Its findings that carry over: remote machines are polled, since `--machine` forwards no event stream; an agent's reply is what it wrote after herdr says it settled, not the screen; a missing acknowledgment doesn't prove a prompt wasn't delivered, so nothing is sent twice by itself; and its spike's one accident was a test that wrote into the owner's live herdr, so checks use a session of their own.
 
 ### herdr's docs
 

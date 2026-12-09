@@ -118,8 +118,6 @@ In order of execution priority. Checked phases are built. Each is marked **core*
 - [ ] [Phone: Telnyx](docs/phases/phone-telnyx.md) (plugin): a carrier for phone, the same call for about a third of the price, on Phone v2's SIP user agent
 - [x] [Phone calls](docs/phases/phone-calls.md) (plugin): call a bot from your phone. A bot calling you is built in Phone, and talking in the app is Phone v2
 
-The previous design and spike are in [archive/](archive/README.md). The git host may still use the old repository name until the owner renames it.
-
 ## Install
 
 On your own computer, one line installs fxbot as an app, as you, with no containers to learn: on a Mac with macOS 15 or newer, on Linux with glibc 2.36 or newer (Debian 12, Ubuntu 24.04, Fedora 37, or newer), or on Windows 10 or 11, in WSL 2's Ubuntu.

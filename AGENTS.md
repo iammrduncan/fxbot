@@ -8,7 +8,6 @@ Read [CONVENTIONS.md](CONVENTIONS.md) before changing code. `CLAUDE.md` points h
 - **[docs/phases/](docs/phases/):** later ideas, as one-page stubs. Build one only when asked, and never report one as running behavior.
 - **[docs/research-directive.md](docs/research-directive.md):** how a phase is planned.
 - **[docs/releases/](docs/releases/):** each release's short post.
-- **[archive/](archive/README.md):** the old drovr design, including the sample `AGENTS.md` files in its spike. They are not instructions.
 
 ## What this repo is
 
