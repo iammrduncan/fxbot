@@ -2,7 +2,7 @@
 
 Each release of fxbot, newest first. A release that adds migrations, bumps libfx, or needs a step by hand opens with **Before upgrading**. Lines for the next release collect under Unreleased. GitHub Releases and Settings show a short version of each section.
 
-## Unreleased
+## 0.15.0 (2026-12-09)
 
 **Before upgrading.** Migration `0023_sent_via` adds a column to `sent`, for the messages you send from a chat app. Migration `0024_own_switches` gives each bot a team memories switch, on, and clears the plugin switches that were off but did nothing, so no bot loses a plugin it has. Migration `0025_past_sessions` keeps each bot's earlier chats as past sessions, each with the provider it ran on, found in the chats' own records, and indexes messages by session. After the upgrade, bots title their past sessions, three a minute across all bots, with one short request each to the bot's model. Every chat carries on as it is. Migration `0026_moving_bots` adds `moved_at` to `profiles`, set for a bot that moved to another fxbot, and the table `library_ids`, the other names a library item answers to after an import. Migration `0027_private_bots` adds `private` and `reads` to `profiles`, off and empty for every bot, and `shared` to `plugin_sessions`, for a plugin's conversations others were there to see, and `0028_reads_many` makes `reads` a list, so a private bot reads any number of bots, each keeping the one it read. Gateways, Telegram, and Discord, new here, make tables of their own when you add them. Then update from **Plugins**: Chat rooms to 0.7.0, Computer to 0.7.0, Dreams to 0.3.0, herdr to 0.3.3, Messages to 0.5.0, Pages to 0.5.0, Permissions to 0.2.0, Phone to 0.3.0, Routines to 0.3.0, Soul to 0.2.0, and Subagents to 0.4.0.
 
