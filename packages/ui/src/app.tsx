@@ -1,5 +1,5 @@
 import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from "react";
-import { ArrowLeftIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, FileTextIcon, LayoutDashboardIcon, Maximize2Icon, MessageCircleDashedIcon, Minimize2Icon, PanelRightIcon, PaperclipIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, PuzzleIcon, SettingsIcon, SquareIcon, StarIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, FileTextIcon, LayoutDashboardIcon, LockIcon, Maximize2Icon, MessageCircleDashedIcon, Minimize2Icon, PanelRightIcon, PaperclipIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, PuzzleIcon, SettingsIcon, SquareIcon, StarIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentGroup, AttachmentMedia, AttachmentTitle, AttachmentTrigger } from "@/components/ui/attachment";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -42,6 +42,7 @@ import { maxFiles, maxTogether, readFile, sizeOf } from "./attachments.ts";
 import { Blob } from "./blob.tsx";
 import { BotForm } from "./bot-form.tsx";
 import { ImportBot, MoveBot } from "./move-bot.tsx";
+import { BotPrivate } from "./private-bot.tsx";
 import { LookDialog, type BotLook } from "./look-picker.tsx";
 import { Fold, PillEntry, type Folded } from "./fold.tsx";
 import { Onboarding } from "./onboarding.tsx";
@@ -331,7 +332,10 @@ function BotSidebar({ profiles, offline, active, onNew, onChange }: { profiles: 
                       >
                         {/* Bigger than the list's 40, and three still fit across. */}
                         {blob(profile, 64, profile.movedAt ? "opacity-50" : "")}
-                        <span className={`w-full truncate text-center text-sm ${profile.movedAt ? "text-muted-foreground" : ""}`}>{profile.name}</span>
+                        <span className={`flex w-full items-center justify-center gap-1 text-sm ${profile.movedAt ? "text-muted-foreground" : ""}`}>
+                          <span className="truncate">{profile.name}</span>
+                          {profile.private && <LockIcon aria-label="Private" className="size-3 shrink-0 text-muted-foreground" />}
+                        </span>
                       </a>
                       <button
                         type="button"
@@ -361,7 +365,10 @@ function BotSidebar({ profiles, offline, active, onNew, onChange }: { profiles: 
                         {/* size-10!: the sidebar button sizes every svg in it as an icon. */}
                         {blob(profile, 40, `size-10! ${profile.movedAt ? "opacity-50" : ""}`)}
                         <span className="grid min-w-0 gap-0.5 leading-tight">
-                          <span className={`truncate text-base ${profile.movedAt ? "text-muted-foreground" : ""}`}>{profile.name}</span>
+                          <span className={`flex items-center gap-1 text-base ${profile.movedAt ? "text-muted-foreground" : ""}`}>
+                            <span className="truncate">{profile.name}</span>
+                            {profile.private && <LockIcon aria-label="Private" className="size-3.5! shrink-0 text-muted-foreground" />}
+                          </span>
                           <span className="truncate text-muted-foreground">{profile.movedAt ? "Moved to another fxbot" : (profile.preview ?? "No messages yet")}</span>
                         </span>
                       </a>
@@ -651,6 +658,7 @@ function ProfileForm({ id, onSaved }: { id: string; onSaved: () => void }) {
             <BotMemories profile={bot} version={0} onChange={(saved) => (setBot(saved), onSaved())} />
           </section>
         )}
+        {bot && <BotPrivate profile={bot} onChange={(saved) => (setBot(saved), onSaved())} />}
         {bot && <MoveBot profile={bot} onMoved={(moved) => (setBot(moved), onSaved())} />}
       </main>
     </>

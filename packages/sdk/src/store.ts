@@ -48,7 +48,7 @@ export async function createStore({ databaseUrl, dataDir, backupsDir }: MigrateO
   const one = <T>(rows: readonly T[]) => rows[0] ?? null;
   const profile = (rows: readonly StoredProfile[]) => one(rows);
   const columns = sql`id, name, instructions, coalesce(provider, '') as provider, model, effort, shape, color, mood, head, face, outfit, tint, session_id, handoff, preview, pinned_at is not null as pinned,
-    exists (select 1 from settings where default_profile = profiles.id) as is_default, team_memories, moved_at::text as moved_at`;
+    exists (select 1 from settings where default_profile = profiles.id) as is_default, team_memories, moved_at::text as moved_at, private, reads`;
 
   return {
     sql,
@@ -64,7 +64,7 @@ export async function createStore({ databaseUrl, dataDir, backupsDir }: MigrateO
           values (${newId()}, ${fields.name}, ${fields.instructions}, ${fields.provider || null}, ${fields.model}, ${fields.effort}, ${fields.shape}, ${fields.color}, ${fields.mood}, ${fields.head}, ${fields.face}, ${fields.outfit}, ${fields.tint},
             case when exists (select 1 from profiles) then null else now() end)
           returning ${columns}`)!,
-      update: async (id: string, fields: Partial<Fields & { sessionId: string | null; handoff: string | null; preview: string; teamMemories: boolean }>) => {
+      update: async (id: string, fields: Partial<Fields & { sessionId: string | null; handoff: string | null; preview: string; teamMemories: boolean; private: boolean; reads: string | null }>) => {
         const values = { ...fields, ...(fields.provider === undefined ? {} : { provider: fields.provider || null }) };
         // A body with nothing fxbot reads changes nothing.
         if (!Object.keys(values).length) return profile(await sql<StoredProfile[]>`select ${columns} from profiles where id = ${id}`);

@@ -8,7 +8,8 @@ import type { Memory } from "./types.ts";
 // its tools or by the owner in its panel. The team's are every bot's: the owner keeps them in Settings › Memory, and a
 // bot saves one when the owner asks it to remember something for all the bots. The newest of a bot's own, then of the
 // team's, are in its instructions on every turn, each within a budget, and memory_search finds the rest by words and,
-// with an embedder, by meaning. A bot with team memories off, in its settings, neither reads nor saves the team's.
+// with an embedder, by meaning. A bot with team memories off, in its settings, neither reads nor saves the team's. A
+// private bot reads them but changes none, and one that reads another bot finds that one's memories too, read-only.
 
 const most = 1_000;
 const fail = (status: 400 | 404, message: string): never => {
@@ -17,13 +18,21 @@ const fail = (status: 400 | 404, message: string): never => {
 const day = (at: Date) => at.toISOString().slice(0, 10);
 const ref = (input: unknown) => /^(?:mem:)?(\d{1,18})$/.exec(String(input ?? "").trim())?.[1];
 const fields = (sql: Sql) => sql`id, text, saved_by, message_id, created_at, updated_at, profile_id is null as team, by_bot as saved_by_bot`;
-type Row = { id: string; text: string; savedBy: Memory["savedBy"]; messageId: string | null; createdAt: Date; updatedAt: Date; team: boolean; savedByBot: string | null };
-const toMemory = (r: Row): Memory => ({ ...r, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString() });
+// `owner`: whose a search found it to be, when the search reaches another bot's.
+type Row = { id: string; text: string; savedBy: Memory["savedBy"]; messageId: string | null; createdAt: Date; updatedAt: Date; team: boolean; savedByBot: string | null; owner?: string | null };
+const toMemory = ({ owner: _, ...r }: Row): Memory => ({ ...r, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString() });
 // The key the table keeps, which catches a duplicate: the text lowercased, with its spaces collapsed.
 const keyOf = (sql: Sql, text: string) => sql`lower(regexp_replace(btrim(${text}), '\\s+', ' ', 'g'))`;
-// The memories a call reaches: a bot's own, by its id, the team's, as null, or, for a bot's tools, both.
-const scope = (sql: Sql, of: string | null, team = false) =>
-  of === null ? sql`profile_id is null` : team ? sql`(profile_id = ${of} or profile_id is null)` : sql`profile_id = ${of}`;
+// The memories a call reaches: a bot's own, by its id, the team's, as null, or, for a bot's tools, both, and the bot's
+// it reads, `also`.
+const scope = (sql: Sql, of: string | null, team = false, also: string | null = null) =>
+  of === null
+    ? sql`profile_id is null`
+    : also
+      ? sql`(profile_id = ${of} or profile_id = ${also}${team ? sql` or profile_id is null` : sql``})`
+      : team
+        ? sql`(profile_id = ${of} or profile_id is null)`
+        : sql`profile_id = ${of}`;
 const none = (of: string | null) => (of === null ? "There's no such team memory." : "This bot has no such memory.");
 
 const header =
@@ -97,18 +106,18 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
   }
 
   // Best first: the word matches and, with an embedder, the vectors nearest the query's, fused. `team` adds the team's
-  // to a bot's own.
-  async function search(of: string | null, query: string, limit: number, team = false) {
+  // to a bot's own, and `also` the bot's it reads.
+  async function search(of: string | null, query: string, limit: number, team = false, also: string | null = null) {
     const words = anyWords(query);
-    const where = scope(sql, of, team);
+    const where = scope(sql, of, team, also);
     const [byWords, byMeaning] = await Promise.all([
       words
-        ? sql<Row[]>`select ${fields(sql)} from memories, to_tsquery('simple', ${words}) q where ${where} and tsv @@ q
+        ? sql<Row[]>`select ${fields(sql)}, profile_id as owner from memories, to_tsquery('simple', ${words}) q where ${where} and tsv @@ q
             order by ts_rank_cd(tsv, q) desc, updated_at desc limit 40`
         : Promise.resolve([] as Row[]),
       embeddings.query(query).then((close) =>
         close
-          ? sql<Row[]>`with nearest as (select ${fields(sql)}, embedding <=> ${close.vector}::vector as distance from memories
+          ? sql<Row[]>`with nearest as (select ${fields(sql)}, profile_id as owner, embedding <=> ${close.vector}::vector as distance from memories
                 where ${where} and embedded_with = ${close.model} and embedding is not null order by distance limit 40)
               select * from nearest where distance <= (select min(distance) from nearest) + ${near} order by distance`
           : ([] as Row[]),
@@ -145,10 +154,21 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
   const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
   // Whether the bot reads and saves the team's memories, as it does unless they're off in its settings.
   const teamFor = async (who: string) => (await sql<{ teamMemories: boolean }[]>`select team_memories from profiles where id = ${who}`)[0]?.teamMemories !== false;
-  // Which set holds a memory the bot reaches: its own (its id), the team's (null), or neither (undefined).
-  async function setOf(who: string, id: unknown) {
+  // What a bot's memory tools reach: its name, the team's while its switch is on, whether it's private, which changes
+  // none of the team's, and the bot it reads, only while it's private and that one isn't.
+  type Reach = { name: string; team: boolean; alone: boolean; reads: { id: string; name: string } | null };
+  async function reachOf(who: string): Promise<Reach> {
+    const [row] = await sql<{ name: string; teamMemories: boolean; private: boolean; readsId: string | null; readsName: string | null }[]>`
+      select p.name, p.team_memories, p.private, r.id as reads_id, r.name as reads_name from profiles p
+      left join profiles r on r.id = p.reads and p.private and not r.private where p.id = ${who}`;
+    return { name: row?.name ?? "This bot", team: row?.teamMemories !== false, alone: row?.private === true, reads: row?.readsId ? { id: row.readsId, name: row.readsName! } : null };
+  }
+  const refusal = (reach: Reach) => `${reach.name} is private, so it can't change the team's memories.`;
+  // Which set holds a memory the bot reaches: its own (its id), the team's (null), or neither (undefined). One of the bot
+  // it reads is neither, as its tools change none of those.
+  async function setOf(who: string, id: unknown, team: boolean) {
     const which = ref(id);
-    const [row] = which ? await sql<{ profileId: string | null }[]>`select profile_id from memories where ${scope(sql, who, await teamFor(who))} and id = ${which}` : [];
+    const [row] = which ? await sql<{ profileId: string | null }[]>`select profile_id from memories where ${scope(sql, who, team)} and id = ${which}` : [];
     return row ? row.profileId : undefined;
   }
 
@@ -160,18 +180,22 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
       "decisions, and corrections. At most 1,000 characters. With replaces: a mem:<id>, its text becomes this text" +
       (team ? ", and it stays where it is, the bot's own or the team's. With team: true, it's saved for all of the owner's bots." : ".") +
       " Saving what's already saved answers with that memory.",
-    search: (team: boolean) =>
-      `Search this bot's memories${team ? " and the team's" : ""}, by words and by meaning. Returns the best matches first, each as mem:<id>, ${team ? "marked team for the team's, " : ""}` +
+    search: (team: boolean, reads?: string) =>
+      `Search this bot's memories${team ? (reads ? `, the team's, and ${reads}'s` : " and the team's") : reads ? ` and ${reads}'s` : ""}, by words and by meaning. Returns the best matches first, each as mem:<id>, ` +
+      `${team ? "marked team for the team's, " : ""}${reads ? `marked ${reads}'s for ${reads}'s, which you can read but not change, ` : ""}` +
       "the day it was saved or last changed, the msg:<id> of the turn it was saved in when there is one (read it with chat_history around), and its text. " +
       "The newest memories are in your instructions already.",
     forget: (team: boolean) => `Remove one of this bot's memories${team ? ", or a team memory," : ""} by its mem:<id>, when it's wrong or no longer true.`,
   };
-  // What a bot with team memories off is sent of them: no `team` on memory_save.
-  const teamless = new Map([
-    ["memory_save", { description: describe.save(false), drop: ["team"] }],
-    ["memory_search", { description: describe.search(false), drop: [] }],
-    ["memory_forget", { description: describe.forget(false), drop: [] }],
-  ]);
+  // What a bot's model is sent of the memory tools, when it isn't what every bot is: with team memories off, nothing of
+  // the team's; for a private bot, no way to change the team's; and for one that reads another bot, that bot's too.
+  function view({ team, alone, reads }: Reach) {
+    const changes = new Map<string, { description: string; drop: string[] }>();
+    if (!team || alone) changes.set("memory_save", { description: describe.save(false), drop: ["team"] });
+    if (!team || reads) changes.set("memory_search", { description: describe.search(team, reads?.name), drop: [] });
+    if (!team || alone) changes.set("memory_forget", { description: describe.forget(false), drop: [] });
+    return changes;
+  }
 
   const tools: FxAgentTool[] = [
     {
@@ -191,15 +215,18 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
         const who = bot(call);
         if (!who) return "memory_save is unavailable in this chat.";
         try {
+          const reach = await reachOf(who);
           const replacing = input.replaces !== undefined && String(input.replaces).trim();
           if (replacing) {
-            const of = await setOf(who, replacing);
+            const of = await setOf(who, replacing, reach.team);
             if (of === undefined) return `This bot has no memory ${replacing}.`;
+            if (of === null && reach.alone) return refusal(reach);
             const { memory, merged } = await update(of, replacing, input.text);
             return merged ? `mem:${memory.id} already said that, so ${replacing} merged into it.` : `Saved mem:${memory.id}.`;
           }
           const team = input.team === true || input.team === "true";
-          if (team && !(await teamFor(who))) return "Team memories are off for this bot, in its settings. Save this as its own memory, without team.";
+          if (team && reach.alone) return `${refusal(reach)} Save this as its own memory, without team.`;
+          if (team && !reach.team) return "Team memories are off for this bot, in its settings. Save this as its own memory, without team.";
           const { memory, existed } = await add(team ? null : who, input.text, "bot", await turnMessage(who, call.sessionId), team ? who : null);
           const where = team ? " for every bot" : "";
           return existed ? `Already saved${where} as mem:${memory.id}.` : `Saved mem:${memory.id}${where}.`;
@@ -222,10 +249,14 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
         if (!who) return "memory_search is unavailable in this chat.";
         const query = String(input.query ?? "").trim();
         if (!query) return "Give something to look for in query.";
-        const rows = await search(who, query, Math.min(Math.max(Math.trunc(Number(input.limit) || 8), 1), 20), await teamFor(who));
-        // A team memory's message is in the chat of the bot that saved it, which only that bot reads.
-        const from = (r: Row) => (r.messageId && (!r.team || r.savedByBot === who) ? `, from msg:${r.messageId}` : "");
-        return rows.length ? rows.map((r) => `mem:${r.id} (${r.team ? "team, " : ""}${day(r.updatedAt)}${from(r)}): ${r.text.replace(/\s+/g, " ")}`).join("\n") : "No memories match.";
+        const { team, reads } = await reachOf(who);
+        const rows = await search(who, query, Math.min(Math.max(Math.trunc(Number(input.limit) || 8), 1), 20), team, reads?.id ?? null);
+        // A team memory's message is in the chat of the bot that saved it, which only that bot reads, and the bot it reads
+        // keeps its own.
+        const theirs = (r: Row) => Boolean(reads && r.owner === reads.id);
+        const from = (r: Row) => (r.messageId && !theirs(r) && (!r.team || r.savedByBot === who) ? `, from msg:${r.messageId}` : "");
+        const mark = (r: Row) => (theirs(r) ? `${reads!.name}'s, ` : r.team ? "team, " : "");
+        return rows.length ? rows.map((r) => `mem:${r.id} (${mark(r)}${day(r.updatedAt)}${from(r)}): ${r.text.replace(/\s+/g, " ")}`).join("\n") : "No memories match.";
       },
     },
     {
@@ -237,8 +268,10 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
         const who = bot(call);
         if (!who) return "memory_forget is unavailable in this chat.";
         const missing = `This bot has no memory ${String(input.id ?? "").trim() || "by that id"}.`;
-        const of = await setOf(who, input.id);
+        const reach = await reachOf(who);
+        const of = await setOf(who, input.id, reach.team);
         if (of === undefined) return missing;
+        if (of === null && reach.alone) return refusal(reach);
         try {
           await remove(of, input.id);
           return `Forgot mem:${ref(input.id)}${of === null ? " for every bot" : ""}.`;
@@ -251,7 +284,8 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
 
   return {
     tools,
-    teamless,
+    view,
+    reachOf,
     teamFor,
     get,
     save,

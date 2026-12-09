@@ -38,9 +38,13 @@ export type Fields = { name: string; instructions: string; model: string; provid
 // `teamMemories`, since 0.15.0, is whether the bot reads and saves the team's memories, as every bot does until it's
 // switched off.
 // `movedAt`, since 0.15.0, is when the bot moved to another fxbot, or null. A moved bot runs nothing here.
-export type Profile = Fields & { id: string; sessionId: string | null; preview: string | null; handoff?: string | null; busy: boolean; waiting: boolean; pinned: boolean; isDefault: boolean; teamMemories: boolean; movedAt: string | null };
-// An update takes any field, `pinned`, and `teamMemories`. The first bot starts pinned, and at most `maxPinned` are.
-export type ProfileUpdate = Partial<Fields> & { pinned?: boolean; teamMemories?: boolean };
+// `private`, since 0.15.0, keeps what the bot hears to itself: it saves no team memories, and plugins keep it apart from
+// the other bots. `reads` is another bot, not a private one, whose memories and conversations in places everyone sees
+// a private bot reads, or null.
+export type Profile = Fields & { id: string; sessionId: string | null; preview: string | null; handoff?: string | null; busy: boolean; waiting: boolean; pinned: boolean; isDefault: boolean; teamMemories: boolean; movedAt: string | null; private: boolean; reads: string | null };
+// An update takes any field, `pinned`, `teamMemories`, `private`, and `reads`. The first bot starts pinned, and at most
+// `maxPinned` are.
+export type ProfileUpdate = Partial<Fields> & { pinned?: boolean; teamMemories?: boolean; private?: boolean; reads?: string | null };
 export const maxPinned = 3;
 // New bots start on `defaultProvider`. Memory search's vectors come from `embedder`: the machine's local embedder, a
 // provider's /embeddings (`embeddingProvider` and `embeddingModel`), or none. `messageVectors` is how many characters of

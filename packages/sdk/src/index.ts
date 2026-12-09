@@ -256,17 +256,24 @@ export async function createFxbot(options: FxbotOptions) {
         return { idleMinutes, minTokens, provider, model };
       },
       chats: {
-        async newSession(plugin, bot, { label, effort } = {}) {
+        async newSession(plugin, bot, { label, effort, shared = false } = {}) {
           started();
           const profile = here(await get(bot));
           if (!profile.provider) fail(400, "This bot has no provider.");
           if (label !== undefined && (typeof label !== "string" || !label.trim() || label.length > 80)) fail(400, "label must be 1 to 80 characters");
           if (effort !== undefined && (typeof effort !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(effort.trim()))) fail(400, "effort must be a level's name, such as high");
+          if (typeof shared !== "boolean") fail(400, "shared must be true or false");
           const id = await (await providers.agentFor(profile.provider, "")).newSessionId();
           const kept = { label: label?.trim() ?? null, effort: effort?.trim() ?? null, plugin };
-          await store.sql`insert into plugin_sessions (id, profile_id, provider, plugin, label, effort) values (${id}, ${bot}, ${profile.provider}, ${plugin}, ${kept.label}, ${kept.effort})`;
+          await store.sql`insert into plugin_sessions (id, profile_id, provider, plugin, label, effort, shared) values (${id}, ${bot}, ${profile.provider}, ${plugin}, ${kept.label}, ${kept.effort}, ${shared})`;
           sessionsKept.set(id, kept);
           return id;
+        },
+        // A session of the plugin's own, marked as one others were there to see, or not.
+        async share(plugin, session, on) {
+          if (typeof on !== "boolean") fail(400, "on must be true or false");
+          const changed = await store.sql`update plugin_sessions set shared = ${on} where id = ${session} and plugin = ${plugin}`;
+          if (!changed.count) fail(404, "That isn't one of this plugin's sessions.");
         },
         ownerSaid: async (bot, limit) => (await get(bot), history.ownerSaid(bot, limit)),
         // With `owner`, the owner's own message, which the plugin brings from somewhere else, such as a chat app.
@@ -378,13 +385,19 @@ export async function createFxbot(options: FxbotOptions) {
     return sessionBots.get(sessionId);
   }
   // What a session's model is sent of the agents' tools: none of a plugin, MCP server, or skill that's off for its bot,
-  // and with team memories off, memory tools that say nothing of the team's. One of the bot's own chats that ended is the
+  // memory tools that say what the bot reaches of the team's memories and another bot's, and chat_history's `of` only for
+  // a private bot that reads another. One of the bot's own chats that ended is the
   // chat "past", and so is any session while a turn the owner sent it from the bot's past sessions runs there.
   async function toolsFor(sessionId: string): Promise<ToolView | undefined> {
     const { bot, chat } = (await botOf(sessionId)) ?? {};
     if (!bot || !chat) return undefined;
-    const here = ownersTurns.has(sessionId) || (chat === "own" && (await store.profiles.get(bot))?.sessionId !== sessionId) ? "past" : chat;
-    return { hidden: new Set([...packages.offFor(bot), ...packages.notIn(here), ...mcp.offFor(bot), ...skills.offFor(bot)]), changed: (await memories.teamFor(bot)) ? new Map() : memories.teamless };
+    const profile = await store.profiles.get(bot);
+    const here = ownersTurns.has(sessionId) || (chat === "own" && profile?.sessionId !== sessionId) ? "past" : chat;
+    const reach = await memories.reachOf(bot);
+    return {
+      hidden: new Set([...packages.offFor(bot), ...packages.notIn(here, { id: bot, private: profile?.private === true }), ...mcp.offFor(bot), ...skills.offFor(bot)]),
+      changed: new Map([...memories.view(reach), ...history.view(reach.reads?.name)]),
+    };
   }
   const providers = await createProviders({ store, secretKey: key, durability: sessions.durability, vercelClientId, hfClientId: options.hfClientId, catalog, fetch, tools: await toolsNow(), toolsFor });
   const past = createPast({ store, providers });
@@ -439,6 +452,9 @@ export async function createFxbot(options: FxbotOptions) {
   // Each message a bot reads starts with when it was sent, so it can tell what's old: a chat can sit for days, and what
   // it said then reads as if it came just before.
   const sentNote = "Each message starts with when it was sent, in brackets, in the owner's time zone. The newest message's time is about now; what's older may be out of date.";
+  // What a private bot that reads another is told.
+  const readNote = (name: string) =>
+    `You can read ${name}'s memories with memory_search, marked ${name}'s, and ${name}'s conversations in places everyone sees, such as a chat app's public channels, with chat_history and of: "${name}". Read-only: nothing you do reaches ${name}.`;
 
   async function modelFor(profile: StoredProfile) {
     if (!profile.provider) return fail(400, "This bot has no provider. Add one in Settings, then pick it in the bot's settings.");
@@ -499,8 +515,14 @@ export async function createFxbot(options: FxbotOptions) {
     if (memory) room -= size(memory);
     let team = profile.teamMemories ? await memories.teamSection(Math.max(0, Math.min(window ? share(0.01) : 4000, room - 2))) : "";
     if (team && size(team) > room) team = "";
+    // A private bot that reads another bot is told so.
+    const reads = profile.private && profile.reads ? await store.profiles.get(profile.reads) : null;
+    let read = reads && !reads.private ? readNote(reads.name) : "";
+    if (read && size(read) > room) read = "";
+    if (read) room -= size(read);
     if (memory) instructions.push(memory);
     if (team) instructions.push(team);
+    if (read) instructions.push(read);
     if (catalog) instructions.push(catalog);
     if (packages.hooked("instructions")) {
       const event = { bot: profile.id, session: sessionId, instructions };
@@ -512,6 +534,27 @@ export async function createFxbot(options: FxbotOptions) {
     const effort = await effortOf(profile, model, level ?? session.effort ?? profile.effort);
     sessionBots.set(sessionId, { bot: profile.id, chat: session.plugin ?? "own" });
     return agent.session(sessionId, { model: effort ? { id: model, effort } : model || undefined, instructions, context: { bot: profile.id, messageId, label: session.label } });
+  }
+
+  // A bot's `private` and `reads`, checked against the other bots: only a private bot reads another, and not itself or a
+  // private one, and a bot another reads can't be made private. Turning `private` off clears `reads`.
+  async function privacy(profile: StoredProfile, input: ProfileUpdate): Promise<{ private?: boolean; reads?: string | null }> {
+    if (input.private === undefined && input.reads === undefined) return {};
+    if (input.private !== undefined && typeof input.private !== "boolean") fail(400, "private must be true or false");
+    if (input.reads !== undefined && input.reads !== null && typeof input.reads !== "string") fail(400, "reads must be a bot's id, or null");
+    const alone = input.private ?? profile.private;
+    const reads = input.reads !== undefined ? input.reads || null : alone ? profile.reads : null;
+    if (reads) {
+      if (!alone) fail(400, `Only a private bot reads another. Make ${profile.name} private first.`);
+      if (reads === profile.id) fail(400, `${profile.name} can't read itself.`);
+      const other = (await store.profiles.get(reads)) ?? fail(400, "There's no such bot to read.");
+      if (other.private) fail(400, `${other.name} is private, so no bot reads it.`);
+    }
+    if (alone && !profile.private) {
+      const [reader] = await store.sql<{ name: string }[]>`select name from profiles where reads = ${profile.id} and id <> ${profile.id}`;
+      if (reader) fail(400, `${reader.name} reads ${profile.name}, so ${profile.name} can't be private. Set ${reader.name}'s Reads to none first.`);
+    }
+    return { private: alone, reads };
   }
 
   async function get(id: string) {
@@ -1399,8 +1442,12 @@ export async function createFxbot(options: FxbotOptions) {
         add: async (id: string, text: unknown) => (await get(id), memories.add(id, text)),
         update: async (id: string, memoryId: string, text: unknown) => (await get(id), memories.update(id, memoryId, text)),
         remove: async (id: string, memoryId: string) => (await get(id), memories.remove(id, memoryId)),
-        // Makes one of the bot's memories the team's: it leaves the bot's own list.
-        share: async (id: string, memoryId: string) => (await get(id), memories.share(id, memoryId)),
+        // Makes one of the bot's memories the team's: it leaves the bot's own list. Not a private bot's, which stay its own.
+        async share(id: string, memoryId: string) {
+          const profile = await get(id);
+          if (profile.private) fail(400, `${profile.name} is private, so its memories stay its own. Add one for every bot in Settings › Memory instead.`);
+          return memories.share(id, memoryId);
+        },
       },
       list: async () => (await store.profiles.list()).map(withBusy),
       get: async (id: string) => withBusy(await get(id)),
@@ -1410,6 +1457,7 @@ export async function createFxbot(options: FxbotOptions) {
         return withBusy(await store.profiles.create(values));
       },
       // A new provider for a bot with a chat runs the switch. A new provider without a new model follows its default.
+      // `private` and `reads` are checked against the other bots (privacy, below).
       async update(id: string, input: ProfileUpdate) {
         const profile = await get(id);
         if (input.pinned !== undefined) {
@@ -1417,7 +1465,7 @@ export async function createFxbot(options: FxbotOptions) {
           if (!(await store.profiles.pin(id, input.pinned))) fail(400, `Up to ${maxPinned} bots can be pinned. Unpin one first.`);
         }
         if (input.teamMemories !== undefined && typeof input.teamMemories !== "boolean") fail(400, "teamMemories must be true or false");
-        const { provider: next, ...values } = { ...fields(input, false), ...(input.teamMemories === undefined ? {} : { teamMemories: input.teamMemories }) };
+        const { provider: next, ...values } = { ...fields(input, false), ...(input.teamMemories === undefined ? {} : { teamMemories: input.teamMemories }), ...(await privacy(profile, input)) };
         if (next === undefined || next === profile.provider) return withBusy((await store.profiles.update(id, values))!);
         await provider(next);
         if (!next && profile.sessionId) fail(400, "A bot with a chat needs a provider. Pick another one instead.");

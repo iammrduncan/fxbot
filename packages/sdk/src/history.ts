@@ -97,26 +97,30 @@ export function createHistory(sql: Sql, embeddings?: Embeddings, zone: () => str
   // The plugin whose session a message is in, such as a room's, or null for the bot's own chats.
   const sourceOf = sql`(select p.plugin from plugin_sessions p where p.id = m.session_id) as source`;
   // A message and its neighbours in the same chat, in full, oldest first. It reads 6 more on each side than it shows,
-  // so the ids it names to page on give windows that meet this one end to end.
-  async function around(bot: string, ref: string) {
+  // so the ids it names to page on give windows that meet this one end to end. `of`: another bot's, which only its shared
+  // sessions give, and only what was said there.
+  async function around(bot: string, ref: string, of?: { id: string; name: string }) {
     const id = /^(?:msg:)?(\d{1,18})$/.exec(ref.trim())?.[1];
+    const who = of?.id ?? bot;
+    const kept = of ? sql`and m.role in ${sql(said)}` : sql``;
     const rows = id
       ? await sql<(Row & { before: boolean })[]>`
-          with target as (select id, session_id from messages where profile_id = ${bot} and id = ${id})
+          with target as (select id, session_id from messages m where profile_id = ${who} and id = ${id}
+            ${of ? sql`${kept} and session_id in (select id from plugin_sessions where profile_id = ${who} and shared)` : sql``})
           select * from (select m.id, m.created_at, m.role, m.text, ${pluginOf}, true as before from messages m, target t
-            where m.profile_id = ${bot} and m.session_id = t.session_id and m.id < t.id order by m.id desc limit ${2 * side + 1}) b
+            where m.profile_id = ${who} and m.session_id = t.session_id and m.id < t.id ${kept} order by m.id desc limit ${2 * side + 1}) b
           union all
           select * from (select m.id, m.created_at, m.role, m.text, ${pluginOf}, false from messages m, target t
-            where m.profile_id = ${bot} and m.session_id = t.session_id and m.id >= t.id order by m.id limit ${2 * side + 2}) a`
+            where m.profile_id = ${who} and m.session_id = t.session_id and m.id >= t.id ${kept} order by m.id limit ${2 * side + 2}) a`
       : [];
-    if (!rows.some((r) => r.id === id)) return `This bot has no message ${ref.trim()}.`;
+    if (!rows.some((r) => r.id === id)) return of ? `${of.name} has no message ${ref.trim()} in a conversation you can read.` : `This bot has no message ${ref.trim()}.`;
     const before = rows.filter((r) => r.before).reverse();
     const after = rows.filter((r) => !r.before);
     const shown = [...before.slice(-side), ...after.slice(0, side + 1)];
     const lines = shown.map((r) => {
       const text = cutBytes(r.text, messageBytes);
       const note = text.length < r.text.length ? `\n[cut: ${r.text.length.toLocaleString("en-US")} characters in all]` : "";
-      return `[${stamp(r.createdAt)}] msg:${r.id} ${speaker(r)}${r.id === id ? " (asked for)" : ""}:\n${text}${note}`;
+      return `[${stamp(r.createdAt)}] msg:${r.id} ${of && r.role === "assistant" ? of.name : speaker(r)}${r.id === id ? " (asked for)" : ""}:\n${text}${note}`;
     });
     const older = before.slice(0, -side);
     const newer = after.slice(side + 1);
@@ -125,38 +129,55 @@ export function createHistory(sql: Sql, embeddings?: Embeddings, zone: () => str
     return lines.join("\n\n");
   }
 
+  // What it says: with `reads`, the bot whose conversations in places everyone sees this bot reads with `of`.
+  const describe = (reads?: string) =>
+    "Search this bot's own history across all of its chats, or read it in full: what was said to it there, by the owner and by anyone else in them, such as people in a chat app's channel or other bots in a chat room, its replies, its thinking, and its tool calls with their results. " +
+    (reads
+      ? `With of: "${reads}", it reads ${reads}'s conversations in places everyone sees instead, such as a chat app's public channels: what was said there and ${reads}'s replies, read-only. It reads no other bot's chats. `
+      : "It never reads another bot's chats. ") +
+    "With query: a message matching any of the words counts, " +
+    "more matches rank higher, a word also matches longer words it starts, and, with meaning search on, messages close in meaning count too. Returns the best matches oldest first, each with its date, " +
+    "msg:<id>, and where it is from: an earlier chat, your own chat, or a plugin's session, such as a chat room's. With around: a msg:<id>, reads that message and the ones before and after it in " +
+    "its chat, in full; call again with the first or last id to page.";
+  // The bot a private bot reads, while it's private and that one isn't, or undefined.
+  const readsOf = async (bot: string) =>
+    (await sql<{ id: string; name: string }[]>`select r.id, r.name from profiles p join profiles r on r.id = p.reads and not r.private where p.id = ${bot} and p.private`)[0];
+
   const tool: FxAgentTool = {
     name: "chat_history",
-    description:
-      "Search this bot's own history across all of its chats, or read it in full: what was said to it there, by the owner and by anyone else in them, such as people in a chat app's channel or other bots in a chat room, its replies, its thinking, and its tool calls with their results. It never reads another bot's chats. With query: a message matching any of the words counts, " +
-      "more matches rank higher, a word also matches longer words it starts, and, with meaning search on, messages close in meaning count too. Returns the best matches oldest first, each with its date, " +
-      "msg:<id>, and where it is from: an earlier chat, your own chat, or a plugin's session, such as a chat room's. With around: a msg:<id>, reads that message and the ones before and after it in " +
-      "its chat, in full; call again with the first or last id to page.",
+    description: describe("the bot it reads"),
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string", description: "Words to look for" },
         limit: { type: "integer", minimum: 1, maximum: 20 },
         around: { type: "string", description: "A msg:<id> from a search, to read in full with its neighbours" },
+        of: { type: "string", description: "The name of the bot this bot reads, to search or read its conversations in places everyone sees" },
       },
     },
     idempotent: true,
-    async execute(input: { query?: unknown; limit?: unknown; around?: unknown }, call) {
-      // The bot is the session's, never the model's to choose.
+    async execute(input: { query?: unknown; limit?: unknown; around?: unknown; of?: unknown }, call) {
+      // The bot is the session's, never the model's to choose. Another bot's is read only as the one it reads.
       const bot = (call.context as { bot?: string } | undefined)?.bot;
       if (!bot) return "chat_history is unavailable in this chat.";
-      if (typeof input.around === "string" && input.around.trim()) return around(bot, input.around);
+      const asked = typeof input.of === "string" ? input.of.trim().replace(/^@/, "") : "";
+      const of = asked ? await readsOf(bot) : undefined;
+      if (asked && !of) return "This bot reads no other bot's conversations. Leave out of.";
+      if (of && of.name.toLowerCase() !== asked.toLowerCase()) return `This bot reads only ${of.name}'s conversations, with of: "${of.name}".`;
+      if (typeof input.around === "string" && input.around.trim()) return around(bot, input.around, of);
       const words = anyWords(String(input.query ?? ""));
       if (!words) return "Give words to look for in query, or a msg:<id> in around.";
       const limit = Math.min(Math.max(Math.trunc(Number(input.limit) || 8), 1), 20);
       // The message that started this turn is already saved, and is left out: it is the search itself. The word
-      // matches and the nearest vectors are fused, best first.
+      // matches and the nearest vectors are fused, best first. Another bot's are what was said in its shared sessions.
+      const reached = of
+        ? sql`m.profile_id = ${of.id} and m.role in ${sql(said)} and m.session_id in (select id from plugin_sessions where profile_id = ${of.id} and shared)`
+        : sql`m.profile_id = ${bot} and m.id <> coalesce((select max(id) from messages where profile_id = ${bot} and session_id = ${call.sessionId} and role = 'user'), 0)`;
       const [byWords, byMeaning] = await Promise.all([
         sql<(Row & { here: boolean; source: string | null })[]>`
           select m.id, m.created_at, m.role, ${pluginOf}, ${sourceOf}, m.session_id = ${call.sessionId} as here, ts_headline('simple', m.text, q, 'MaxWords=40, MinWords=15') as text
           from messages m, to_tsquery('simple', ${words}) q
-          where m.profile_id = ${bot} and m.tsv @@ q
-            and m.id <> coalesce((select max(id) from messages where profile_id = ${bot} and session_id = ${call.sessionId} and role = 'user'), 0)
+          where ${reached} and m.tsv @@ q
           order by ts_rank_cd(m.tsv, q) desc, m.created_at desc limit 40`,
         (async () => {
           const close = embeddings && (await embeddings.messagesOn()) ? await embeddings.query(String(input.query)) : null;
@@ -165,8 +186,7 @@ export function createHistory(sql: Sql, embeddings?: Embeddings, zone: () => str
             with nearest as (
               select m.id, m.created_at, m.role, ${pluginOf}, ${sourceOf}, m.session_id = ${call.sessionId} as here, m.text, m.embedding <=> ${close.vector}::vector as distance
               from messages m
-              where m.profile_id = ${bot} and m.embedded_with = ${close.model} and m.embedding is not null
-                and m.id <> coalesce((select max(id) from messages where profile_id = ${bot} and session_id = ${call.sessionId} and role = 'user'), 0)
+              where ${reached} and m.embedded_with = ${close.model} and m.embedding is not null
               order by distance limit 40)
             select id, created_at, role, plugin, source, here, ts_headline('simple', text, to_tsquery('simple', ${words}), 'MaxWords=40, MinWords=15') as text
             from nearest where distance <= (select min(distance) from nearest) + ${near} order by distance`;
@@ -177,17 +197,20 @@ export function createHistory(sql: Sql, embeddings?: Embeddings, zone: () => str
       // Where each match is from, when not this chat: a plugin's session, such as a room's, or the bot's own chat,
       // which from a plugin's session is "your own chat", and from the bot's own is an earlier one.
       const inPlugin = (await sql`select 1 from plugin_sessions where id = ${call.sessionId}`).length > 0;
-      const where = (r: { here: boolean; source: string | null }) => (r.here ? "" : r.source ? ` (in ${r.source})` : inPlugin ? " (your own chat)" : " (earlier chat)");
+      const where = (r: { here: boolean; source: string | null }) =>
+        of ? ` (${of.name}'s, in ${r.source})` : r.here ? "" : r.source ? ` (in ${r.source})` : inPlugin ? " (your own chat)" : " (earlier chat)";
       // The best matches, in the order they were written.
       return rows
         .sort((a, b) => Number(a.id) - Number(b.id))
-        .map((r) => `[${stamp(r.createdAt)}] msg:${r.id} ${speaker(r)}${where(r)}: ${r.text.replace(/\s+/g, " ")}`)
+        .map((r) => `[${stamp(r.createdAt)}] msg:${r.id} ${of && r.role === "assistant" ? of.name : speaker(r)}${where(r)}: ${r.text.replace(/\s+/g, " ")}`)
         .join("\n");
     },
   };
 
   return {
     tool,
+    // What a bot's model is sent of chat_history: `of` only for a private bot that reads another, which it names.
+    view: (reads?: string) => new Map([["chat_history", reads ? { description: describe(reads), drop: [] as string[] } : { description: describe(), drop: ["of"] }]]),
     // A new message also gets its vector, in the background. Thinking and tool calls are found by their words.
     async record(bot: string, sessionId: string, messageId: string, role: Role, text: string) {
       await sql`insert into messages (profile_id, session_id, message_id, role, text)

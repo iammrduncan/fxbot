@@ -71,8 +71,9 @@ export type PluginTool = {
    * the session, such as "chat-rooms", or "past", a session the owner opened again from the bot's past sessions: one of
    * the bot's own chats that ended, or a plugin's session while the owner's turn runs there, which reaches no place of the
    * plugin's. A tool that works only in some chats says which, so a bot's model isn't sent it anywhere else. Left out,
-   * it's offered in every chat. Since 0.15.0: an older fxbot offers it everywhere. */
-  offered?: (chat: string) => boolean;
+   * it's offered in every chat. Since 0.15.0: an older fxbot offers it everywhere. `bot` is the bot the chat is for, with
+   * whether it's private, so a tool that passes things between bots can leave a private one out. */
+  offered?: (chat: string, bot: { id: string; private: boolean }) => boolean;
   execute: (input: any, call: { bot: string; session: string; label: string | null; messageId: string; signal: AbortSignal }) => unknown;
 };
 
@@ -138,8 +139,12 @@ export type PluginApi = {
   chats: {
     /** A session of the plugin's own for a bot, on its current provider. `label` names it, up to 80 characters, and
      * each of its tool calls gets it. Since 0.9.0. `effort` is the thinking level its turns ask for, such as `high`, in
-     * place of the bot's: the model's nearest lower level when it doesn't offer that one. Since 0.10.0. */
-    newSession(bot: string, options?: { label?: string; effort?: string }): Promise<string>;
+     * place of the bot's: the model's nearest lower level when it doesn't offer that one. Since 0.10.0. `shared`, since
+     * 0.15.0, marks it as a conversation others were there to see, such as one in a chat app's channel everyone sees:
+     * a private bot that reads this bot reads it with chat_history. */
+    newSession(bot: string, options?: { label?: string; effort?: string; shared?: boolean }): Promise<string>;
+    /** Marks one of the plugin's sessions as shared, or not, as `newSession` does. Since 0.15.0. */
+    share(session: string, on: boolean): Promise<void>;
     /** A message, as the owner's are sent, marked as the plugin's. Without `session`, it goes to the bot's own chat.
      * `shown` is what the chat shows of it, when that isn't `text`, which the model gets, and `label` who it says it's
      * from, in place of the plugin. With `steer`, a message to the own chat joins a turn that's running, and answers

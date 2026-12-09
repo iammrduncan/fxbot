@@ -116,10 +116,10 @@ const part = (value: unknown, field: string) => {
   return (value as string).replace(/^\.\//, "");
 };
 
-// Whether a tool is offered in a chat, by its own answer: true unless it says no.
-function offers(tool: PluginTool, chat: string) {
+// Whether a tool is offered in a chat, for its bot, by its own answer: true unless it says no.
+function offers(tool: PluginTool, chat: string, bot: { id: string; private: boolean }) {
   try {
-    return tool.offered!(chat) !== false;
+    return tool.offered!(chat, bot) !== false;
   } catch {
     return true;
   }
@@ -223,7 +223,8 @@ export type PluginHost = {
   machine: PluginApi["machine"];
   localUrl: string;
   chats: {
-    newSession(plugin: string, bot: string, options?: { label?: string; effort?: string }): Promise<string>;
+    newSession(plugin: string, bot: string, options?: { label?: string; effort?: string; shared?: boolean }): Promise<string>;
+    share(plugin: string, session: string, on: boolean): Promise<void>;
     send(plugin: string, bot: string, message: Parameters<PluginApi["chats"]["send"]>[1]): Promise<{ messageId: string; sessionId: string; joined?: string }>;
     stream(plugin: string, bot: string, session?: string, cursor?: number): Promise<ReadableStream<Uint8Array>>;
     end(plugin: string, bot: string, session?: string): Promise<number>;
@@ -681,6 +682,7 @@ export async function createPlugins(options: {
       providers: { list: host.providers.list, fetch: host.providers.fetch, socket: host.providers.socket },
       chats: {
         newSession: (bot, options) => host.chats.newSession(record.name, bot, options),
+        share: (session, on) => host.chats.share(record.name, session, on),
         send: (bot, message) => host.chats.send(record.name, bot, message),
         stream: (bot, session, cursor) => host.chats.stream(record.name, bot, session, cursor),
         end: (bot, session) => host.chats.end(record.name, bot, session),
@@ -1017,10 +1019,10 @@ export async function createPlugins(options: {
     tools: () => [...plugins.values()].flatMap(toolsOf),
     // The tools of the plugins that are off for a bot, which its model isn't sent.
     offFor: (bot: string) => [...plugins.values()].filter((p) => p.loaded && !applies(p, bot)).flatMap((p) => p.loaded!.tools.map((t) => `${p.record.name}_${t.name}`)),
-    // The tools that aren't offered in a chat: "own", a bot's own, or the name of the plugin that started it. One whose
-    // answer fails is offered.
-    notIn: (chat: string) =>
-      [...plugins.values()].filter((p) => p.loaded).flatMap((p) => p.loaded!.tools.filter((t) => t.offered && !offers(t, chat)).map((t) => `${p.record.name}_${t.name}`)),
+    // The tools that aren't offered in a chat for its bot: "own", a bot's own, or the name of the plugin that started it.
+    // One whose answer fails is offered.
+    notIn: (chat: string, bot: { id: string; private: boolean }) =>
+      [...plugins.values()].filter((p) => p.loaded).flatMap((p) => p.loaded!.tools.filter((t) => t.offered && !offers(t, chat, bot)).map((t) => `${p.record.name}_${t.name}`)),
     list: () => [...plugins.values()].map(view),
     log: (id: string) => get(id).log,
     async change(id: string, input: { enabled?: unknown; bots?: unknown }) {

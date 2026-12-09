@@ -133,7 +133,8 @@ export function BotMemories({ profile, version, onChange }: { profile: Profile; 
         <p className="text-sm text-muted-foreground">
           {team ? (
             <>
-              {profile.name} reads the team's memories, in {memoryPage}, and saves one when you ask it to remember something for every bot.
+              {profile.name} reads the team's memories, in {memoryPage}
+              {profile.private ? ", and saves none, since it's private." : ", and saves one when you ask it to remember something for every bot."}
             </>
           ) : (
             <>
@@ -155,8 +156,8 @@ export function BotMemories({ profile, version, onChange }: { profile: Profile; 
           add: (text) => client.profiles.memories.add(id, text),
           update: (memoryId, text) => client.profiles.memories.update(id, memoryId, text),
           remove: (memoryId) => client.profiles.memories.remove(id, memoryId),
-          // A bot without the team's would lose one it shared.
-          ...(team ? { share: (memoryId: string) => client.profiles.memories.share(id, memoryId) } : {}),
+          // A bot without the team's would lose one it shared, and a private bot's stay its own.
+          ...(team && !profile.private ? { share: (memoryId: string) => client.profiles.memories.share(id, memoryId) } : {}),
         }}
         words={{
           placeholder: `Something ${profile.name} should remember`,
