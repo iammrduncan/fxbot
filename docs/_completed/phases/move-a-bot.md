@@ -417,3 +417,12 @@ No questions are open.
   - The core around it: 180, against 40.
   - The page: 288, against 220.
   - The server and client: 120, against 70.
+
+### Fixes before the release (2026-12-09)
+
+From the release review. Each was checked on throwaway fxbots with the mock model, which shows the wiring, not a real model.
+
+- **A bot moved back stays in the private bots' Reads.** Taking the moved copy's place deleted it as a deleted bot is, which took it out of every bot's Reads. Replacing it now leaves Reads alone, since the same id comes back, and an import that fails after replacing it takes the bot out of Reads then.
+  - Checked: Mira, private, reads Ada. Ada moves to a second fxbot and back. Mira still reads her, and Mira's model is still told so. Deleting Ada still takes her out of Mira's Reads.
+- **A moved bot's past sessions say it moved.** They showed a message box, and sending failed with 409. Now each says "Ada moved to another fxbot. Bring it back from its chat to carry this on here." in the box's place.
+  - Checked: before the move, a past session on Ada's provider takes a message. After it, both her past sessions say she moved, and a message there is still refused.

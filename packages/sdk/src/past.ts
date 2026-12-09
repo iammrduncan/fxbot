@@ -27,6 +27,7 @@ export function createPast({ store, providers }: { store: Store; providers: Prov
   // Why the owner can't write in a session that ran on `provider`, or nothing when they can: libfx runs a session only on
   // the agent of the provider it began on.
   async function why(profile: StoredProfile, provider: string) {
+    if (profile.movedAt) return `${profile.name} moved to another fxbot. Bring it back from its chat to carry this on here.`;
     if (!profile.provider) return `${profile.name} has no provider.`;
     if (!provider) return "fxbot doesn't know which provider this conversation ran on, so it can be read but not carried on.";
     if (provider !== profile.provider)

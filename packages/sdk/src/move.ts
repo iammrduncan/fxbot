@@ -547,6 +547,8 @@ export function createMove(deps: MoveDeps) {
   async function undo(bot: string, made: { runs: string[]; items: string[]; aliases: string[]; providers: string[]; profile: boolean; servers: string[]; skills: string[] }) {
     const quietly = async (run: () => Promise<unknown>) => void (await run().catch((error: Error) => console.error(`Undoing an import: ${error.message}`)));
     if (made.profile) await quietly(() => sql`delete from profiles where id = ${bot}`);
+    // A bot it replaced is gone with it, so the bots that read that one stop reading it.
+    await quietly(() => sql`update profiles set reads = array_remove(reads, ${bot}) where ${bot} = any(reads) and not exists (select 1 from profiles where id = ${bot})`);
     for (const runId of made.runs) await quietly(() => forget(sql, runId));
     await quietly(() => sql`delete from library_ids where id = any(${made.aliases})`);
     // The bot's tags outlive it, with no bot: an item the import made goes unless another bot has it since.

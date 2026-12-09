@@ -1410,7 +1410,7 @@ export async function createFxbot(options: FxbotOptions) {
     dataDir,
     secretKey: key,
     getProfile: (id) => store.profiles.get(id),
-    removeProfile: (id) => removeBot(id),
+    removeProfile: (id) => removeBot(id, true),
     stopTurns: (bot) => stopTurns((turn) => turn.bot === bot),
     leaving,
     away,
@@ -1431,9 +1431,9 @@ export async function createFxbot(options: FxbotOptions) {
       remove: (id) => skills.remove(id),
     },
   });
-  async function removeBot(id: string) {
+  async function removeBot(id: string, replaced = false) {
     await stopTurns((turn) => turn.bot === id);
-    await store.profiles.remove(id);
+    await store.profiles.remove(id, replaced);
     away.delete(id);
   }
 
