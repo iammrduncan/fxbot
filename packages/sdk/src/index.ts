@@ -214,6 +214,10 @@ export async function createFxbot(options: FxbotOptions) {
     listedDocs: registry.listedDocs,
     version,
     breaks: registry.breaks,
+    chatOf: async (sessionId) => {
+      const found = await chatOf(sessionId);
+      return found && { chat: found.here, private: found.profile?.private === true };
+    },
     onChange: () => void retool(),
     host: {
       bots: { list: async () => (await store.profiles.list()).map(withBusy), get: async (id) => withBusy(await get(id)) },
@@ -384,15 +388,21 @@ export async function createFxbot(options: FxbotOptions) {
     }
     return sessionBots.get(sessionId);
   }
-  // What a session's model is sent of the agents' tools: none of a plugin, MCP server, or skill that's off for its bot,
-  // memory tools that say what the bot reaches of the team's memories and other bots', and chat_history's `of` only for
-  // a private bot that reads others. One of the bot's own chats that ended is the
-  // chat "past", and so is any session while a turn the owner sent it from the bot's past sessions runs there.
-  async function toolsFor(sessionId: string): Promise<ToolView | undefined> {
+  // The chat a session is, as a tool's `offered` takes it. One of the bot's own chats that ended is the chat "past", and
+  // so is any session while a turn the owner sent it from the bot's past sessions runs there.
+  async function chatOf(sessionId: string) {
     const { bot, chat } = (await botOf(sessionId)) ?? {};
     if (!bot || !chat) return undefined;
     const profile = await store.profiles.get(bot);
-    const here = ownersTurns.has(sessionId) || (chat === "own" && profile?.sessionId !== sessionId) ? "past" : chat;
+    return { bot, profile, here: ownersTurns.has(sessionId) || (chat === "own" && profile?.sessionId !== sessionId) ? "past" : chat };
+  }
+  // What a session's model is sent of the agents' tools: none of a plugin, MCP server, or skill that's off for its bot,
+  // none a plugin doesn't offer in its chat, memory tools that say what the bot reaches of the team's memories and other
+  // bots', and chat_history's `of` only for a private bot that reads others.
+  async function toolsFor(sessionId: string): Promise<ToolView | undefined> {
+    const found = await chatOf(sessionId);
+    if (!found) return undefined;
+    const { bot, profile, here } = found;
     const reach = await memories.reachOf(bot);
     return {
       hidden: new Set([...packages.offFor(bot), ...packages.notIn(here, { id: bot, private: profile?.private === true }), ...mcp.offFor(bot), ...skills.offFor(bot)]),

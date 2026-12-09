@@ -116,12 +116,12 @@ const part = (value: unknown, field: string) => {
   return (value as string).replace(/^\.\//, "");
 };
 
-// Whether a tool is offered in a chat, for its bot, by its own answer: true unless it says no.
+// Whether a tool is offered in a chat, for its bot, by its own answer: true unless it says no, or throws.
 function offers(tool: PluginTool, chat: string, bot: { id: string; private: boolean }) {
   try {
     return tool.offered!(chat, bot) !== false;
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -263,6 +263,9 @@ export async function createPlugins(options: {
   /** The running version, and what fxbot's releases broke for plugins. */
   version: string;
   breaks: () => PluginBreak[];
+  // The chat a session is, as a tool's `offered` takes it, and whether its bot is private. Undefined for a session no
+  // bot has.
+  chatOf: (sessionId: string) => Promise<{ chat: string; private: boolean } | undefined>;
 }) {
   const { store, databaseUrl, secretKey, dataDir, archives, dirs, taken, onChange, host, listedOwner, listedDocs, version, breaks } = options;
   // Settings, secret or not, are sealed together, as an MCP server's header values are.
@@ -834,7 +837,8 @@ export async function createPlugins(options: {
     };
   }
 
-  // A plugin's tools, as bots see them: `<plugin>_<name>`, refusing a bot the plugin isn't on for.
+  // A plugin's tools, as bots see them: `<plugin>_<name>`, refusing a bot the plugin isn't on for, and a chat the tool
+  // isn't offered in, should the model call it anyway.
   function toolsOf(plugin: Package): FxAgentTool[] {
     return (plugin.loaded?.tools ?? []).map((tool) => wrap({
       name: `${plugin.record.name}_${tool.name}`,
@@ -844,6 +848,8 @@ export async function createPlugins(options: {
       async execute(input, context) {
         const { bot, messageId = "", label = null } = (context.context ?? {}) as { bot?: string; messageId?: string; label?: string | null };
         if (!bot || !applies(plugin, bot)) throw new Error(`${plugin.record.name} is off for this bot.`);
+        const where = tool.offered ? await options.chatOf(context.sessionId) : undefined;
+        if (where && !offers(tool, where.chat, { id: bot, private: where.private })) throw new Error(`${plugin.record.name}_${tool.name} isn't offered in this chat.`);
         return tool.execute(input, { bot, session: context.sessionId, label, messageId, signal: context.signal });
       },
     }, tool.safe === true));
