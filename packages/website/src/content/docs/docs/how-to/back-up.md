@@ -68,3 +68,5 @@ This moves the whole fxbot, every bot with it, onto a machine with no fxbot of i
    Put `compose.override.yaml` back in `/opt/fxbot`, if you had one, before `fxbot up`. If the old machine ran the local embedder on a GPU, run `sudo fxbot embedder gpu` too.
 
 Bots, chats, the library, providers, and plugins come back as they were, and so do the devices paired at web.fxbot.sh, with nothing done on them. A tailnet gives the new machine a name of its own, so reach it there, or move the old name in Tailscale's admin console.
+
+The computers' exit, if you [set one](/docs/how-to/send-computers-through-a-vpn/), is the machine's, kept outside fxbot's data, so it doesn't come along. Set it again on the new machine, with `sudo fxbot computer exit` or in **Settings** › **Computer**.

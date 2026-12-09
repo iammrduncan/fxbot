@@ -231,7 +231,6 @@ exit_set() {
       tailscaled=$(command -v tailscaled) && command -v tailscale >/dev/null ||
         die "Tailscale isn't installed here. Install it, then run this again: curl -fsSL https://tailscale.com/install.sh | sh" ;;&
     tailscale | isolated) command -v pasta >/dev/null || want+=(passt) ;;
-    wireguard) ;;
     *) die "--exit takes wireguard, tailscale, isolated, off, or show" ;;
   esac
   # The way out inside the namespace: WireGuard's or Tailscale's interface, or, isolated, the uplink.
@@ -248,12 +247,13 @@ exit_set() {
     pasta=$(command -v pasta)
   fi
 
-  exit_off "$way"
-  install -d -m 0755 "$exits" "$exits/resolv"
-  echo "$way" >"$exits/how"
+  # A WireGuard file is read and checked before the exit there is now goes, so one that won't do changes nothing.
+  # WireGuard's own keys go to wg setconf, as wg-quick strip would give them. wg-quick's are read here, or dropped: a
+  # PostUp, PreDown, or any other command in the file never runs.
+  local staged=""
   if [ "$way" = wireguard ]; then
-    # WireGuard's own keys go to wg setconf, as wg-quick strip would give them. wg-quick's are read here, or dropped: a
-    # PostUp, PreDown, or any other command in the file never runs.
+    staged=$(umask 077 && mktemp -d)
+    refuse() { rm -rf "$staged"; die "$* The computers' exit is as it was."; }
     local k v
     while read -r k v; do
       case $k in
@@ -261,7 +261,7 @@ exit_set() {
         dns) servers+="${v//,/ } " ;;
         mtu) [[ $v =~ ^[0-9]{3,5}$ ]] && mtu=$v ;;
       esac
-    done < <(umask 077 && awk -v keys="$exits/wg.conf" '
+    done < <(umask 077 && awk -v keys="$staged/wg.conf" '
       { sub(/\r$/, ""); sub(/#.*/, "") }
       /^[[:space:]]*\[/ { gsub(/[[:space:]]/, ""); print > keys; next }
       /=/ {
@@ -270,19 +270,26 @@ exit_set() {
         if (k ~ /^(privatekey|listenport|fwmark|publickey|presharedkey|allowedips|endpoint|persistentkeepalive)$/) print key " = " val > keys
         else if (k ~ /^(address|dns|mtu)$/) print k, val
       }' "$config")
-    grep -qi '^privatekey *=' "$exits/wg.conf" && grep -qi '^endpoint *=' "$exits/wg.conf" ||
-      { exit_off; die "$config isn't a WireGuard file with a PrivateKey and a peer's Endpoint"; }
+    grep -qi '^privatekey *=' "$staged/wg.conf" && grep -qi '^endpoint *=' "$staged/wg.conf" ||
+      refuse "That isn't a WireGuard file with a PrivateKey and a peer's Endpoint."
     local ok="" ip bits
     for a in $addrs; do
       ip=${a%/*} bits=""
       [[ $a != */* ]] || bits=${a#*/}
-      [[ $bits =~ ^[0-9]{0,3}$ ]] || { exit_off; die "the Address $a in $config isn't an address"; }
+      [[ $bits =~ ^[0-9]{0,3}$ ]] || refuse "The Address $a in the WireGuard file isn't an address."
       if ipv4 "$ip"; then ok+="$ip/${bits:-32} "
       elif ipv6 "$ip"; then ok+="$ip/${bits:-128} " six=1
-      else exit_off; die "the Address $a in $config isn't an address"; fi
+      else refuse "The Address $a in the WireGuard file isn't an address."; fi
     done
     addrs=${ok% }
-    [ -n "$addrs" ] || { exit_off; die "$config has no Address"; }
+    [ -n "$addrs" ] || refuse "The WireGuard file has no Address."
+  fi
+  exit_off "$way"
+  install -d -m 0755 "$exits" "$exits/resolv"
+  echo "$way" >"$exits/how"
+  if [ -n "$staged" ]; then
+    install -m 0600 "$staged/wg.conf" "$exits/wg.conf"
+    rm -rf "$staged"
   fi
   # DNS: --dns, or the file's, or Cloudflare's. Names in a file's DNS line are search domains, which the computers don't need.
   [ -z "$dns" ] || servers=${dns//,/ }
@@ -450,7 +457,12 @@ EOF
   systemctl enable "$exit_unit" >/dev/null 2>&1
   echo "Running computers stop now, and start again on their bot's next call."
   systemctl stop "user@$uid.service"
-  systemctl start "$exit_unit" || { journalctl -u "$exit_unit" -n 5 --no-pager >&2; exit_off; die "the exit didn't come up, so it's off again"; }
+  # One that doesn't come up leaves them stopped, since the user's systemd requires it: they reach nothing, rather than
+  # go out this machine's own connection.
+  systemctl start "$exit_unit" || {
+    journalctl -u "$exit_unit" -n 5 --no-pager >&2
+    die "the exit didn't come up, so the computers are stopped and reach nothing. Set an exit that works, or take it away: --exit off"
+  }
   systemctl start "user@$uid.service"
   if [ -n "$pasta" ]; then systemctl enable --now "$uplink_unit" >/dev/null 2>&1; fi
   if [ "$way" = tailscale ]; then

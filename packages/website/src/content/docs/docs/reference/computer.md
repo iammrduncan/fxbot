@@ -216,13 +216,15 @@ The computers' DNS is the WireGuard file's, or `--dns`, or else Cloudflare's, 1.
 
 `--exit off` takes it all away, signs a Tailscale node out, and starts the user's systemd again on the machine's network. A rerun of the script without `--exit`, such as after an update, leaves the exit as it is. Tailscale's sign-in waits up to 10 minutes.
 
+A WireGuard file is read and checked before anything changes, so one it refuses leaves the exit that was set. When a new exit doesn't come up, the user's systemd stays stopped, and the computers reach nothing until an exit works or `--exit off`.
+
 **Settings** › **Computer** sets it through fxbot's requests, as it asks for the setup:
 
 | fxbot runs | What sets it |
 | --- | --- |
 | From the container release | `fxbot apply`, from `computer-exit.json` in fxbot's control folder. The server writes it readable only by fxbot's own user, with the WireGuard file in base64. The command takes each field only from the characters it allows, writes the file to a file in `/run` that only root reads, runs the script, and deletes the file. |
 | From the app, on a Mac | The app, inside the computer's VM, with the file copied in and then removed |
-| From the app, on Linux or in WSL 2 | Nobody: it has no root, so **Settings** says to run `fxbot computer exit` |
+| From the app, on Linux or in WSL 2 | Nobody: it has no root, so **Settings** shows `fxbot computer exit`, to run in a terminal. The app tells the plugin so with `FXBOT_COMPUTER_EXIT`. |
 | From a checkout, as root | The plugin, with the setup script in its folder |
 | From a checkout, as another user | Nobody: **Settings** shows the command, to run as root |
 

@@ -436,13 +436,22 @@ function Exit({ status, act }) {
               ? `${exit.state === "failed" ? "Failed" : "Checked"} ${ago(Date.parse(exit.at))}.`
               : "Not checked from here yet."}
         </span>
-        {exitBy !== "command" && (
+        {exitBy !== "command" && exitBy !== "app" && (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => act("exit", "POST", { way: "show" })}>
             Check
           </Button>
         )}
       </div>
-      {exitBy === "command" ? (
+      {exitBy === "app" ? (
+        <>
+          <p>fxbot can't change it from here, as the app doesn't run as root. Run this in a terminal, which asks for your password:</p>
+          <Code>{"fxbot computer exit wireguard <file>"}</Code>
+          <p className="text-xs text-muted-foreground">
+            Or <span className="font-mono">tailscale &lt;exit node&gt;</span>, <span className="font-mono">isolated</span>, <span className="font-mono">off</span>, or{" "}
+            <span className="font-mono">show</span>, after <span className="font-mono">fxbot computer exit</span>.
+          </p>
+        </>
+      ) : exitBy === "command" ? (
         <>
           <p>fxbot can't change it from here, as it doesn't run as root. Run this on the machine, as root:</p>
           <Code>{`sudo bash ${exitScript} --exit wireguard --config <file>`}</Code>

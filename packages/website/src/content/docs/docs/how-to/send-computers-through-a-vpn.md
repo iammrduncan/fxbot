@@ -20,7 +20,7 @@ You need the computer set up first. Running computers stop when the exit changes
 
 In **Settings** › **Computer**, under **Where the computers reach the internet from**, choose a way out, and for WireGuard its file, then choose **Set**. The page shows what the machine says as it sets it, and **Check** asks again where the computers go out from. The file goes to the machine once, and the page never shows it again.
 
-Where Settings can't set it, it says so, and you run the command on the machine:
+Where Settings can't set it, it shows the command to run on the machine instead:
 - **On Linux and in WSL 2,** the app doesn't run as root, so it's the command, which asks for your password: `fxbot computer exit …`, as below.
 - **On a server,** both work. The command is `sudo fxbot computer exit …`.
 - **On a Mac,** both work, and the exit is set inside the computer's VM. It can be WireGuard or a network of their own, but not Tailscale.
@@ -48,6 +48,8 @@ A small VM at a cloud provider, such as a droplet at DigitalOcean, makes a WireG
    It says where the computers reach the internet from now: the VM's address.
 
 The file holds the tunnel's key, so keep it private. fxbot keeps what it needs from it, readable only by root, so you can delete the file once the exit works.
+
+A file fxbot can't use, such as one with no `Endpoint`, is refused before anything changes, and the exit that was set stays.
 
 ## Through Mullvad
 
@@ -103,11 +105,13 @@ fxbot computer exit off
 
 The computers reach the internet through your machine's network again. With Tailscale, the computers' node signs out. `fxbot computer off` takes an exit away with the rest of the computer's setup.
 
+The exit is the machine's, kept outside fxbot's data, so a backup doesn't hold it. After a restore on a new machine, set it again there.
+
 ## When the computers can't reach the internet
 
 - **`fxbot computer exit` says "They can't reach the internet now":** the exit isn't answering.
   - With WireGuard, "It has had no handshake yet" means the VM or the VPN never answered. Check that the VM is running, that its cloud's firewall lets UDP in, and the file's `Endpoint`.
   - With Tailscale, check that the exit node is online and approved.
-- **The computer doesn't start at all, and Settings › Computer says the engine doesn't answer:** the exit didn't come up when the machine started, so the computers' engine didn't either. On the machine, `journalctl -u fxbot-computer-exit` says why. To go without the exit, run `fxbot computer exit off`.
+- **The computer doesn't start at all, and Settings › Computer says the engine doesn't answer:** the exit didn't come up, when the machine started or when you set it, so the computers' engine didn't either. On the machine, `journalctl -u fxbot-computer-exit` says why. Set an exit that works, or run `fxbot computer exit off` to go without one.
 
 The [computer's reference](/docs/reference/computer/#an-exit) lists what the exit sets up on the machine.

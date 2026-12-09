@@ -229,7 +229,10 @@ export default async function setup(fx: PluginApi) {
   // 0.15.0 has no such job for the machine.
   let exitHere: MachineJob | null = null;
   const exitState = () => (fx.machine ? fx.machine.status("computer-exit") : exitHere);
-  const exitBy = () => (fx.machine ? "machine" : process.getuid?.() === 0 ? "here" : "command");
+  // Who sets the computers' exit: the machine's fxbot command, this plugin as root, or the owner, with the command the
+  // page shows. The app on Linux, which has no root, says so with the command it takes.
+  const exitApp = process.env.FXBOT_COMPUTER_EXIT;
+  const exitBy = () => (exitApp ? "app" : fx.machine ? "machine" : process.getuid?.() === 0 ? "here" : "command");
   function exitOf(body: Record<string, unknown>): ComputerExit {
     const text = (name: string) => (typeof body[name] === "string" ? (body[name] as string).trim() : "");
     const dns = text("dns").replace(/[\s,]+/g, ",").replace(/^,|,$/g, "");

@@ -145,7 +145,7 @@ A backup from the container release restores into the app: both run Postgres 17.
    fxbot restore ~/fxbot-move
    ```
 
-Settings you added to `/etc/fxbot/fxbot.env` go in `~/.fxbot/fxbot.env`, one `NAME=value` a line, and take hold at fxbot's next start. To move the other way, back up with `fxbot backup`, then restore that folder on the server as in [Move to a new machine](/docs/how-to/back-up/#move-to-a-new-machine), from step 3.
+Settings you added to `/etc/fxbot/fxbot.env` go in `~/.fxbot/fxbot.env`, one `NAME=value` a line, and take hold at fxbot's next start. The computers' exit, if you [set one](/docs/how-to/send-computers-through-a-vpn/), is the server's, outside fxbot's data, so set it again here with `fxbot computer exit`. To move the other way, back up with `fxbot backup`, then restore that folder on the server as in [Move to a new machine](/docs/how-to/back-up/#move-to-a-new-machine), from step 3.
 
 ## Uninstall
 

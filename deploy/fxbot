@@ -359,7 +359,8 @@ apply() {
         (computer exit --request "$control/.$name") || true
         rm -f "$control/.$name"
         ;;
-      # The app asks only to set the computer up; taking it away is the owner's, with fxbot computer off.
+      # The app asks to set the computer up, and to set its exit, above; taking it away is the owner's, with fxbot
+      # computer off.
       computer.json)
         version=$(sed -n 's/.*"to" *: *"\([a-z]*\)".*/\1/p' "$control/.$name" | head -n 1)
         rm -f "$control/.$name"

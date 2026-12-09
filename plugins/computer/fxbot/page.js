@@ -564,7 +564,7 @@ function Exit({ status, act }) {
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 					className: "text-muted-foreground",
 					children: busy ? exit.state === "asked" ? "Asked the machine…" : "Working…" : exit?.at ? `${exit.state === "failed" ? "Failed" : "Checked"} ${ago(Date.parse(exit.at))}.` : "Not checked from here yet."
-				}), exitBy !== "command" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
+				}), exitBy !== "command" && exitBy !== "app" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
 					size: "sm",
 					variant: "outline",
 					disabled: busy,
@@ -572,7 +572,42 @@ function Exit({ status, act }) {
 					children: "Check"
 				})]
 			}),
-			exitBy === "command" ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+			exitBy === "app" ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", { children: "fxbot can't change it from here, as the app doesn't run as root. Run this in a terminal, which asks for your password:" }),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Code, { children: "fxbot computer exit wireguard <file>" }),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+					className: "text-xs text-muted-foreground",
+					children: [
+						"Or ",
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "font-mono",
+							children: "tailscale <exit node>"
+						}),
+						", ",
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "font-mono",
+							children: "isolated"
+						}),
+						", ",
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "font-mono",
+							children: "off"
+						}),
+						", or",
+						" ",
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "font-mono",
+							children: "show"
+						}),
+						", after ",
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "font-mono",
+							children: "fxbot computer exit"
+						}),
+						"."
+					]
+				})
+			] }) : exitBy === "command" ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
 				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", { children: "fxbot can't change it from here, as it doesn't run as root. Run this on the machine, as root:" }),
 				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Code, { children: `sudo bash ${exitScript} --exit wireguard --config <file>` }),
 				/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {

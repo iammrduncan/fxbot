@@ -445,7 +445,8 @@ function serverEnv(from: string, serverPort: number): NodeJS.ProcessEnv {
     FXBOT_BACKUPS: backups,
     FXBOT_CONTROL: control,
     ...(setting("FXBOT_EMBEDDER", "cpu") !== "off" ? { FXBOT_EMBED_URL: `http://127.0.0.1:${embedPort}/v1` } : {}),
-    ...(vm ? { FXBOT_COMPUTER_SOCKET: vmSocket } : {}),
+    // On Linux the app has no root, so Settings › Computer shows the command that sets the computers' exit.
+    ...(vm ? { FXBOT_COMPUTER_SOCKET: vmSocket } : { FXBOT_COMPUTER_EXIT: "fxbot computer exit" }),
     ...(setting("FXBOT_COMPUTER_NAME") ? { FXBOT_COMPUTER_NAME: computerUser } : {}),
   };
 }
