@@ -148,7 +148,7 @@ A file's answer has these headers:
 | `GET` | `/api/profiles` | | `Profile[]`, without each bot's `handoff` since 0.11.1: read one bot for it |
 | `POST` | `/api/profiles` | `name`, and any of `instructions`, `model`, `provider`, `shape`, `color`, `mood`, `head`, `face`, `outfit`, `tint` | 201 and `Profile` |
 | `GET` | `/api/profiles/<id>` | | `Profile` |
-| `PATCH` | `/api/profiles/<id>` | Any of the fields, and `pinned` | `Profile` |
+| `PATCH` | `/api/profiles/<id>` | Any of the fields, `pinned`, and since 0.15.0 `teamMemories`, `private`, and `reads`, checked as [the fxbot object](/sdk/reference/server-api/)'s `profiles.update` checks them | `Profile` |
 | `PUT` | `/api/profiles/order` | `ids`, bot ids in the owner's order | `Profile[]`, every bot in its new order. Bots it doesn't name keep theirs. Since 0.7.0. |
 | `DELETE` | `/api/profiles/<id>` | | `{ "ok": true }` |
 | `POST` | `/api/profiles/<id>/stop` | | `{ "ok": true }`. Stops the turn running in the bot's own chat, if one runs. Since 0.6.0. |

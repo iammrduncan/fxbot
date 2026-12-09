@@ -14,7 +14,7 @@ Every call returns a promise, unless its row says it is synchronous. A call that
 | `profiles.list()` | Every bot: the pinned ones first, then the rest, each in the owner's order, and after it, in the order they were pinned, or by name. Each has `isDefault`, true for the bot a launch at `/` opens (Settings' `defaultProfile`). | `Profile[]` |
 | `profiles.get(id)` | One bot | `Profile` |
 | `profiles.create(fields)` | A new bot. Only `name` is required. `provider` defaults to Settings' `defaultProvider`. The first bot starts pinned. | `Profile` |
-| `profiles.update(id, update)` | Changes any of the fields, `pinned`, and since 0.15.0 `teamMemories` | `Profile` |
+| `profiles.update(id, update)` | Changes any of the fields, `pinned`, and since 0.15.0 `teamMemories`, `private`, and `reads` | `Profile` |
 | `profiles.order(ids)` | Sets the owner's order for the bots given, such as the sidebar's list after a drag. The others keep theirs, and ids it doesn't know change nothing. A bot that's pinned or unpinned goes to the end of its group. Since 0.7.0. | `Profile[]`, the whole list in its new order |
 | `profiles.stop(id, session?)` | Stops the turn running in the bot's own chat, whoever started it. A message it hadn't read runs next. Since 0.6.0. With `session`, one of the bot's past sessions, the turn running there, since 0.15.0. | nothing |
 | `profiles.remove(id)` | Removes the bot, its messages, and its memories. Its library items stay, with `null` for the bot. Its libfx session stays in the database. | nothing |
@@ -43,10 +43,12 @@ The fields of a bot:
 | `outfit` | One of `outfits` | `none` |
 | `tint` | One of `tints`: what the bot wears is its `own` color, `black`, or `white` | `own` |
 
-Other keys are ignored. An update also takes `pinned` and `teamMemories`:
+Other keys are ignored. An update also takes `pinned`, `teamMemories`, `private`, and `reads`:
 
 - `pinned: true` fails with 400 when `maxPinned` (3) bots are pinned already.
 - `teamMemories: false` keeps the bot out of the team's memories: they leave its instructions, `memory_search` finds only its own, and `memory_save` with `team`, `replaces`, and `memory_forget` can't reach the team's. A new bot has them on. Since 0.15.0.
+- `private: true` makes the bot private, since 0.15.0: it saves and changes no team memories, though it reads them while `teamMemories` is on, and plugins keep it apart, such as gateways' wall, messages, and chat rooms. See [Keep a private channel private](/docs/how-to/talk-with-your-bots-on-discord/#keep-a-private-channel-private). It fails with 400 for a bot another bot reads. `private: false` clears `reads`.
+- `reads`, a bot's id or null, is the one bot a private bot reads, since 0.15.0: its memories, through `memory_search`, and its shared sessions, through `chat_history`'s `of`, never the other way. It fails with 400 on a bot that isn't private, or naming itself, a private bot, or no bot.
 - A new `provider` without a new `model` sets `model` to `""`.
 - A new provider for a bot with a chat compacts the chat. The old provider summarizes it, or, when it can't, the new one summarizes the stored messages. The bot starts a new chat from that summary, its `handoff`, and the old chat moves to `earlier`. This fails with 400 when the old provider can't summarize and the new one has no model, and with 502 when neither provider could summarize.
 - `provider: ""` fails with 400 for a bot with a chat.
@@ -261,14 +263,14 @@ A server's `allowed` starts as its read-only tools. A header value is one line, 
 
 ## Tools every bot gets
 
-Every agent has these tools. Each one acts for the bot whose chat runs it. Since 0.15.0, a bot's model is sent only its own: none of a plugin or server that's off for it, `skill` only when it has a skill, and with `teamMemories` off, memory tools that say nothing of the team's.
+Every agent has these tools. Each one acts for the bot whose chat runs it. Since 0.15.0, a bot's model is sent only its own: none of a plugin or server that's off for it, `skill` only when it has a skill, with `teamMemories` off, memory tools that say nothing of the team's, for a private bot, none that change them, and `chat_history`'s `of` only for a private bot that reads another.
 
 | Tool | What it does |
 | --- | --- |
-| `chat_history` | Searches the bot's history in all of its chats: messages, thinking, and tool calls with their results, since 0.6.0, by words, and messages by meaning too when message vectors are on. Since 0.10.0, a match from another chat says where it's from: "(earlier chat)", "(your own chat)" from a plugin's session, or "(in <plugin>)", such as "(in chat-rooms)". With `around`, a `msg:<id>`, it reads that message and up to 6 on each side, in full. |
-| `memory_save` | Saves one fact, up to 1,000 characters. With `replaces`, a `mem:<id>`, it changes that memory instead, the bot's own or a team memory. With `team: true`, since 0.10.0, it saves a team memory, with the bot as `savedByBot`. A bot with `teamMemories` off, since 0.15.0, reaches only its own, and isn't sent `team`. |
-| `memory_search` | Searches the bot's memories and, since 0.10.0, the team's, marked `team`, unless its `teamMemories` is off, by words and, with an embedder, by meaning: up to 20 |
-| `memory_forget` | Removes one of the bot's memories, or since 0.10.0 a team memory, unless its `teamMemories` is off, by its `mem:<id>` |
+| `chat_history` | Searches the bot's history in all of its chats: messages, thinking, and tool calls with their results, since 0.6.0, by words, and messages by meaning too when message vectors are on. Since 0.10.0, a match from another chat says where it's from: "(earlier chat)", "(your own chat)" from a plugin's session, or "(in <plugin>)", such as "(in chat-rooms)". With `around`, a `msg:<id>`, it reads that message and up to 6 on each side, in full. With `of`, since 0.15.0, the name of the bot a private bot reads, it searches or reads that bot's shared sessions instead, their messages only, marked as that bot's. |
+| `memory_save` | Saves one fact, up to 1,000 characters. With `replaces`, a `mem:<id>`, it changes that memory instead, the bot's own or a team memory. With `team: true`, since 0.10.0, it saves a team memory, with the bot as `savedByBot`. A bot with `teamMemories` off, since 0.15.0, reaches only its own, and isn't sent `team`, and so is a private bot. |
+| `memory_search` | Searches the bot's memories and, since 0.10.0, the team's, marked `team`, unless its `teamMemories` is off, and since 0.15.0, for a private bot, the memories of the bot it reads, marked with its name, which it can't change, by words and, with an embedder, by meaning: up to 20 |
+| `memory_forget` | Removes one of the bot's memories, or since 0.10.0 a team memory, unless its `teamMemories` is off or, since 0.15.0, the bot is private, by its `mem:<id>` |
 | `library_search` | Searches the items tagged with the bot, by name and document text. An empty query lists the newest. |
 | `library_read` | Opens a `library:<id>`: a document's text, up to 60,000 bytes, or an image. A PDF is its text. Since 0.10.0, `from` reads on from a character |
 | `library_save` | Saves a document the bot wrote. The name ends in `.md`, `.txt`, `.csv`, or `.json`, and the text is up to 1 MiB. |
@@ -322,6 +324,8 @@ type Profile = Fields & {
   isDefault: boolean; // Settings' defaultProfile is this bot
   teamMemories: boolean; // since 0.15.0: it reads and saves the team's memories
   movedAt: string | null; // since 0.15.0: when it moved to another fxbot, which it runs on now; it runs nothing here
+  private: boolean; // since 0.15.0: kept apart from the other bots
+  reads: string | null; // since 0.15.0: the one bot a private bot reads, never the other way
 };
 
 type Message = { text: string; messageId: string; files?: Upload[] };

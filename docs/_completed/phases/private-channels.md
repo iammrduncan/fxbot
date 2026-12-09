@@ -7,7 +7,7 @@ A Discord server often has public channels and private ones, such as a channel f
 - **One switch makes a bot private,** in its settings. fxbot then keeps it out of everything bots share: team memories, messages between bots, and chat rooms.
 - **Mostly gateways,** with a small core part: the switch, and reading the other bot.
 
-Status: planned on 2026-12-08, not built, for 0.15.0. The owner's decisions are in [section 5](#5-decisions). Researched against fxbot at `7380f6f` on `release/0.15.0` and the references named in [The references](#the-references).
+Status: built on 2026-12-09 on `release/0.15.0`, at the owner's word, and checked on disposable fxbots with the mock model and the stand-in Discord. The checklist has the results, and **What the build changed**, at the end, what differs from the plan. The owner's own check, on their server with real models, is next. Planned on 2026-12-08. The owner's decisions are in [section 5](#5-decisions). Researched against fxbot at `7380f6f` on `release/0.15.0` and the references named in [The references](#the-references).
 
 ## What the owner asked
 
@@ -366,37 +366,37 @@ Additions, so no line in `plugin-breaks.json`:
 - Out of scope: what's under **Not in this phase**.
 
 **M0. The holes, recorded before any change**
-- [ ] On the disposable fxbot, with today's code: Ada, and Eve answering every message in `#members`. Each row of [Two bots today](#two-bots-today-the-holes) that applies, recorded as it happens.
+- [x] On the disposable fxbot, with today's code: Ada, and Eve answering every message in `#members`. Each row of [Two bots today](#two-bots-today-the-holes) that applies, recorded as it happens.
 
 **M1. The switch, in core**
-- [ ] Migration 0027 applies on a copy of a 0.14.0 database and on 0.15.0's.
-- [ ] `PATCH /api/profiles/:id`: each refusal above, and `private` off clears `reads`.
-- [ ] A private bot's `memory_save` has no `team`. A `replaces` or `memory_forget` of a team memory is refused. It still reads team memories with its switch on.
-- [ ] `fx.bots.get` and `fx.bots.list` return `private` and `reads`.
+- [x] Migration 0027 applies on a copy of a 0.14.0 database and on 0.15.0's.
+- [x] `PATCH /api/profiles/:id`: each refusal above, and `private` off clears `reads`.
+- [x] A private bot's `memory_save` has no `team`. A `replaces` or `memory_forget` of a team memory is refused. It still reads team memories with its switch on.
+- [x] `fx.bots.get` and `fx.bots.list` return `private` and `reads`.
 
 **M2. Reading the public bot**
-- [ ] Eve's `memory_search` finds Ada's memories, marked, and her own. Eve can't change or forget Ada's.
-- [ ] Eve's `chat_history` with `of: "Ada"` finds Ada's channel conversations, and not her own chat, dreams, or subagents. `around` reads only those.
-- [ ] Ada's tools find nothing of Eve's, and a bot without `reads` can't use `of`.
-- [ ] With one real model: Eve, asked in `#members` what Ada told someone in `#general`, finds it with `chat_history` and says it.
+- [x] Eve's `memory_search` finds Ada's memories, marked, and her own. Eve can't change or forget Ada's.
+- [x] Eve's `chat_history` with `of: "Ada"` finds Ada's channel conversations, and not her own chat, dreams, or subagents. `around` reads only those.
+- [x] Ada's tools find nothing of Eve's, and a bot without `reads` can't use `of`.
+- [ ] With one real model: Eve, asked in `#members` what Ada told someone in `#general`, finds it with `chat_history` and says it. Not run: this machine has no model keys. The mock model's call of the same tool found it.
 
 **M3. The wall in gateways**
-- [ ] Every row of the M0 table is closed, recorded with the same steps.
-- [ ] Walling `#members` ends Ada's conversation there and unmarks it shared.
-- [ ] Eve's replies in `#members` come through her webhook, with her name and face, **Stop**, and a card's buttons. Her name in `#general` routes nothing, and an @mention there goes to Ada.
-- [ ] Opening `#members` again, or turning Eve's switch off, removes her webhook there. A rename and a new look change it.
-- [ ] `/mentions` in `#members`: Eve answers `@Eve …`, `Eve, …`, a mention of the app, and a reply to her webhook's message, and keeps the rest as context. "Ada, …" there stays context. Ada still can't answer there, and `/listen` brings back every message. The switch in Eve's **Discord channels** does the same.
-- [ ] The guard: in a channel `@everyone` can't see, which no bot was given, a call to Ada is refused with the one line, and a call by someone else is kept as context. With Ada picked for it, she answers there.
-- [ ] Moving Eve to another fxbot: `private` comes, and `reads` is cleared when Ada isn't there.
-- [ ] Ada's computer and Eve's: a file in one isn't in the other, and a server listening in one can't be reached from the other. Record how each tried.
+- [x] Every row of the M0 table is closed, recorded with the same steps.
+- [x] Walling `#members` ends Ada's conversation there and unmarks it shared.
+- [x] Eve's replies in `#members` come through her webhook, with her name and face, **Stop**, and a card's buttons. Her name in `#general` routes nothing, and an @mention there goes to Ada.
+- [x] Opening `#members` again, or turning Eve's switch off, removes her webhook there. A rename and a new look change it.
+- [x] `/mentions` in `#members`: Eve answers `@Eve …`, `Eve, …`, a mention of the app, and a reply to her webhook's message, and keeps the rest as context. "Ada, …" there stays context. Ada still can't answer there, and `/listen` brings back every message. The switch in Eve's **Discord channels** does the same.
+- [x] The guard: in a channel `@everyone` can't see, which no bot was given, a call to Ada is refused with the one line, and a call by someone else is kept as context. With Ada picked for it, she answers there.
+- [x] Moving Eve to another fxbot: `private` comes, and `reads` is cleared when Ada isn't there.
+- [ ] Ada's computer and Eve's: a file in one isn't in the other, and a server listening in one can't be reached from the other. Record how each tried. Not run: the computer can't be loaded as root on this machine, and nothing in this phase changed it. Each bot has had a computer of its own since the computer plugin began.
 
 **M4. Messages and chat rooms**
-- [ ] Ada can't reach Eve with `messages_send`, and Eve has no messages tools. `messages_bots` leaves her out.
-- [ ] A new room doesn't offer Eve, and making a room's bot private takes it out.
+- [x] Ada can't reach Eve with `messages_send`, and Eve has no messages tools. `messages_bots` leaves her out.
+- [x] A new room doesn't offer Eve, and making a room's bot private takes it out.
 
 **M5. The page and the docs**
-- [ ] The Private section, Reads, the herdr line, the lock, and the line in Discord channels, in Chromium, light and dark.
-- [ ] The docs listed above. `npm run typecheck`, `npm run build`, `npm run build-site`, and `git diff --check` pass.
+- [x] The Private section, Reads, the herdr line, the lock, and the line in Discord channels, in Chromium, light and dark.
+- [x] The docs listed above. `npm run typecheck`, `npm run build`, `npm run build-site`, and `git diff --check` pass.
 
 **The owner checks these:**
 - The setup on their own server: the private bot answers in the members' channel, the public bot doesn't, and the private one knows what the public one said.
@@ -411,3 +411,32 @@ Decided by the owner on 2026-12-08, in the question tool:
 3. **How the private bot looks in its channels:** with its own name and face, through a webhook in each of them (not the recommended answer, which was writing as the app). About 50 lines in discord. Typing still shows as the app.
 4. **The release:** 0.15.0 (recommended), on `release/0.15.0`, with core's migration 0027. Gateways and discord stay 0.1.0, since neither is released yet. Messages goes to 0.5.0. It reads `private` when fxbot gives it, so its `minFxbot` stays 0.12.0. Chat rooms stays 0.7.0, which is also unreleased.
 5. **When the private bot answers in its channels** (asked the same day, after the plan): the owner picks for each channel, every message or only when called, with `/listen` and `/mentions` or the switch in its **Discord channels** (recommended). A channel picked starts at every message. About 20 lines in gateways and discord, and gateways' migration 0005.
+
+## What the build changed
+
+- **Neutral words for the bots.** The plan's copy says "she" for Eve. The app, the bots' notes, and the docs say "it", and the checks named the private bot Mira, since the stand-in Discord's stranger is "eve".
+- **The gateway contract takes `walls(list)`,** the whole list of walled places at each sync, as `main()` takes its bot, in place of the plan's `wall?(place, bot | null)` for each change. So an app that restarts, or missed a change, gets every wall again at the next sync, and a webhook isn't left behind. Gateways also syncs at once when a message comes from a place whose wall changed since, so a bot made private writes there as itself from its next message, not a minute later.
+- **Shared conversations are reconciled at each sync:** a room in a place everyone there sees is shared, a room in a walled place or one some people can't see isn't, and a room whose place the app doesn't know now stays as it was. Rooms made before the build get their mark at the first sync, as the plan's "at its start" said.
+- **A private bot's memories have no Share.** Sharing one would put what it heard behind the wall into every bot's instructions, so its memories' **Share with every bot** is gone, and `POST /api/profiles/:id/memories/:memory/share` refuses: "Mira is private, so its memories stay its own."
+- **The guard skips the owner's commands,** so `/listen` there picks a bot for a hidden channel. The owner's refused call says its line once for each channel until fxbot restarts, and anyone else's is kept as context.
+- **A private bot named in a place that isn't its own counts as not named,** so the message is read as one that names no one: it waits as context, or goes to the place's bot. The owner's `Mira, /listen` there still picks the place for Mira.
+- **A walled place stays its private bot's while the app is off for that bot:** no one answers there, and the owner's first message there says how to turn the app on for it.
+- **`offered(chat, bot)`** gets the bot, `{ id, private }`, so messages can leave a private bot's model without its tools. `offered` is new in 0.15.0, so this adds to it and breaks nothing.
+- **`chat_history`'s `of`** is in the tool's schema for every bot, and dropped, with the tool view's `changed` map, for a bot that reads no one. A bot that sends it anyway is told it reads no other bot's conversations.
+- **The Discord webhook is made once.** A reply and a sync could each make a wall's webhook at the same moment, so making one waits on the walls' changes, one at a time. One that Discord refuses leaves the app to write, and logs why.
+- **A wall's webhook deleted in Discord** is made again at the next message, and that message goes through the new one.
+- **Moving Eve takes her walls' webhooks,** which the old fxbot forgets as the file is made, so that fxbot doesn't remove them from Discord when it stops answering as her. On the new fxbot, a channel walled there for another bot keeps that bot.
+- **Chat rooms take a private bot out** each minute, before each of a room's turns, and before an edit or a call, with a note in the room. An edit that still lists it leaves it out without a word, and one that adds a private bot is refused.
+- **Fixed during the checks:** none in fxbot's code. The checks' own expectations missed that Discord shows a `#channel` a bot writes as a link, and that search results bold the matching words.
+- **The checks,** on disposable fxbots from the work branch, each with its own Postgres, data folder, key, and port, with the mock model and the stand-in Discord, which gained @everyone's role, hidden channels, and deleting a webhook:
+  - **M0,** on the code before the change: all seven rows of [Two bots today](#two-bots-today-the-holes) that a check can reach happened as the table says. herdr's row wasn't run.
+  - **M1:** migration 0027, with gateways' 0005 and discord's 0004, applied on a database made by 0.14.0 and on one made by 0.15.0 before the change, and both plugins loaded again. Each refusal of `PATCH /api/profiles/:id`, and the memory tools' refusals and views, as listed.
+  - **M2 to M4:** 77 checks, all passed, of the rows closed, the wall, calls only, the guard, the webhooks, moving Mira with her walls to a second fxbot, messages, and chat rooms.
+  - **M5:** the page in Chromium, desktop and phone, light and dark: the Private section, Reads offering only bots that aren't private, the herdr line from a stand-in plugin named herdr, the locks in the sidebar, Share gone from a private bot's memories, Ada's refusal shown in her section, the line and the **Every message** switch in Mira's **Discord channels**, Ada's channels without Mira's, and Mira's face reaching her webhook, then changing with a new look. No page errors.
+  - **Not run:** a real model (no keys here), the computers (not loaded as root), a card's buttons through the webhook (the same `put` as **Stop**, which ran), and the owner's own server.
+- **Size:** about 700 lines of code, against the plan's 360, and 80 of docs. Where it grew:
+  - Core: 204, against 130, with the profile checks, the tool views, and `chat_history`'s reads.
+  - The page: 80, against 50.
+  - Gateways: 213, against 85, with the walls' sync, the shared marks, the move's rules, and the route's refusals.
+  - Discord: 151, against 80, with the webhooks' life: made, renamed, given a new face, deleted, made again, and moved.
+  - Messages and chat rooms: 51, against 15, with taking a bot out of its rooms.
