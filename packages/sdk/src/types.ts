@@ -39,8 +39,8 @@ export type Fields = { name: string; instructions: string; model: string; provid
 // switched off.
 // `movedAt`, since 0.15.0, is when the bot moved to another fxbot, or null. A moved bot runs nothing here.
 // `private`, since 0.15.0, keeps what the bot hears to itself: it saves no team memories, and plugins keep it apart from
-// the other bots. `reads` is another bot, not a private one, whose memories and conversations in places everyone sees
-// a private bot reads, or null.
+// the other bots. `reads` is the bots, private ones too, whose memories and conversations in places everyone sees a
+// private bot reads: none for a bot that isn't private.
 export type Profile = Fields & { id: string; sessionId: string | null; preview: string | null; handoff?: string | null; busy: boolean; waiting: boolean; pinned: boolean; isDefault: boolean; teamMemories: boolean; movedAt: string | null; private: boolean; reads: string[] };
 // An update takes any field, `pinned`, `teamMemories`, `private`, and `reads`. The first bot starts pinned, and at most
 // `maxPinned` are.

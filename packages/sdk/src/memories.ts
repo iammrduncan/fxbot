@@ -152,8 +152,6 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
   const turnMessage = async (who: string, sessionId: string) =>
     (await sql<{ id: string | null }[]>`select max(id) as id from messages where profile_id = ${who} and session_id = ${sessionId} and role = 'user'`)[0]?.id ?? null;
   const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
-  // Whether the bot reads and saves the team's memories, as it does unless they're off in its settings.
-  const teamFor = async (who: string) => (await sql<{ teamMemories: boolean }[]>`select team_memories from profiles where id = ${who}`)[0]?.teamMemories !== false;
   // What a bot's memory tools reach: its name, the team's while its switch is on, whether it's private, which changes
   // none of the team's, and the bots it reads, only while it's private, by name.
   type Reach = { name: string; team: boolean; alone: boolean; reads: { id: string; name: string }[] };
@@ -287,7 +285,6 @@ export function createMemories(sql: Sql, embeddings: Embeddings) {
     tools,
     view,
     reachOf,
-    teamFor,
     get,
     save,
     // The bot's memories for its instructions, newest first, within `budget` bytes of UTF-8: the header alone when there
