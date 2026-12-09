@@ -425,13 +425,20 @@ export default async function setup(fx: PluginApi) {
       channel = await rest<Channel>("PATCH", `/channels/${channel.id}`, { name: channelName(bot.name), topic });
       guild.channels.set(channel.id, channel);
     }
-    // Its face's hash is kept, for its messages in the servers' other channels.
+    // Its face's hash is kept, for its messages in the servers' other channels. A webhook someone deleted is made again.
     const face = bot.avatar ? { avatar: `data:image/png;base64,${bot.avatar.png.toString("base64")}` } : {};
-    if (hook?.channel === channel.id) {
-      const { avatar = null } = await rest<{ avatar?: string | null }>("PATCH", `/webhooks/${hook.id}`, { name: hookName(bot.name), ...face });
-      if (hook.avatar !== avatar) await fx.sql`update webhooks set avatar = ${avatar} where bot = ${bot.id}`;
-      hook.avatar = avatar;
-    } else {
+    let kept = hook?.channel === channel.id;
+    if (hook && kept) {
+      try {
+        const { avatar = null } = await rest<{ avatar?: string | null }>("PATCH", `/webhooks/${hook.id}`, { name: hookName(bot.name), ...face });
+        if (hook.avatar !== avatar) await fx.sql`update webhooks set avatar = ${avatar} where bot = ${bot.id}`;
+        hook.avatar = avatar;
+      } catch (error) {
+        if (!refused(error, 404, 10015)) throw error;
+        kept = false;
+      }
+    }
+    if (!kept) {
       const made = await rest<{ id: string; token: string; avatar?: string | null }>("POST", `/channels/${channel.id}/webhooks`, { name: hookName(bot.name), ...face });
       await fx.secrets.set(`webhook-${made.id}`, made.token);
       if (hook) await fx.secrets.set(`webhook-${hook.id}`, null);
