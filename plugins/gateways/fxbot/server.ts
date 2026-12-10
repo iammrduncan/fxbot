@@ -407,7 +407,9 @@ export default async function setup(fx: PluginApi) {
       try {
         // fxbot's page, where the owner can open the conversation, shows it without the intro, which is for the bot.
         const shown = [`${context}${who}: ${text}`, ...replying(m), ...notes].join("\n");
-        await sendSoon(bot.id, { session: room.session, label: `${m.name} on ${g.label}`.slice(0, 80), text: words, shown, files, messageId });
+        // One that comes while the bot answers here joins that turn, as the owner's do in fxbot: a reply being written
+        // stops, and the turn goes on with it, after a tool that's running. One with an image is the next turn.
+        await sendSoon(bot.id, { session: room.session, label: `${m.name} on ${g.label}`.slice(0, 80), text: words, shown, files, messageId, steer: true });
         await fx.sql`update rooms set at = now(), last = ${m.id} where id = ${room.id}`;
         return f.nudge();
       } catch (error) {

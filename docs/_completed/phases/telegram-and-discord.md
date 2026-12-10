@@ -876,3 +876,7 @@ From the release review. Each was checked against the stand-in Discord on throwa
   - Checked with two fxbots and two apps: Ada imported into the second gets a channel of her own in its server, with its own webhook, and its Gateways has her new channel.
 - **Messages say Settings › Discord,** and Telegram's and Phone's say Settings › Telegram and Settings › Phone, where they said "Settings › Plugins › discord", a tab that's gone. See [add-ons](addons.md).
 - **Public Bot:** see [private channels](private-channels.md#fixes-before-the-release-2026-12-09).
+
+### Fixes after the release (2026-12-10)
+
+- **A message in a channel while the bot answers there joins its reply:** see [Gateways](gateways.md#fixes-after-the-release-2026-12-10).
