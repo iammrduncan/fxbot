@@ -1,6 +1,6 @@
 {
   "name": "permissions",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Decide what each bot can do on its own: ask, a reviewer model, or run everything.",
   "license": "Apache-2.0",
   "extensions": {

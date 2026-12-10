@@ -6,6 +6,7 @@ Each release of fxbot, newest first. A release that adds migrations, bumps libfx
 
 - **A message in a Discord channel while a bot answers there joins its reply** (gateways 0.1.1). As yours do in fxbot, the bot stops writing and goes on with what's new, once a tool it's running ends, so talking while it works steers it. Each message there used to wait for a turn of its own, so a few sent while it worked each got an answer after the reply ended. One with an image still waits.
 - **A page comes to a chat app as a file** (gateways 0.1.1, pages 0.5.1). A page a bot writes in a turn shown in Discord or Telegram comes as an HTML file, with its images, so everyone in a channel can open it in a browser, where it came as a line that said to open it in fxbot. What a page keeps or sends to the bot works only in fxbot. For plugins: pages offers `file(bot, id)` to a plugin that names it under `needs`.
+- **Always allow works on a long action** (permissions 0.2.1, gateways 0.1.1). On a long action, such as a script a bot writes out in one command, **Always allow** failed with a database error, and the bot waited on that call until it was stopped. Permissions' migration `0002_long_rules` keeps each rule once by its action's md5, so a rule of any length saves. A rule that can't be saved for another reason lets the call run this once, and says why. A card answered with **Always allow** in Discord or Telegram now ends "Always allowed", where it said "Allowed".
 
 ## 0.15.0 (2026-12-09)
 

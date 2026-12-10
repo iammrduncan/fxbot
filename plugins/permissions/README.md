@@ -75,9 +75,9 @@ A bot moving to another fxbot takes its mode and the calls it may always make. I
 
 ## Tables
 
-In the plugin's own schema, `plugin_permissions`, from `fxbot/migrations/0001_permissions.sql`:
+In the plugin's own schema, `plugin_permissions`, from its migrations in `fxbot/migrations/`:
 - `modes`: each bot's mode, when it has its own
-- `rules`: what **Always allow** saved
+- `rules`: what **Always allow** saved, each rule once, by its action's md5, since a long action doesn't fit an index
 - `reviewer`: the provider and model that review, when one is picked
 - `asks`: each card, kept 30 days
 
@@ -99,6 +99,7 @@ Removing the plugin drops the schema.
 | `plugin.json` | Its name, its parts, and its settings |
 | `fxbot/server.ts` | The decision, cards, the reviewer, rules, and the routes |
 | `fxbot/migrations/0001_permissions.sql` | Its four tables |
+| `fxbot/migrations/0002_long_rules.sql` | Rules unique by the action's md5, so a long one saves (0.2.1) |
 | `fxbot/page.jsx` | The card, the mode, the sidebar group, a bot's section, and the reviewer |
 | `fxbot/page.js` | `page.jsx`, built |
 | `package.json` | `"type": "module"`, for the server code |

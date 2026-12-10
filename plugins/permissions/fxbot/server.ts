@@ -142,7 +142,7 @@ export default async function setup(fx: PluginApi) {
   // so what attacked the bot can't attack this too. What the owner said to another bot counts, when fxbot quotes it.
   async function reviewNow(event: Event, input: unknown, turn: Turn) {
     const action = JSON.stringify({ tool: event.tool, input });
-    if (action.length > reviewable) return { allow: false, reason: "This action is too long to review." };
+    if (action.length > reviewable) return { allow: false, reason: "This is too long for the reviewer to check." };
     try {
       const [owner, bot, [picked]] = await Promise.all([fx.chats.ownerSaid(event.bot, 10), fx.bots.get(event.bot), fx.sql<{ provider: string; model: string }[]>`select provider, model from reviewer`]);
       const trusted = turn.from && listed(fx.settings.trusted ?? "routines").includes(turn.from) ? [`The owner saved this task, which started this turn:\n${JSON.stringify(turn.text ?? "")}`] : [];
@@ -256,7 +256,6 @@ export default async function setup(fx: PluginApi) {
       }
       return { error: "This card has closed, so that changed nothing.", status: 409 };
     }
-    if (answer === "always") await saveRule(row);
     if (answer === "deny") {
       const turn = turnOf(row.turn, row.session);
       turn.denied.add(keyOf(row.tool, row.input));
@@ -265,6 +264,14 @@ export default async function setup(fx: PluginApi) {
     held.get(row.id)?.(answer === "deny" ? { block: note ? `${said.no} They said: ${JSON.stringify(note)}` : said.no } : undefined);
     held.delete(row.id);
     tell(row);
+    // After the call goes on, so a rule that can't be saved still allows it this once, and never leaves it waiting.
+    if (answer === "always") {
+      const failed = await saveRule(row).then(() => "", (error: Error) => error.message);
+      if (failed) {
+        fx.log(`Couldn't save a rule for ${row.tool}: ${failed}`);
+        return { error: `Allowed once. The rule couldn't be saved: ${failed}`, status: 500 };
+      }
+    }
     return { ok: true };
   }
 

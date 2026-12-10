@@ -616,9 +616,10 @@ export default async function setup(fx: PluginApi) {
     if (what === "stop") return fx.chats.stop(id).then(() => "Stopping.", (error) => error.message as string);
     if (what !== "card") return "";
     const perms = fx.need<Permissions>("permissions");
+    // Before the answer, since the card hears it's ended before the answer comes back.
+    if (answer === "always") always.add(Number(id));
     const said = perms ? await perms.answer(Number(id), answer) : "Permissions isn't running.";
     if (said) return said;
-    if (answer === "always") always.add(Number(id));
     return { once: "Allowed", always: "Always allowed", deny: "Denied" }[answer] ?? "";
   }
 
