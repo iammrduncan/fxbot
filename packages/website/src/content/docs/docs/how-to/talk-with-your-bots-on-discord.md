@@ -123,6 +123,7 @@ What the wall doesn't cover:
 - **A reply to a message,** yours, a bot's, or anyone's, brings that message to the bot with yours, so "what does this mean?" comes with what "this" is.
 - **Files you send** go with your message, as in the [gateways README](https://github.com/iammrduncan/fxbot/tree/main/plugins/gateways#in-a-chat-app). Anything else becomes a line the bot reads.
 - **Files a bot saves** in the turn follow its reply, up to 20 MiB, Discord's limit. A bigger one comes as a line.
+- **A page** comes as an HTML file, so everyone in the channel can read it: open it in a browser. Its images come in it, and it loads nothing else. What a page keeps or sends to the bot works only in fxbot.
 - **Requests:** with [Permissions](/docs/how-to/choose-what-a-bot-can-do-alone/) on **Ask**, a bot's request to use a tool comes with **Allow once**, **Always allow**, and **Deny**. However you answer it, in Discord or in the app, its message loses its buttons and says how it ended. A press that changes nothing, such as one on a request already answered, says why, to you alone.
 - **A message you send while fxbot is off** comes when it's back, if it's from the last day.
 - **Your messages show in fxbot as yours,** "via Discord".
@@ -130,7 +131,7 @@ What the wall doesn't cover:
 These stay in the app:
 - A turn you start in fxbot.
 - A reply's steps, its thinking and tool calls.
-- Pages, which come as a line, since they open only in fxbot. The computer's screen, and calls.
+- The computer's screen, and calls.
 - A turn no person started, such as a routine's report, until you turn on **Send what bots do on their own** in **Settings** › **Gateways**.
 
 ## Turn it off for a while

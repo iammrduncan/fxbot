@@ -879,4 +879,4 @@ From the release review. Each was checked against the stand-in Discord on throwa
 
 ### Fixes after the release (2026-12-10)
 
-- **A message in a channel while the bot answers there joins its reply:** see [Gateways](gateways.md#fixes-after-the-release-2026-12-10).
+- **A message in a channel while the bot answers there joins its reply,** and **a page comes as a file:** see [Gateways](gateways.md#fixes-after-the-release-2026-12-10).

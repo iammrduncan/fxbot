@@ -58,13 +58,14 @@ In the main chat, a message that starts with a bot's name, such as "Ada, what's 
 - **A reply to a message** brings that message to the bot with yours, or only the part you quoted, so "what does this mean?" comes with what "this" is.
 - **Files you send:** photos, an album as one message, PDFs, and text files go with your message, as in the [gateways README](https://github.com/iammrduncan/fxbot/tree/main/plugins/gateways#in-a-chat-app). Anything else becomes a line the bot reads, and so does a file over 20 MB, which Telegram doesn't let a bot download.
 - **Files a bot saves** in the turn follow its reply, up to 50 MB. An image up to 10 MB comes as a photo.
+- **A page** comes as an HTML file: open it in a browser. Its images come in it, and it loads nothing else. What a page keeps or sends to the bot works only in fxbot.
 - **Requests:** with [Permissions](/docs/how-to/choose-what-a-bot-can-do-alone/) on **Ask**, a bot's request to use a tool comes with **Allow once**, **Always allow**, and **Deny**. However you answer it, in Telegram or in the app, its message loses its buttons and says how it ended.
 - **Your messages show in fxbot as yours,** "via Telegram".
 
 These stay in the app:
 - A turn you start in fxbot.
 - A reply's steps, its thinking and tool calls.
-- Pages, which come as a line, since they open only in fxbot. The computer's screen, and calls.
+- The computer's screen, and calls.
 - A turn no person started, such as a routine's report, until you turn on **Send what bots do on their own** in **Settings** › **Gateways**.
 
 ## Turn it off for a while

@@ -10,6 +10,7 @@ import type { Button, Earlier, Gateway, Got } from "./gateway.ts";
 type Line = { type: string; messageId?: string; id?: string; from?: string; via?: string; delta?: string; stopReason?: string; error?: { message: string }; cursor?: number; epoch?: number; sessionId?: string; name?: string; input?: unknown; inputPreview?: string; isError?: boolean };
 type Ask = { id: number; bot: string; turn: string; tool: string; action: string; always: string; reason: string; state: string };
 type Permissions = { asks(bot?: string): Promise<Ask[]>; answer(id: number, answer: string): Promise<string | null>; on(listener: (ask: Ask) => void): () => void };
+type Pages = { file?(bot: string, id: string): Promise<{ name: string; type: string; bytes: Buffer } | null> };
 type Place = { gateway: string; bot: string; place: string; name: string; look: string | null };
 type Face = { look: string; png: Buffer; jpg: Buffer };
 // A bot's conversation in a place others are in, such as a server's channel, apart from its own chat.
@@ -992,20 +993,31 @@ export default async function setup(fx: PluginApi) {
     const opener = fences.at(-1)!.trim();
     return [`${head}\n${/^[`~]+/.exec(opener)![0]}`, `${opener}\n${text.slice(cut)}`];
   }
-  // The files a bot saved in the turn, in each place that showed it: a page as a line, since it shows only in fxbot,
-  // and a file past the app's limit too.
+  // The files a bot saved in the turn, in each place that showed it. A page goes as a file to open in a browser, as
+  // pages makes it, so everyone there can read it, or else as a line, as does a file past the app's limit.
   async function files(views: View[], session: string) {
     const bot = views[0].bot;
     const since = Math.min(...views.map((v) => v.since));
     const saved = (await fx.library.list(bot.id, session)).filter((item) => item.origin !== "uploaded" && new Date(item.savedAt).getTime() >= since).reverse();
-    for (const item of saved)
+    for (const item of saved) {
+      const page =
+        item.type === "text/html"
+          ? await Promise.resolve()
+              .then(() => fx.need<Pages>("pages")?.file?.(bot.id, item.id) ?? null)
+              .catch((error) => (fx.log(`Pages couldn't make ${item.name} a file: ${error.message}`), null))
+          : null;
       for (const v of views) {
         const g = running().get(v.gateway);
         if (!g) continue;
-        if (item.type === "text/html") await say(g, v.place, `${bot.name} made a page, “${item.name.replace(/\.html$/, "")}”. Open it in fxbot.`);
+        const as = v.room ? { id: bot.id, name: bot.name } : undefined;
+        const title = item.name.replace(/\.html$/, "");
+        if (page && page.bytes.length <= g.fileMax)
+          await g.file(v.place, page, `${v.named ? `${bot.name} made a page` : "A page"}, “${title}”. Open the file in a browser to read it.`, as).catch((error) => say(g, v.place, `Couldn't send ${item.name}: ${error.message}`));
+        else if (item.type === "text/html") await say(g, v.place, `${bot.name} made a page, “${title}”. Open it in fxbot.`);
         else if (item.size > g.fileMax) await say(g, v.place, `${item.name} is too big for ${g.label}. It's in ${bot.name}'s library.`);
-        else await g.file(v.place, await fx.library.read(bot.id, item.id), v.named ? bot.name : undefined, v.room ? { id: bot.id, name: bot.name } : undefined).catch((error) => say(g, v.place, `Couldn't send ${item.name}: ${error.message}`));
+        else await g.file(v.place, await fx.library.read(bot.id, item.id), v.named ? bot.name : undefined, as).catch((error) => say(g, v.place, `Couldn't send ${item.name}: ${error.message}`));
       }
+    }
   }
 
   // Cards. With permissions added, each card of a turn shown in an app goes there with its buttons, and when it ends

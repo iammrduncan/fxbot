@@ -10,7 +10,7 @@
       "page": "./fxbot/page.js",
       "css": "./fxbot/page.css",
       "migrations": "./fxbot/migrations",
-      "needs": { "permissions": { "optional": true } },
+      "needs": { "permissions": { "optional": true }, "pages": { "optional": true } },
       "settings": [
         { "name": "own", "description": "Send what bots do on their own, such as a routine's report, to their chats in chat apps", "default": "off", "options": [
           { "value": "off", "label": "Off" },

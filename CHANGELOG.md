@@ -5,6 +5,7 @@ Each release of fxbot, newest first. A release that adds migrations, bumps libfx
 ## Unreleased
 
 - **A message in a Discord channel while a bot answers there joins its reply** (gateways 0.1.1). As yours do in fxbot, the bot stops writing and goes on with what's new, once a tool it's running ends, so talking while it works steers it. Each message there used to wait for a turn of its own, so a few sent while it worked each got an answer after the reply ended. One with an image still waits.
+- **A page comes to a chat app as a file** (gateways 0.1.1, pages 0.5.1). A page a bot writes in a turn shown in Discord or Telegram comes as an HTML file, with its images, so everyone in a channel can open it in a browser, where it came as a line that said to open it in fxbot. What a page keeps or sends to the bot works only in fxbot. For plugins: pages offers `file(bot, id)` to a plugin that names it under `needs`.
 
 ## 0.15.0 (2026-12-09)
 

@@ -5,6 +5,7 @@ A plugin for [fxbot](https://fxbot.sh): a bot writes something to keep, and you 
 - **In the chat,** a card with the page's title and **Open**, and a sentence from the bot.
 - **To read,** the page opens beside the chat, so you keep talking to the bot while you read, and covers it on a phone. It fills the screen at `/pages/<id>`. Either way it has **Copy**, **Print**, and **Delete**.
 - **In the library,** under **Documents**, where **Open page** opens it. A bot finds pages with `library_search`, and reads them with `library_read`.
+- **In a chat app,** with gateways, an HTML page comes as a file to open in a browser, with its images. Its data and what it keeps stay in fxbot.
 - **Every version,** one for each turn. Pick one on the page, and **Restore** makes it the newest.
 - **Ticks that stay.** A task list has boxes you tick, and the bot sees them.
 - **A page that remembers.** An HTML page saves what you do on it, and a bot sends it numbers without rewriting it.
@@ -79,6 +80,16 @@ Every check is on the reader's side, and a page's id and version come from the r
 **Data needs your approval.** A page with code can send what it holds elsewhere, so a bot's data reaches one only if you approved that page's exact text. `pages_data` on a page you haven't approved keeps the value waiting, and a bar on the page asks you. **Allow** approves that text, and the value arrives, with nothing to run again. New text asks again.
 
 **What a page says** goes to the bot's own chat only when you press **Send**, marked as from the page. It's a plugin's turn, not your word, so a risky tool still asks. Text that starts with `/` is refused, and so is text over 4,000 characters.
+
+## For other plugins
+
+Since 0.5.1, pages offers a page as a file to other plugins, such as gateways, which name it under `needs` and read it with `fx.need("pages")`:
+
+```ts
+file(bot: string, id: string): Promise<{ name: string; type: "text/html"; bytes: Buffer } | null>;
+```
+
+It's the bot's HTML page `id`, at its newest version, as a document that opens alone in a browser: a charset, the frame's rules as a meta tag (those a meta tag can set), the shim, whose `fxpage` calls answer that the page can't reach fxbot, and the page, with its `library:<id>` images embedded. Null for a Markdown page, another bot's, or anything that isn't a page.
 
 ## Moving a bot
 

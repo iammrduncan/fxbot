@@ -40,6 +40,9 @@ const shell = {
 };
 // First in the document, so a page's text can't get ahead of it. A doctype of its own keeps the page out of quirks mode.
 const shim = `<!doctype html><script>${readFileSync(new URL("shim.js", import.meta.url), "utf8")}</script>`;
+// A page as a file, for a chat app, opened alone in a browser: its charset first, the frame's rules but those a meta tag
+// can't set, then the shim, whose calls then say the page can't reach fxbot.
+const alone = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${frame["content-security-policy"].replace(/; frame-ancestors 'self'; sandbox allow-scripts$/, "")}">${shim.slice("<!doctype html>".length)}`;
 
 const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 const idOf = (value: unknown) => String(value ?? "").trim().replace(/^library:/, "");
@@ -254,16 +257,29 @@ export default async function setup(fx: PluginApi) {
   });
 
   // Only the bot's own images, so a page can't show what another bot keeps.
+  async function embedded(bot: string, text: string) {
+    for (const image of new Set([...text.matchAll(/library:([0-9a-f]{12})/g)].map((match) => match[1]))) {
+      const item = await fx.library.read(bot, image).catch(() => null);
+      if (item?.type.startsWith("image/")) text = text.replaceAll(`library:${image}`, `data:${item.type};base64,${item.bytes.toString("base64")}`);
+    }
+    return text;
+  }
   fx.route("GET", "/:id/versions/:n/frame", async (_request, { id, n }) => {
     const row = await version(id, n);
     if (row?.type !== html) return gone();
     const [{ bot }] = await fx.sql<{ bot: string }[]>`select bot from pages where id = ${id}`;
-    let body = row.text;
-    for (const image of new Set([...body.matchAll(/library:([0-9a-f]{12})/g)].map((match) => match[1]))) {
-      const item = await fx.library.read(bot, image).catch(() => null);
-      if (item?.type.startsWith("image/")) body = body.replaceAll(`library:${image}`, `data:${item.type};base64,${item.bytes.toString("base64")}`);
-    }
-    return new Response(shim + body, { headers: frame });
+    return new Response(shim + (await embedded(bot, row.text)), { headers: frame });
+  });
+
+  // For a plugin that names pages under its needs, such as gateways: a bot's HTML page, its newest version, as a file
+  // that opens alone in a browser, with its images. Its data and what it keeps stay in fxbot. Null for anything else.
+  fx.provide({
+    async file(bot: string, id: string) {
+      const [page] = await fx.sql<{ bot: string }[]>`select bot from pages where id = ${String(id)}`;
+      const last = page?.bot === bot ? await newest(String(id)) : undefined;
+      if (last?.type !== html) return null;
+      return { name: nameOf(last.title, html), type: html, bytes: Buffer.from(alone + (await embedded(bot, last.text))) };
+    },
   });
 
   fx.route("GET", "/:id/versions/:n/shell", async (_request, { id, n }) => ((await version(id, n))?.type === html ? new Response(shell.body, { headers: shell.headers }) : gone()));
