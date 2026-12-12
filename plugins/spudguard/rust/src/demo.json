@@ -1,0 +1,148 @@
+{
+  "generated_at": 1893542400,
+  "offline_only": true,
+  "health": { "status": "current" },
+  "collector_status": "current",
+  "windows": { "away": false, "maintenance": false, "quiet_hours": true },
+  "open_cases": { "low": 0, "medium": 1, "high": 1, "critical": 0 },
+  "backups": { "status": "integrity_verified", "age_seconds": 3600, "verified": true, "confidence": "independent_custody" },
+  "resources": { "threads": 4, "ram_bytes": 4294967296 },
+  "recording_gaps": 1,
+  "sensors": [
+    {
+      "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "label": "Gallery",
+      "status": "online",
+      "cpu_millicores": 112,
+      "cpu_budget_millicores": 500,
+      "rss_bytes": 20100000,
+      "rss_target_bytes": 32000000,
+      "rss_ceiling_bytes": 40000000,
+      "used_mib": 1280,
+      "cap_mib": 5120,
+      "fill_percent": 25,
+      "segments": 80,
+      "mode": "overwrite_oldest",
+      "state": "recording",
+      "last_audit_status": "clean",
+      "last_audit_findings": 0
+    },
+    {
+      "device": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "label": "Workshop",
+      "status": "online",
+      "cpu_millicores": 375,
+      "cpu_budget_millicores": 500,
+      "rss_bytes": 29900000,
+      "rss_target_bytes": 32000000,
+      "rss_ceiling_bytes": 40000000,
+      "used_mib": 3840,
+      "cap_mib": 5120,
+      "fill_percent": 75,
+      "segments": 240,
+      "mode": "retain_until_clear",
+      "state": "recording",
+      "last_audit_status": "findings",
+      "last_audit_findings": 1
+    },
+    {
+      "device": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "label": "Studio",
+      "status": "stale",
+      "used_mib": 2048,
+      "cap_mib": 2048,
+      "fill_percent": 100,
+      "segments": 128,
+      "mode": "retain_until_clear",
+      "state": "full",
+      "last_audit_status": "clean",
+      "last_audit_findings": 0
+    }
+  ],
+  "last_audit": {
+    "audit_id": "audit-0000000000000001",
+    "device": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "trigger_kind": "quiet_day_auto",
+    "utc_day": "2030-01-01",
+    "status": "findings",
+    "findings": 1,
+    "chain_ok": true,
+    "created_ms": 1893534000000,
+    "completed_ms": 1893534025000
+  },
+  "brief": {
+    "utc_day": "2030-01-01",
+    "summary": "Two cases need review. A quiet-day inspection found one unusual sign-in. Studio stopped reporting after its recording space filled.",
+    "needs_a_person": { "count": 2, "complete": true },
+    "what_happened": { "sensor_gaps": { "total": 1, "partial": false } }
+  },
+  "network_summary": {
+    "utc_day": "2030-01-01",
+    "status": "daily",
+    "flows": 1860,
+    "bytes": 94820000,
+    "categories": [
+      { "category": "Web", "count": 1420 },
+      { "category": "Name resolution", "count": 380 },
+      { "category": "Other", "count": 60 }
+    ],
+    "omitted_records": 0,
+    "slots_missing": 0
+  },
+  "cases": [
+    {
+      "event_id": "evt-demo-1",
+      "state": "needs_review",
+      "detector_severity": "high",
+      "description": "An unusual sign-in was followed by a startup change."
+    },
+    {
+      "event_id": "evt-demo-2",
+      "state": "incomplete",
+      "detector_severity": "medium",
+      "description": "Studio stopped reporting after a recording gap."
+    }
+  ],
+  "case_details": [
+    {
+      "event": {
+        "event_id": "evt-demo-1",
+        "detector_severity": "high",
+        "observed_at": 1893532450,
+        "signature_id": "demo-change",
+        "category": "Unexpected persistence",
+        "signature": "An unusual sign-in was followed by a startup change."
+      },
+      "state": "needs_review",
+      "context": { "created": 1893534025, "updated": 1893534100 },
+      "timeline": [
+        { "at": 1893532450, "text": "A new sign-in appeared outside the usual hours." },
+        { "at": 1893532480, "text": "The sensor reported an unexpected change to startup settings." },
+        { "at": 1893534025, "text": "A quiet-day inspection linked the two observations." }
+      ],
+      "model_generated_untrusted": {
+        "status": "suspicious",
+        "reason": "Two related events",
+        "summary_untrusted": "The timing warrants review. A planned update could explain both events.",
+        "evidence_ids": ["F1", "F2"],
+        "proposal_decisions": [{ "status": "proposed", "reason": "Confirm the update with the owner." }]
+      }
+    },
+    {
+      "event": {
+        "event_id": "evt-demo-2",
+        "detector_severity": "medium",
+        "observed_at": 1893535000,
+        "category": "Recording gap",
+        "signature_id": "demo-gap",
+        "signature": "Studio stopped reporting after a recording gap."
+      },
+      "state": "incomplete",
+      "context": { "created": 1893535100, "updated": 1893535200 },
+      "model_generated_untrusted": {
+        "status": "insufficient_evidence",
+        "summary_untrusted": "The sensor has no recent records. A gap cannot show that the period was quiet."
+      }
+    }
+  ]
+}

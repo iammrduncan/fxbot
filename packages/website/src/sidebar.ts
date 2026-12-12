@@ -46,6 +46,7 @@ export const topics: Topic[] = [
           { slug: "how-to/let-bots-work-together", label: "Let bots work together" },
           { slug: "how-to/hand-work-to-subagents", label: "Hand work to subagents" },
           { slug: "how-to/work-with-herdr-agents", label: "Work with your herdr agents" },
+          { slug: "how-to/connect-spudguard", label: "Connect SpudGuard" },
           { slug: "how-to/talk-with-your-bots-on-telegram", label: "Talk with your bots on Telegram" },
           { slug: "how-to/talk-with-your-bots-on-discord", label: "Talk with your bots on Discord" },
           { slug: "how-to/talk-with-a-bot-on-the-phone", label: "Talk with a bot on the phone" },
