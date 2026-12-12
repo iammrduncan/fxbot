@@ -60,6 +60,14 @@
       "docs": "/docs/how-to/work-with-herdr-agents/"
     },
     {
+      "name": "spudguard",
+      "description": "Check SpudGuard sensors, cases and Black-Box recordings with your bots. Read-only by default, with optional inspection requests and advisory notes. Bots can't approve or run containment.",
+      "note": "Needs the spudguard-fxbot helper or a private socket to it. Try the demo before connecting a live fleet.",
+      "repo": "iammrduncan/fxbot",
+      "path": "plugins/spudguard",
+      "docs": "/docs/how-to/connect-spudguard/"
+    },
+    {
       "name": "phone",
       "description": "Talk with a bot by voice, in the app or on your phone, and cut in whenever you like. A call is a side conversation: the bot works in the background while you talk, and its summary lands in its chat. In a chat room, it calls all its bots. Voice providers are logins: ElevenLabs, Deepgram, one you have, a speech server on your machine, or your browser's own speech.",
       "note": "A call needs a voice, picked in its tab. Call me needs a carrier plugin, such as phone-signalwire, and your own number confirmed there.",

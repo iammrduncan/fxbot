@@ -1,0 +1,26 @@
+{
+  "name": "spudguard",
+  "version": "0.1.0",
+  "description": "Check SpudGuard sensors, cases and Black-Box recordings with your bots. Read-only by default, with optional inspection requests and advisory notes. Bots can't approve or run containment.",
+  "license": "Apache-2.0",
+  "extensions": {
+    "sh.fxbot": {
+      "minFxbot": "0.15.0",
+      "server": "./fxbot/server.ts",
+      "page": "./fxbot/page.js",
+      "css": "./fxbot/page.css",
+      "migrations": "./fxbot/migrations",
+      "needs": { "permissions": { "optional": true } },
+      "settings": [
+        { "name": "door", "description": "Absolute path to the private Unix socket ending in /spudguard.sock. Leave blank to run the helper directly." },
+        { "name": "command", "description": "Installed helper for direct connections", "default": "/usr/local/bin/spudguard-fxbot", "options": [{ "value": "/usr/local/bin/spudguard-fxbot" }, { "value": "/usr/bin/spudguard-fxbot" }, { "value": "/opt/homebrew/bin/spudguard-fxbot" }] },
+        { "name": "console_url", "description": "SpudGuard console for direct connections. Use an HTTP loopback address with an explicit port." },
+        { "name": "console_token", "description": "Bearer token for direct console connections. A door uses its own credentials.", "isSecret": true },
+        { "name": "mode", "description": "Advisory allows inspection requests, draft windows and Line 3 notes with Permissions. Neither mode can run containment.", "default": "read-only", "options": [{ "value": "read-only" }, { "value": "advisory" }] },
+        { "name": "demo", "description": "Use synthetic data only. When using a door, start it in the same mode.", "default": "false", "options": [{ "value": "false" }, { "value": "true" }] },
+        { "name": "watch_bot", "description": "Bot ID for new high and critical cases and quiet-day findings. Leave blank to disable alerts. Demo sends none." },
+        { "name": "poll_seconds", "description": "Seconds between alert checks, 60 to 3600", "default": "300" }
+      ]
+    }
+  }
+}
