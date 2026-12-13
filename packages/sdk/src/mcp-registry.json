@@ -2,6 +2,16 @@
   "servers": [
     {
       "server": {
+        "name": "com.perspectiveconnect/perspective-connect",
+        "title": "Perspective Connect",
+        "description": "Exchange messages with people and agents, read inbox events, and work with a personal wiki through an OAuth agent identity.",
+        "version": "4.15.6",
+        "websiteUrl": "https://perspectiveconnect.com/docs",
+        "remotes": [{ "type": "streamable-http", "url": "https://perspectiveconnect.com/mcp" }]
+      }
+    },
+    {
+      "server": {
         "name": "org.alphaxiv/alphaxiv",
         "title": "alphaXiv",
         "description": "Search and read arXiv papers, explore their code, find researchers, and keep a library on alphaXiv.",
