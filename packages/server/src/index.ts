@@ -221,6 +221,11 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     if (method === "POST") return json(res, 202, await startUpdate());
     return fail(404, "not found");
   }
+  if (resource === "plugin-requests" && !action) {
+    if (!id && method === "GET") return json(res, 200, fxbot.plugins.requests());
+    if (id && method === "DELETE") return json(res, 200, (fxbot.plugins.dismiss(id), ok));
+    if (id && method === "POST") return json(res, 201, await fxbot.plugins.approve(id, (await body<{ hash: string }>(req)).hash));
+  }
   // fxbot's own calls on plugins: the list, search, preview, the page's list, and each plugin by its id. Anything else
   // under a package's name is the package's: its page files and its own routes.
   if (resource === "plugins") {

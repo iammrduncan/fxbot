@@ -389,6 +389,7 @@ export type PackagePreview = {
 // fxbot's docs, a path on fxbot.sh, since 0.9.0.
 export type PackageCard = { kind: "package"; name: string; iconKey: string; description: string; ref: string; from: "fxbot"; note?: string; docs?: string };
 // `essentials` is the pack fxbot recommends, by name, in the order to add them, whatever the search matched.
+export type PluginRequest = { id: string; bot: string; card: PackageCard | SkillCard | McpCard; expires: number };
 export type PackageSearch = { cards: PackageCard[]; essentials: string[] };
 // What the page loads for a running plugin: its page code and its CSS, by URL.
 export type PluginPage = { name: string; iconKey: string; version: string; page?: string; css?: string };

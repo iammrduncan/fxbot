@@ -3,6 +3,7 @@ import type {
   BotSkill,
   McpPreview,
   PluginRef,
+  PluginRequest,
   McpSearch,
   PluginSecrets,
   Catalog,
@@ -335,6 +336,9 @@ export function createClient({ baseUrl = "", onVersion }: ClientOptions = {}) {
     // Plugins: MCP servers, skills, and packages. Preview one, then add it with the preview's hash. Header values and an OAuth
     // client go to the server once and never come back.
     plugins: {
+      requests: () => call<PluginRequest[]>("/plugin-requests"),
+      dismiss: (id: string) => call<void>(`/plugin-requests/${id}`, "DELETE"),
+      approve: (id: string, hash: string) => call<Plugin>(`/plugin-requests/${id}`, "POST", { hash }),
       list: () => call<Plugin[]>("/plugins"),
       preview: <R extends PluginRef>(ref: R) => call<R extends SkillRef ? SkillPreview : R extends RepoRef ? PackagePreview : McpPreview>("/plugins/preview", "POST", { ref }),
       add: (ref: PluginRef, hash: string) => call<Plugin>("/plugins", "POST", { ref, hash }),

@@ -120,7 +120,7 @@ const Manual = () => <p className="text-sm text-muted-foreground">Only called by
 
 // A skill's page, from its repository's current commit, and the consent to add it. Nothing is saved before Add, and a
 // skill that changed since is shown again.
-export function SkillDialog({ card, onAdded, onClose }: { card: SkillCard; onAdded: (addon: Plugin) => void; onClose: () => void }) {
+export function SkillDialog({ card, request, onAdded, onClose }: { request?: string; card: SkillCard; onAdded: (addon: Plugin) => void; onClose: () => void }) {
   const [page, setPage] = useState<SkillPreview | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -132,7 +132,7 @@ export function SkillDialog({ card, onAdded, onClose }: { card: SkillCard; onAdd
     setBusy(true);
     setError("");
     try {
-      onAdded(await client.plugins.add(ref, page!.hash));
+      onAdded(await (request ? client.plugins.approve(request, page!.hash) : client.plugins.add(ref, page!.hash)));
     } catch (e) {
       setError((e as Error).message);
       if ((e as Error).message.includes("changed since")) await look();

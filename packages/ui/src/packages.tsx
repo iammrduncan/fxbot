@@ -155,11 +155,13 @@ function Contents({ page, added = false }: { page: PackagePreview; added?: boole
 // in place of Add.
 export function PluginDialog({
   target,
+  request,
   installed,
   onAdded,
   onClose,
 }: {
   target: PluginTarget;
+  request?: string;
   installed?: { id: string; onSettings: () => void };
   onAdded?: (addon: Plugin) => void;
   onClose: () => void;
@@ -175,7 +177,7 @@ export function PluginDialog({
     setBusy(true);
     setError("");
     try {
-      onAdded?.(await client.plugins.add(ref, page!.hash));
+      onAdded?.(await (request ? client.plugins.approve(request, page!.hash) : client.plugins.add(ref, page!.hash)));
     } catch (e) {
       setError((e as Error).message);
       if ((e as Error).message.includes("changed since")) await look();
