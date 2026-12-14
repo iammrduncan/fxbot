@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { pluginReaches, type Plugin, type McpCard, type PluginMark, type McpPreview, type McpPlugin, type OAuthAttempt, type OAuthStatus, type PackagePlugin, type Profile, type SkillCard } from "@fxbot/sdk/client";
+import { pluginReaches, type Plugin, type PluginRequest, type McpCard, type PluginMark, type McpPreview, type McpPlugin, type OAuthAttempt, type OAuthStatus, type PackagePlugin, type Profile, type SkillCard } from "@fxbot/sdk/client";
 import { AddressDialog, bearer, EntryDialog, heading, hint, hostOf, Information, InstalledServer, label, Results, signsIn, useSearch } from "./mcp-add.tsx";
 import { PluginIcon } from "./plugin-icon.tsx";
 import { Blob } from "./blob.tsx";
@@ -95,6 +95,15 @@ export function useInstalled() {
 // adds a server by address or a package from GitHub.
 export function PluginsPage({ profiles }: { profiles: Profile[] | null }) {
   const { addons, setAddons, error, setError, load, replace, owned } = useInstalled();
+  const [requests, setRequests] = useState<PluginRequest[]>([]);
+  const [review, setReview] = useState<PluginRequest | null>(null);
+  useEffect(() => {
+    const refresh = () => void client.plugins.requests().then(setRequests, (e: Error) => setError(e.message));
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
+  const forget = (id: string) => setRequests(all => all.filter(r => r.id !== id));
   const [unvetted, setUnvetted] = useState(false);
   const [asked, setAsked] = useState(0);
   const [query, setQuery] = useState("");
@@ -145,6 +154,8 @@ export function PluginsPage({ profiles }: { profiles: Profile[] | null }) {
   const publicServers = { ...search, result: search.result && { ...search.result, cards: search.result.cards.filter((c) => c.from !== "fxbot") } };
   const publicSkills = { ...skillSearch, result: skillSearch.result && { ...skillSearch.result, cards: skillSearch.result.cards.filter((c) => c.from !== "fxbot") } };
   const onAdded = (addon: Plugin, error = "") => {
+    if (review) forget(review.id);
+    setReview(null);
     setEntry(null);
     setSkill(null);
     setPlugin(null);
@@ -164,6 +175,19 @@ export function PluginsPage({ profiles }: { profiles: Profile[] | null }) {
       </header>
       <main className="flex flex-1 flex-col overflow-y-auto px-4 pb-6">
         <div className="mx-auto grid w-full max-w-xl gap-3">
+          {requests.map(request => {
+            const { id, bot, card, expires } = request;
+            return expires > Date.now() && (
+              <section key={id} className="grid gap-2 rounded-lg border p-3">
+                <h2 className={heading}>{profiles?.find(p => p.id === bot)?.name ?? "A bot"} requested {card.name}</h2>
+                <p className={hint}>Adding this {card.kind === "mcp" ? "MCP server" : card.kind} makes it available to all bots by default. Review before adding.</p>
+                <div className="flex gap-2">
+                  <Button onClick={() => setReview(request)} aria-label={`Review ${card.name}`}>Review</Button>
+                  <Button variant="outline" onClick={() => void client.plugins.dismiss(id).then(() => forget(id), (e: Error) => setError(e.message))} aria-label={`Dismiss ${card.name}`}>Dismiss</Button>
+                </div>
+              </section>
+            );
+          })}
           <div className="relative">
             <SearchIcon className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
             <Input enterKeyHint="search" aria-label="Search plugins" placeholder="Search plugins" className="pl-8" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -293,6 +317,9 @@ export function PluginsPage({ profiles }: { profiles: Profile[] | null }) {
           )}
         </div>
       </main>
+      {review?.card.kind === "package" && <PluginDialog request={review.id} target={{ ...review.card, from: "fxbot" }} onAdded={onAdded} onClose={() => setReview(null)} />}
+      {review?.card.kind === "skill" && <SkillDialog request={review.id} card={review.card} onAdded={onAdded} onClose={() => setReview(null)} />}
+      {review?.card.kind === "mcp" && <EntryDialog request={review.id} card={review.card} onAdded={onAdded} onClose={() => setReview(null)} />}
       {entry && <EntryDialog card={entry} onAdded={onAdded} onClose={() => setEntry(null)} />}
       {skill && <SkillDialog card={skill} onAdded={onAdded} onClose={() => setSkill(null)} />}
       {byAddress && <AddressDialog onAdded={onAdded} onClose={() => setByAddress(false)} />}

@@ -1,4 +1,5 @@
 import type { FxAgentTool, FxResumeTurn, FxSessionPromptInput, FxTurn } from "libfx";
+import { pluginTools } from "./plugin-tools.ts";
 import { createArchives } from "./archive.ts";
 import type { ToolView } from "./bot-tools.ts";
 import { createEmbeddings, type EmbeddingSettings } from "./embeddings.ts";
@@ -379,10 +380,13 @@ export async function createFxbot(options: FxbotOptions) {
       return answer;
     } };
   };
+  const addPlugin = async (ref: PluginRef, hash: string) => (await allowed(ref), isRepo(ref) ? packages.add(ref, hash) : isSkill(ref) ? skills.add(ref, hash) : mcp.add(ref, hash));
+  const discovery = pluginTools(registry, async () => [...await mcp.list(), ...skills.list(), ...packages.list()], addPlugin);
+  // A request only stages a catalog card. Only the owner can approve it in Plugins.
   // fxbot's own tools are safe: they read, or write the bot's own notes. An MCP tool never is: a server's readOnlyHint is
   // its own word, and a read can carry data out in its query.
   const toolsNow = async () =>
-    [...[history.tool, ...memories.tools, ...library.tools, ...(skills.any() ? [skills.tool] : [])].map((tool) => packages.wrap(tool, true)), ...(await mcp.tools()).map((tool) => packages.wrap(tool)), ...packages.tools()].map(keepAnswer);
+    [...[history.tool, discovery.search, discovery.install, ...memories.tools, ...library.tools, ...(skills.any() ? [skills.tool] : [])].map((tool) => packages.wrap(tool, true)), ...(await mcp.tools()).map((tool) => packages.wrap(tool)), ...packages.tools()].map(keepAnswer);
   // The bot each session is for, and its chat: "own", the bot's own, or the plugin that started it. So its model is sent
   // that bot's tools alone, and only those offered there. Each session is opened for its bot below, and one a restart
   // left running is found by its row, as is one of the bot's own chats that ended.
@@ -1711,7 +1715,10 @@ export async function createFxbot(options: FxbotOptions) {
         return registry.search(q, { ...options, vetted: only });
       },
       preview: async (ref: PluginRef) => (await allowed(ref), isRepo(ref) ? packages.preview(ref) : isSkill(ref) ? skills.preview(ref) : mcp.preview(ref)),
-      add: async (ref: PluginRef, hash: string) => (await allowed(ref), isRepo(ref) ? packages.add(ref, hash) : isSkill(ref) ? skills.add(ref, hash) : mcp.add(ref, hash)),
+      add: addPlugin,
+      requests: discovery.requests,
+      dismiss: discovery.dismiss,
+      approve: discovery.approve,
       update: (id: string, hash: unknown) => (packages.has(id) ? packages.update(id, hash) : skills.has(id) ? skills.update(id, hash) : mcp.update(id, hash)),
       change: (id: string, input: { enabled?: boolean; bots?: "all" | "each"; allowed?: string[] }) =>
         packages.has(id) ? packages.change(id, input) : skills.has(id) ? skills.change(id, input) : mcp.change(id, input),

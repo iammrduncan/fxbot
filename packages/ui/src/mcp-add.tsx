@@ -198,7 +198,7 @@ export function InstalledServer({ addon, onSettings, onClose }: { addon: McpPlug
 
 // A registry entry's page, and the consent to add it. It looks at the server first; nothing is saved before Add, and
 // an entry that changed since is shown again.
-export function EntryDialog({ card, onAdded, onClose }: { card: McpCard; onAdded: (addon: Plugin, error?: string) => void; onClose: () => void }) {
+export function EntryDialog({ card, request, onAdded, onClose }: { request?: string; card: McpCard; onAdded: (addon: Plugin, error?: string) => void; onClose: () => void }) {
   const [allowLocal, setAllowLocal] = useState(false);
   const [page, setPage] = useState<McpPreview | null>(null);
   const [error, setError] = useState("");
@@ -214,7 +214,7 @@ export function EntryDialog({ card, onAdded, onClose }: { card: McpCard; onAdded
     setError("");
     try {
       const headers = checkedHeaders(Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()).map(([name, value]) => [name, name === "Authorization" ? bearer(value) : value.trim()])));
-      const addon = await client.plugins.add(ref, page!.hash);
+      const addon = await (request ? client.plugins.approve(request, page!.hash) : client.plugins.add(ref, page!.hash));
       try {
         onAdded(Object.keys(headers).length ? await client.plugins.setSecrets(addon.id, { headers }) : addon);
       } catch (e) {
