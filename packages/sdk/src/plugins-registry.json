@@ -149,5 +149,12 @@
       "docs": "/docs/how-to/talk-with-your-bots-on-discord/"
     }
   ],
-  "listed": []
+  "listed": [
+    {
+      "name": "listing-check-test",
+      "description": "A test listing for the listings check. It points at a repository that doesn't exist, so the check fails.",
+      "repo": "shadowcodex/no-such-fxbot-plugin",
+      "by": "shadowcodex"
+    }
+  ]
 }
