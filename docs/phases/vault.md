@@ -7,7 +7,7 @@ A vault of the owner's logins, cards, contact details, and API keys that bots us
 - **Secure forms:** when a bot needs a login, a card, or a key it doesn't have, it asks with a form in its chat in the app. The owner types into the form, and it goes into the vault or the page, never to the bot's model. In Telegram or Discord, the bot says the form is waiting in fxbot. A value typed in a chat app is never taken as an answer.
 - **Cards ask every time:** each card fill shows a card naming the card and the site, as Permissions' cards do, in the app and in chat apps.
 
-Status: planned on 2026-12-17 at the owner's word, not built. Researched the same day against fxbot's `release/0.17.0` at `05b97e1`, the references in the [research directive](../research-directive.md), and others (dated below).
+Status: planned on 2026-12-17 at the owner's word, with its [open questions](#5-open-questions) decided the same day, not built. Researched the same day against fxbot's `release/0.17.0` at `05b97e1`, the references in the [research directive](../research-directive.md), and others (dated below).
 
 ## What the owner asked
 
@@ -176,16 +176,16 @@ Read on 2026-12-17.
   - **Add**, with a form for each kind.
   - **Edit:** a plain field shows as it is. A secret one shows "Set. Type to replace it.", and a card shows its last four digits.
   - **Remove.**
-- **A bot's settings › Vault:** each item with a switch for this bot. A new item is for every bot unless the owner picks some.
+- **A bot's settings › Vault:** each item with a switch for this bot. An item saved from a bot's form is for that bot alone. One added in Settings is for the bots picked there, every bot at first.
 - **A secure form,** in the chat of the bot that asked: see [Secure forms](#secure-forms).
 
 ### Items
 
-Four kinds, each with a name, an optional **hint** the bot reads ("for work purchases"), and the bots it's for.
+Four kinds, each with a name, an optional **hint** the bot reads ("for work purchases"), and the bots it's for. Contact details are plain: bots read them, as Grok Bot's and Hermes's do. A login keeps no key for two-step codes: a bot asks for each code with a form.
 
 | Kind | Plain: the bot may read it | Secret: fxbot types it, the bot never reads it |
 | --- | --- | --- |
-| Login | its sites, such as `https://github.com`, and the username | the password, and a one-time code key, if the owner adds one (open question 4) |
+| Login | its sites, such as `https://github.com`, and the username | the password |
 | Card | name on card, last four digits | number, expiry, security code |
 | Contact | name, email, phone, address | none |
 | Key | its variable name, such as `GITHUB_TOKEN`, and the hosts it's for | the value |
@@ -262,7 +262,7 @@ Every card fill asks, whatever the mode, through Permissions' `hold`: "Ada wants
 vault_ask({ kind, name, why, site?, fill?, submit?, variable? })
 ```
 
-- `kind`: login, card, contact, or key.
+- `kind`: login, card, contact, key, or code: a one-time code, typed into the page and never kept.
 - `name`: what the item will be called, such as "GitHub".
 - `why`: one line the owner reads.
 - `site`: for a login, the site it's for.
@@ -275,7 +275,7 @@ vault_ask({ kind, name, why, site?, fill?, submit?, variable? })
 - **The heading:** "Ada asks for a login for github.com", the bot's `why`, and a line saying where the values go: "This goes into github.com and the vault. Ada doesn't see what you type."
 - **The fields,** each of the kind's. Secret ones are masked, with a button to show what you typed.
 - **Use one you saved:** the items of that kind for that site. Picking one gives this bot that item.
-- **Save to the vault,** a checkbox (open question 2). Left off, the values are kept in memory for this chat only, until it ends, fxbot restarts, or 24 hours pass.
+- **Save to the vault,** a checkbox, checked for a login or a key and unchecked for a card. A code has none. Left off, the values are kept in memory for this chat only, until it ends, fxbot restarts, or 24 hours pass.
 - **Fill in**, and **Decline**.
 
 **When the owner fills it:**
@@ -383,6 +383,8 @@ vault_ask({ kind, name, why, site?, fill?, submit?, variable? })
   - the console's events;
   - Permissions' and Guard's logs.
 - [ ] Use one you saved works, and gives the item to the bot.
+- [ ] A code form types the code into the page, and nothing keeps it.
+- [ ] An item saved from a form is for the bot that asked, and for no other until the owner switches it on.
 - [ ] Decline and expiry each tell the bot.
 - [ ] A value kept for one chat is gone after the chat ends, and after a restart.
 - [ ] The four tools aren't sent in a turn someone else steers in a stand-in Discord channel, and are in the owner's own Discord message.
@@ -415,23 +417,11 @@ vault_ask({ kind, name, why, site?, fill?, submit?, variable? })
 
 ## 5. Open questions
 
-For the owner, in the question tool, each with a recommendation:
+Decided by the owner on 2026-12-17, in the question tool:
 
-1. **What the app calls the form:**
-   - "Secure form", Grok's word and yours.
-   - A plain heading, "Ada asks for a login for github.com", with the line that says where it goes.
-   - *Recommended:* the plain heading, since the line says what it does and claims nothing more.
-2. **Save to the vault, checked or not by default:** checked keeps the next task from asking again. Grok leaves it unchecked. *Recommended:* checked for logins and keys, unchecked for cards.
-3. **Contact details:**
-   - The bot reads them, as Grok and Hermes allow, so it can answer "what's my address?" and type them anywhere.
-   - fxbot types them, as it types passwords.
-   - *Recommended:* the bot reads them.
-4. **One-time codes:**
-   - The vault keeps a login's code key, so a bot signs in with two-step codes with nobody there. The vault then holds both steps.
-   - A form asks for each code.
-   - *Recommended:* the form, at first.
-5. **Who gets a new item:**
-   - Every bot.
-   - Only the bot that asked, or none until picked.
-   - *Recommended:* the bot that asked, from a form; every bot, from Settings, as the owner picks there.
-6. **Which turns are the owner's:** the vault's `trusted` starts at `routines, phone`. Chat rooms are left out, since a room's turn can start from another bot's message. *Recommended:* as written.
+1. **Contact details:** bots read them, as Grok Bot and Hermes allow, so a bot can answer "what's my address?" and type it anywhere. Passwords, card numbers, and keys stay unreadable. *Not chosen:* fxbot typing them by reference, as it types passwords.
+2. **Two-step codes:** a form for each code. The vault never holds both steps of a login. *Not chosen:* keeping a login's code key, so a routine signs in with no one there.
+3. **Save to the vault:** checked for logins and keys, unchecked for cards, which are kept for that chat only unless checked. *Not chosen:* always checked, or always unchecked as Grok Bot does.
+4. **The form's name:** a plain heading, "Ada asks for a login for github.com", with the line that says where the values go. *Not chosen:* "Secure form" as its title. These docs still call the feature secure forms, after the owner's word.
+5. **Who gets a new item:** one saved from a bot's form is for that bot alone. One added in Settings is for the bots picked there, every bot at first. *Not chosen:* every bot always, as Grok Bot does, or none until picked.
+6. **Whose turns may use the vault:** the owner's own messages, from the app or a chat app, their routines, and their phone calls: `trusted` starts at `routines, phone`. Chat rooms are left out, since a room's turn can start from another bot's message. *Not chosen:* rooms too, as Guard counts them, or the owner's messages alone.
