@@ -56,6 +56,7 @@ export const topics: Topic[] = [
           { slug: "how-to/choose-how-hard-a-bot-thinks", label: "Choose how hard a bot thinks" },
           { slug: "how-to/choose-what-a-bot-can-do-alone", label: "Choose what a bot can do alone" },
           { slug: "how-to/guard-your-bots", label: "Guard your bots" },
+          { slug: "how-to/give-bots-logins-cards-and-keys", label: "Give bots logins, cards, and keys" },
           { slug: "how-to/watch-events-in-the-console", label: "Watch events in the console" },
           { slug: "how-to/memory-search", label: "Choose memory search's vectors" },
           { slug: "how-to/when-a-device-cant-connect", label: "When a device can't connect" },

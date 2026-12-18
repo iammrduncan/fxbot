@@ -60,3 +60,4 @@ A plugin with code runs inside fxbot, with everything fxbot can reach: its datab
 - Each message goes to the provider its bot uses, which sees the chat. Only a local model server keeps it on your network. With a provider's embedding model for memory search, that provider also receives the text of every memory and message it turns into a vector.
 - There are no users, roles, or audit log inside fxbot.
 - The backups taken before migrations hold the database and the data folder, readable only by `fxbot`. The secrets in them stay sealed.
+- With the [vault](/docs/how-to/give-bots-logins-cards-and-keys/), a bot's model doesn't see the passwords, card numbers, and keys fxbot types for it, which are sealed like a provider's key and masked in what its tools bring back. But what's typed into a page belongs to that site and its scripts, a command given a key can send it anywhere it reaches, a screenshot shows what a page shows, and a value under 4 characters isn't masked.

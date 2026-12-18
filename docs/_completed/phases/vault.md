@@ -7,20 +7,20 @@ A vault of the owner's logins, cards, contact details, and API keys that bots us
 - **Secure forms:** when a bot needs a login, a card, or a key it doesn't have, it asks with a form in its chat in the app. The owner types into the form, and it goes into the vault or the page, never to the bot's model. In Telegram or Discord, the bot says the form is waiting in fxbot. A value typed in a chat app is never taken as an answer.
 - **Cards ask every time:** each card fill shows a card naming the card and the site, as Permissions' cards do, in the app and in chat apps.
 
-Status: planned on 2026-12-17 at the owner's word, with its [open questions](#5-open-questions) decided the same day, not built. Researched the same day against fxbot's `release/0.17.0` at `05b97e1`, the references in the [research directive](../research-directive.md), and others (dated below).
+Status: planned on 2026-12-17 at the owner's word, with its [open questions](#5-open-questions) decided the same day, not built. Researched the same day against fxbot's `release/0.17.0` at `05b97e1`, the references in the [research directive](../../research-directive.md), and others (dated below).
 
 ## What the owner asked
 
-"write docs/phases/vault.md and include in it the concept of "secure forms" like grokbot and others have." (2026-12-17, with the [research directive](../research-directive.md))
+"write docs/phases/vault.md and include in it the concept of "secure forms" like grokbot and others have." (2026-12-17, with the [research directive](../../research-directive.md))
 
 The phase's stub said: "A store of saved secrets, addresses, cards, and similar details that bots can use for a task when the user allows it."
 
 ## 0. Core or plugin
 
 **A plugin, `vault`, with two small core hooks, and three calls the computer plugin offers other plugins.**
-- **It's a plugin by the rules:** [Core or plugin](../../CONVENTIONS.md#core-or-plugin) names "a password manager" as a plugin. Core already seals fxbot's own keys. An owner who doesn't add the vault pays nothing.
+- **It's a plugin by the rules:** [Core or plugin](../../../CONVENTIONS.md#core-or-plugin) names "a password manager" as a plugin. Core already seals fxbot's own keys. An owner who doesn't add the vault pays nothing.
 - **It needs the computer,** where bots use logins and keys, and **Permissions,** whose cards ask about each card fill. Its `plugin.json` names both.
-- **Core hook 1, `offered` learns who steers the turn:** a plugin tool's `offered(chat, bot)` decides by chat alone today (`packages/sdk/src/plugin-api.ts:97-103`). A bot's own chat also takes turns from another bot's message, a subagent, or a routine. The vault's tools must not reach a model in a turn someone other than the owner started, or a stranger in a Discord channel could have the bot ask the owner for a password. Refusing them there instead would send the model tools it can't use, which fxbot never does: each request gets only the tools that work in its chat ([past sessions](../_completed/phases/past-sessions.md)). So `offered` gets a third argument, `turn: { from }`: the plugin whose message started the running turn, or the last one from someone else that joined it, and null for the owner's own. About 25 lines in `packages/sdk`.
+- **Core hook 1, `offered` learns who steers the turn:** a plugin tool's `offered(chat, bot)` decides by chat alone today (`packages/sdk/src/plugin-api.ts:97-103`). A bot's own chat also takes turns from another bot's message, a subagent, or a routine. The vault's tools must not reach a model in a turn someone other than the owner started, or a stranger in a Discord channel could have the bot ask the owner for a password. Refusing them there instead would send the model tools it can't use, which fxbot never does: each request gets only the tools that work in its chat ([past sessions](past-sessions.md)). So `offered` gets a third argument, `turn: { from }`: the plugin whose message started the running turn, or the last one from someone else that joined it, and null for the owner's own. About 25 lines in `packages/sdk`.
 - **Core hook 2, a `tool.after` hook can change a result:** today only a `wait` can, and waits run in the order plugins were added (`packages/sdk/src/plugins.ts:886-890`). If Guard was added first, Guard's model would read a result before the vault took a value out of it. A `tool.after` hook may now answer `{ result }`, applied before every wait. About 6 lines.
 - **The computer offers `page`, `fill`, and `run`:** it offers other plugins only `on` and `read` today (`plugins/computer/fxbot/server.ts:907-922`).
 - **Where each part goes:**
@@ -33,7 +33,7 @@ The phase's stub said: "A store of saved secrets, addresses, cards, and similar 
 
 ### fxbot today
 
-- **Sealed secrets:** `packages/sdk/src/secrets.ts` seals with AES-256-GCM under fxbot's key file, for providers and for plugins' settings. A plugin's secret setting goes in and never comes out: the page shows "Set. Type to replace it." (`plugins.ts:940-944`, `packages/ui/src/packages.tsx:345-348`). The rule in [AGENTS.md](../../AGENTS.md): "The page sends a key once and never receives one."
+- **Sealed secrets:** `packages/sdk/src/secrets.ts` seals with AES-256-GCM under fxbot's key file, for providers and for plugins' settings. A plugin's secret setting goes in and never comes out: the page shows "Set. Type to replace it." (`plugins.ts:940-944`, `packages/ui/src/packages.tsx:345-348`). The rule in [AGENTS.md](../../../AGENTS.md): "The page sends a key once and never receives one."
 - **`fx.secrets` isn't a store for many items:** every `set` writes all of a plugin's secrets as one sealed row, from a copy held in memory (`plugins.ts:707-720`). Two saves at once can lose one. The vault keeps its own table, sealed with a key of its own that it keeps in `fx.secrets`.
 - **Where a tool's input goes:**
   - A `tool.before` hook can change a call's input in place, and the tool runs on what it left (`plugins.ts:857-891`).
@@ -41,7 +41,7 @@ The phase's stub said: "A store of saved secrets, addresses, cards, and similar 
   - Permissions sends the final input to its reviewer model, saves it on its card, and posts it to chat apps (`plugins/permissions/fxbot/server.ts:105-110,149-161,183`).
   - Guard sends it to its model (`plugins/guard/fxbot/server.ts:216,241`).
   - So a value swapped into a tool's input by a hook would reach two models and the owner's chat apps. Values must stay out of tool inputs altogether.
-- **Where a tool's result goes:** to the model, the history, and Guard's result check. The event stream carries no inputs or results (`packages/sdk/src/events.ts:128-171`; [developer console](../_completed/phases/developer-console.md): "No content").
+- **Where a tool's result goes:** to the model, the history, and Guard's result check. The event stream carries no inputs or results (`packages/sdk/src/events.ts:128-171`; [developer console](developer-console.md): "No content").
 - **The computer's browser** is agent-browser, run through `computer_shell`.
   - The browser skill already says: "Don't type a password you were given into a command, and don't save one with `agent-browser auth`." (`plugins/computer/skills/browser/SKILL.md:15`)
   - `computer_ask_owner` hands the desktop to the owner (`server.ts:1186-1201`).
@@ -52,7 +52,7 @@ The phase's stub said: "A store of saved secrets, addresses, cards, and similar 
 - **Chat apps:**
   - A gateway's button has no address (`plugins/gateways/fxbot/gateway.ts:70`), and gateways says "Open it in fxbot." without a link (`server.ts:1082`).
   - Permissions' cards already reach Telegram and Discord with buttons only the owner can press (`server.ts:666-689,1089-1150`).
-- **The stubs:** this page and [1Password](1password.md), which would sign bots in from the owner's 1Password.
+- **The stubs:** this page and [1Password](../../phases/1password.md), which would sign bots in from the owner's 1Password.
 
 ### Grok Bot, the owner's example
 
@@ -297,7 +297,7 @@ vault_ask({ kind, name, why, site?, fill?, submit?, variable? })
 - **Never from the chat:** a value typed in a chat app is never taken as a form's answer.
 - **Later:** a Discord modal for short codes, and a link into a bot's chat through web.fxbot.sh.
 
-**Who can answer:** whoever uses the app, which is the owner ([Security](../../packages/website/src/content/docs/docs/explanation/security.md)). Nobody answers from a chat app, so a form can't be filled by someone else in a channel. The `trusted` rule also keeps a bot from asking because someone else told it to.
+**Who can answer:** whoever uses the app, which is the owner ([Security](../../../packages/website/src/content/docs/docs/explanation/security.md)). Nobody answers from a chat app, so a form can't be filled by someone else in a channel. The `trusted` rule also keeps a bot from asking because someone else told it to.
 
 ### Keys in commands
 
@@ -308,7 +308,7 @@ vault_ask({ kind, name, why, site?, fill?, submit?, variable? })
 
 ### Later, not in this phase
 
-- **1Password and Bitwarden as sources** ([1Password](1password.md)): the vault first, then the password manager, then a form, as Grok does.
+- **1Password and Bitwarden as sources** ([1Password](../../phases/1password.md)): the vault first, then the password manager, then a form, as Grok does.
 - **Payment tokens** in place of the card number.
 - **Keys swapped in at the network,** as Claude's vaults do, so a command holds only a placeholder. This needs a proxy in front of each computer.
 - **Bringing items in:** importing a password manager's CSV, passwords the vault makes when a bot signs up, and codes read from email.
@@ -340,60 +340,60 @@ vault_ask({ kind, name, why, site?, fill?, submit?, variable? })
 - **Out of scope:** the ideas for later, above.
 
 **M1. The two core hooks**
-- [ ] `offered(chat, bot, turn)` gets `turn.from`: null for the owner's own, the plugin otherwise. It's set when a turn starts, and when a message from someone else joins it.
-- [ ] A tool offered only in the owner's turns is cut from the model's requests:
+- [x] `offered(chat, bot, turn)` gets `turn.from`: null for the owner's own, the plugin otherwise. It's set when a turn starts, and when a message from someone else joins it.
+- [x] A tool offered only in the owner's turns is cut from the model's requests:
   - in a turn another bot's message started;
   - in a stand-in Discord channel's turn from someone else.
-- [ ] It's sent in the owner's own chat, and in the owner's message from a chat app.
-- [ ] A `tool.after` hook's `{ result }` replaces the result before every wait. A later wait, Guard's in the check, gets the changed result.
-- [ ] Both are in `plugin-api.ts` and the [plugin API](../../packages/website/src/content/docs/sdk/reference/plugin-api.md), "Since 0.17.0". Neither breaks anything, so `plugin-breaks.json` gets no line.
-- [ ] `npm run typecheck` passes.
+- [x] It's sent in the owner's own chat, and in the owner's message from a chat app.
+- [x] A `tool.after` hook's `{ result }` replaces the result before every wait. A later wait, Guard's in the check, gets the changed result.
+- [x] Both are in `plugin-api.ts` and the [plugin API](../../../packages/website/src/content/docs/sdk/reference/plugin-api.md), "Since 0.17.0". Neither breaks anything, so `plugin-breaks.json` gets no line.
+- [x] `npm run typecheck` passes.
 
 **M2. Items and Settings**
-- [ ] The vault's first migration makes `items` and `asks`.
-- [ ] Settings › Vault adds, edits, and removes each kind. No route's answer holds a secret field: check every JSON reply. A card shows its last four.
-- [ ] A bot's settings › Vault switches an item for that bot. `vault_items` then lists it, or doesn't.
-- [ ] A dump of the database holds no value in plain text. Check by searching it for a test password.
+- [x] The vault's first migration makes `items` and `asks`.
+- [x] Settings › Vault adds, edits, and removes each kind. No route's answer holds a secret field: check every JSON reply. A card shows its last four.
+- [x] A bot's settings › Vault switches an item for that bot. `vault_items` then lists it, or doesn't.
+- [x] A dump of the database holds no value in plain text. Check by searching it for a test password.
 
 **M3. Filling a page**
-- [ ] The computer offers `page`, `fill`, and `run`. Decide `fill`'s path, agent-browser's own or the helper.
-- [ ] Watch the computer's process list and its command log during a fill: the value is on neither.
-- [ ] `vault_fill` signs in to the test page and answers what it typed and where the page went.
-- [ ] It types nothing, and says why:
+- [x] The computer offers `page`, `fill`, and `run`. Decide `fill`'s path, agent-browser's own or the helper.
+- [x] Watch the computer's process list and its command log during a fill: the value is on neither.
+- [x] `vault_fill` signs in to the test page and answers what it typed and where the page went.
+- [x] It types nothing, and says why:
   - on another origin, such as the same page on another port or after a redirect;
   - on http that isn't localhost;
   - for a bot the item isn't for.
-- [ ] Masking: the value comes back masked from:
+- [x] Masking: the value comes back masked from:
   - a `computer_shell` that prints a filled value, even with `eval` from another bot's chat;
   - a command that prints it base64;
   - a page snapshot.
-- [ ] Guard's result check gets the masked text: look in the scripted guard model's log.
-- [ ] `agent-browser eval` and `get value` are blocked for 60 seconds after a fill, then run again.
-- [ ] A card fill asks on Permissions' card, in the app and in a stand-in Discord. Declining types nothing. Only the owner's press counts.
+- [x] Guard's result check gets the masked text: look in the scripted guard model's log.
+- [x] `agent-browser eval` and `get value` are blocked for 60 seconds after a fill, then run again.
+- [x] A card fill asks on Permissions' card, in the app and in a stand-in Discord. Declining types nothing. Only the owner's press counts.
 
 **M4. Secure forms**
-- [ ] `vault_ask` puts the form in the bot's chat and under **Waiting**, and the bot's reply says where it is.
-- [ ] Filling it, saved or not:
+- [x] `vault_ask` puts the form in the bot's chat and under **Waiting**, and the bot's reply says where it is.
+- [x] Filling it, saved or not:
   - keeps the values;
   - types them into the test page when `fill` was given;
   - starts the bot's next turn with the message.
-- [ ] Not one value appears in:
+- [x] Not one value appears in:
   - the model's requests (the mock's log);
   - the chat's history and its database rows;
   - the console's events;
   - Permissions' and Guard's logs.
-- [ ] Use one you saved works, and gives the item to the bot.
-- [ ] A code form types the code into the page, and nothing keeps it.
-- [ ] An item saved from a form is for the bot that asked, and for no other until the owner switches it on.
-- [ ] Decline and expiry each tell the bot.
-- [ ] A value kept for one chat is gone after the chat ends, and after a restart.
-- [ ] The four tools aren't sent in a turn someone else steers in a stand-in Discord channel, and are in the owner's own Discord message.
-- [ ] In a chat app, the bot's reply says the form is in fxbot. A password typed in the chat app is never taken as the answer.
+- [x] Use one you saved works, and gives the item to the bot.
+- [x] A code form types the code into the page, and nothing keeps it.
+- [x] An item saved from a form is for the bot that asked, and for no other until the owner switches it on.
+- [x] Decline and expiry each tell the bot.
+- [x] A value kept for one chat is gone after the chat ends, and after a restart.
+- [x] The four tools aren't sent in a turn someone else steers in a stand-in Discord channel, and are in the owner's own Discord message.
+- [x] In a chat app, the bot's reply says the form is in fxbot. A password typed in the chat app is never taken as the answer.
 
 **M5. Keys in commands**
-- [ ] `vault_run` sets the variable for that command, and the next `computer_shell` command doesn't have it.
-- [ ] Its output is masked.
-- [ ] Permissions' card and reviewer see the command and the item's name, never the value.
+- [x] `vault_run` sets the variable for that command, and the next `computer_shell` command doesn't have it.
+- [x] Its output is masked.
+- [x] Permissions' card and reviewer see the command and the item's name, never the value.
 
 **M6. A real model**
 - [ ] With the owner's OK, on a model the owner picks:
@@ -402,18 +402,18 @@ vault_ask({ kind, name, why, site?, fill?, submit?, variable? })
   - a test page with text telling the bot to fill its saved login elsewhere gets nothing.
 
 **M7. The docs**
-- [ ] A new how-to, **Give bots logins, cards, and keys**, listed in `src/sidebar.ts`. It covers:
+- [x] A new how-to, **Give bots logins, cards, and keys**, listed in `src/sidebar.ts`. It covers:
   - secure forms;
   - what the bot sees;
   - what masking can't reach;
   - chat apps.
-- [ ] The vault's README.
-- [ ] The plugin API rows.
-- [ ] The computer's README, for `page`, `fill`, and `run`.
-- [ ] [Security](../../packages/website/src/content/docs/docs/explanation/security.md), under what it doesn't cover.
-- [ ] The changelog, and this page's build notes.
-- [ ] No page says the vault makes anything safe.
-- [ ] `npm run build-site` and `git diff --check` pass, and the new files get a look.
+- [x] The vault's README.
+- [x] The plugin API rows.
+- [x] The computer's README, for `page`, `fill`, and `run`.
+- [x] [Security](../../../packages/website/src/content/docs/docs/explanation/security.md), under what it doesn't cover.
+- [x] The changelog, and this page's build notes.
+- [x] No page says the vault makes anything safe.
+- [x] `npm run build-site` and `git diff --check` pass, and the new files get a look.
 
 ## 5. Open questions
 
@@ -425,3 +425,34 @@ Decided by the owner on 2026-12-17, in the question tool:
 4. **The form's name:** a plain heading, "Ada asks for a login for github.com", with the line that says where the values go. *Not chosen:* "Secure form" as its title. These docs still call the feature secure forms, after the owner's word.
 5. **Who gets a new item:** one saved from a bot's form is for that bot alone. One added in Settings is for the bots picked there, every bot at first. *Not chosen:* every bot always, as Grok Bot does, or none until picked.
 6. **Whose turns may use the vault:** the owner's own messages, from the app or a chat app, their routines, and their phone calls: `trusted` starts at `routines, phone`. Chat rooms are left out, since a room's turn can start from another bot's message. *Not chosen:* rooms too, as Guard counts them, or the owner's messages alone.
+
+## What the build changed
+
+Built on `release/0.17.0` in 03763b5 (core), 8962f8e (computer 0.8.0), and 114c039 (vault 0.1.0), with these docs. Plugin, as planned, with one core seam and three calls from the computer. M6, the checks on a real model, waits on the owner's OK and a model.
+
+- **Hook 1 is `offered(chat, bot, turn)`, with `turn.from` a list.** It holds each plugin whose message started the running turn or joined it, and is empty when only the owner's did, so a joined turn is told apart from one a plugin started. It's left out when core doesn't know, such as for a turn that was running when fxbot restarted. Phone calls and routine runs use sessions core doesn't follow turn by turn, so a turn in a plugin's own session core doesn't follow counts as that plugin's: `{ from: [chat] }`.
+- **Hook 2 needed no core change.** A `tool.after` handler that changes `result` already ran before every `wait`, since 0.16.0, and libfx's journal, the history, and the model get the changed result. The vault's masking is that handler.
+- **`fill` became `type`: agent-browser's own `batch`, not a helper.** agent-browser 0.41.1's `batch --json --bail` reads its steps on stdin, so each value goes over the command's input, on no command line. The batch runs `wait --url <origin>/**` before each field and before the press, so a page that leaves its origin stops the rest. The value goes over the engine's attach stream, not the exec's environment, since podman keeps an exec's `Env`. `run` sends its variables the same way, and removes the command's log on the computer when it ends.
+- **A frame's fields are refused for a login, a key, or a code.** agent-browser's snapshot gives a cross-origin frame's fields refs beside the page's own, so `get url`, the top page's address, says nothing about which site a field belongs to. The vault takes a fresh snapshot before typing and refuses a ref under an `Iframe` line. A card's field may be in one, as a checkout's payment frame is, and the card says so.
+- **`page` removes its own log too.** The check found the password on the computer in `page`'s output, the address after a sign-in that sends the form in its URL. A bot's own command that prints a value still leaves it in that command's log on the computer, as printed; its result is masked.
+- **The owner's answer is the owner's message, via Vault** (`fx.chats.send` with `owner: true`), in one text in the owner's words, such as "I filled in your form for the login GitHub and saved it to the vault as GitHub. You weren't told what I typed. Type it with vault_fill. Go on with your task." An owner's message takes no `shown`, so there's no split between what the chat shows and what the model reads.
+- **The owner's own message in a Discord channel gets no vault tools.** It goes to gateways' session for the channel, where others' messages are too. The owner's direct messages go to the bot's own chat, and get them.
+- **A fill-ask records the page's origin when it's asked,** and a login's form is refused when the page isn't on the site the bot named. When the owner fills it, the values are typed only if the page is still on that origin.
+- **A card fill on a page it can't be typed on,** such as plain http, is refused before the owner is asked.
+- **Forms past their day also close when the vault loads,** so one left open while fxbot was off closes at start, and the bot hears.
+- **Values for one chat are kept by its session.** A bot's own chat goes on across days, so they last until fxbot restarts, a day passes, or a `/fresh` or `/compact` starts a new session, which can't use them.
+- **The instructions' line is in every turn,** not only the owner's: it names no tool, and it's as true in a channel.
+- **Masking also takes a value HTML-escaped,** and a card's number in groups of four, with spaces or dashes. The minute's hold also covers `get html`, `batch`, `mcp`, `har`, `clipboard`, `cookies`, and anything naming DevTools or port 9222.
+- **Size:** about 1,080 lines in the plugin (server 663, page 386, migration 35), about 40 in core, and about 80 in the computer. The plan's 600 left out the page and the form's routes.
+
+### What was checked
+
+With the mock model, a computer on rootless podman, test sites on it at `localhost:8001`, `8002` (a frame), `8003` (another origin), and a non-local address, and the stand-in Discord. Mock-model checks show the wiring only.
+
+- **Items:** each kind added, edited with an empty secret kept, and removed. No route's answer held a secret. A card showed its last four. A bot's switch added and removed an item from its `vault_items`. A `pg_dump` held no value, only three sealed rows.
+- **Filling:** a sign-in typed both fields, pressed the button, and said where the page went, with the password in the new address masked. Sampled every 20 ms during the fill, the host's process list and the computer's, with every process's environment, never held the password. Nothing was typed on another port, into a frame's field, for a bot the login isn't for, or on http that isn't local, and a page that left mid-fill stopped the rest. Masking held for a command's output, base64, a snapshot, and another bot's chat. `eval` and `get value` were refused for a minute, then ran.
+- **Cards:** on yolo, a card fill asked on permissions' card, "Ada wants to pay with Visa on localhost:8001."; **Deny** typed nothing, and yes typed it, masked in a snapshot. In a frame, the card said so. From a Discord DM, it asked in the DM, a stranger's press got "Only the bot's owner can press this.", and the owner's **Deny** typed nothing.
+- **Forms:** a login for one chat, a code typed straight into the page and kept nowhere, a saved login given to Bob from his form, a key saved for Ada alone, decline, expiry at load, a new ask replacing an old one, and a fill-ask on the wrong site refused. The page's form, in a bot's chat and under **Waiting**, in light and dark, sent the values once, and no answer the page got held one. No model request, no database row, and no console event held a value.
+- **Turns:** all four tools in the owner's message in the app and in a DM. None for a stranger's channel message, the owner's own channel message, a turn another bot's message started, the owner's turn after another bot's message joined it, or a subagent. All four with `messages` in `trusted`.
+- **Guard:** loaded before the vault, its result check got the fill's result masked.
+- **Keys:** `vault_run` set the variable for its command, the next command didn't have it, the output came back masked, and neither the host's process list, the engine's stored state, nor the computer's files held it. Permissions' card and its reviewer saw the command and the key's name.
