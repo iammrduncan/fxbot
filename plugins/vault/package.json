@@ -1,0 +1,5 @@
+{
+  "name": "@fxbot/plugin-vault",
+  "private": true,
+  "type": "module"
+}

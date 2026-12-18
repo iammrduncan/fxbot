@@ -104,6 +104,13 @@
       "docs": "/docs/how-to/watch-events-in-the-console/"
     },
     {
+      "name": "vault",
+      "description": "Logins, cards, contact details, and keys your bots use by name without seeing them, and forms through which a bot asks you for one.",
+      "repo": "iammrduncan/fxbot",
+      "path": "plugins/vault",
+      "docs": "/docs/how-to/give-bots-logins-cards-and-keys/"
+    },
+    {
       "name": "pages",
       "description": "Bots write reports, guides, and plans to read outside the chat, kept in the library with every version.",
       "repo": "iammrduncan/fxbot",
