@@ -58,6 +58,26 @@ type ComputerApi = {
 
 The page's address is the caller's to give, and the computer reaches the internet only, as for its own browser.
 
+## Typing for the vault
+
+Since 0.8.0, it also provides, for [vault](../vault/) and any plugin that types a value a bot's model mustn't see:
+
+```ts
+type ComputerApi = {
+  /** The address of the page open in the bot's browser tab, as the browser has it, and its origin. Its output's file
+   * on the computer is removed, since an address can hold what a page was sent. */
+  page(call: { bot: string; session: string; label: string | null }, signal: AbortSignal): Promise<{ url: string; origin: string } | { error: string }>;
+  /** agent-browser's batch, in the bot's tab: JSON steps such as ["fill", "@e3", value], sent as the command's input,
+   * so no value is on a command line, with --bail, so it stops at the first step that fails. Answers its JSON. */
+  type(call: { bot: string; session: string; label: string | null }, steps: string[][], signal: AbortSignal): Promise<{ code: number; output: string }>;
+  /** A bash command, as computer_shell runs it, with variables for it alone: sent over its input, which exports
+   * them, so they're on no command line and in no request the engine keeps. Its log on the computer is removed. */
+  run(call: { bot: string; session: string; label: string | null }, command: string, options: { vars?: Record<string, string>; seconds?: number; signal: AbortSignal }): Promise<{ code: number; output: string }>;
+};
+```
+
+What these answer isn't masked: the caller masks it before a model reads it, as the vault does.
+
 ## Set up the engine
 
 Computers run in a container engine started rootless for a user of its own: podman, where the distribution has 4.9 or newer, beside whichever engine fxbot itself runs on, or else the machine's own Docker, where its packages run it rootless (Docker's `docker-ce`, Debian's `docker.io`, Fedora's `moby-engine`, or openSUSE's `docker`). A user already on rootless Docker keeps it. When the plugin finds no engine, the machine sets it up by itself, with `host/setup.sh`:

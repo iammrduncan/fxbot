@@ -884,7 +884,9 @@ export default async function setup(fx: PluginApi) {
   });
   // One command on the call's computer, as the shell tool runs it: the computer ready, the actor marked, the busy count,
   // and the command killed when the turn is stopped. It answers the computer's name too, for a file the command left.
-  async function run({ bot, session, label }: { bot: string; session: string; label: string | null }, command: string, seconds: number, signal: AbortSignal) {
+  // `vars`, for the vault, are variables for this command alone, which reach it over its input (feed), and its output's
+  // file goes when it ends, since only the masked copy may stay. `{}` has none, and only drops the file.
+  async function run({ bot, session, label }: { bot: string; session: string; label: string | null }, command: string, seconds: number, signal: AbortSignal, vars?: Record<string, string>) {
     const { name, key } = await ready(bot, session);
     signal.throwIfAborted();
     const actor = actorOf(bot, session, label);
@@ -893,12 +895,52 @@ export default async function setup(fx: PluginApi) {
     const stop = () => void exec(name, ["sh", "-c", `kill -s KILL -- -$(cat /tmp/fxbot/${id}.pid)`]).catch(() => {});
     signal.addEventListener("abort", stop, { once: true });
     busy.set(key, (busy.get(key) ?? 0) + 1);
+    const timeout = (seconds + 60) * 1000;
     try {
-      return { ...(await exec(name, ["fxbot-run", id, String(seconds), command], { timeout: (seconds + 60) * 1000, env: tabOf(actor) })), name };
+      if (!vars) return { ...(await exec(name, ["fxbot-run", id, String(seconds), command], { timeout, env: tabOf(actor) })), name };
+      // Each `name=value` ends with a NUL. bash exports them, then becomes fxbot-run.
+      const input = Buffer.from(Object.entries(vars).map(([k, v]) => `${k}=${v}\0`).join(""));
+      const script = `head -c "$1" | { while IFS= read -r -d '' kv; do export "$kv"; done; exec fxbot-run "$2" "$3" "$4"; }`;
+      return { ...(await feed(name, ["bash", "-c", script, "fxbot-vars", String(input.length), id, String(seconds), command], input, { timeout, env: tabOf(actor) })), name };
     } finally {
       signal.removeEventListener("abort", stop);
       busy.set(key, busy.get(key)! - 1);
       used(key);
+      if (vars) void exec(name, ["rm", "-f", `/tmp/fxbot/${id}.log`, `/tmp/fxbot/${id}.pid`]).catch(() => {});
+    }
+  }
+  // A command that reads `input`, sent over the engine's attach stream: on no command line, and in no request the engine
+  // keeps. The command reads it with `head -c`, so it ends without the stream half-closing.
+  async function feed(container: string, cmd: string[], input: Buffer, { timeout = 60_000, env = [] }: { timeout?: number; env?: string[] } = {}) {
+    const { Id } = await json("POST", `/containers/${container}/exec`, { AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: false, Cmd: cmd, Env: [...desktop, ...env], WorkingDir: "/root" });
+    const body = Buffer.from(JSON.stringify({ Detach: false, Tty: false }));
+    const output = await new Promise<string>((done, fail) => {
+      const parts: Buffer[] = [];
+      let pending = Buffer.alloc(0);
+      const take = (chunk: Buffer) => {
+        pending = Buffer.concat([pending, chunk]);
+        while (pending.length >= 8 && pending.length >= 8 + pending.readUInt32BE(4)) {
+          parts.push(pending.subarray(8, 8 + pending.readUInt32BE(4)));
+          pending = pending.subarray(8 + parts.at(-1)!.length);
+        }
+      };
+      const req = request({ socketPath: engine.socket || socket(), path: `/exec/${Id}/start`, method: "POST", headers: { "content-type": "application/json", "content-length": body.length, connection: "Upgrade", upgrade: "tcp" } });
+      const timer = setTimeout(() => (req.destroy(), fail(new Error("The computer didn't answer in time."))), timeout);
+      req.on("upgrade", (_res, sock, head) => {
+        if (head.length) take(head);
+        sock.on("data", take);
+        sock.on("close", () => (clearTimeout(timer), done(Buffer.concat(parts).toString("utf8"))));
+        sock.on("error", (error) => (clearTimeout(timer), fail(error)));
+        sock.write(input);
+      });
+      req.on("response", (res) => (clearTimeout(timer), res.resume(), fail(new Error(`The engine didn't attach to the exec: HTTP ${res.statusCode}`))));
+      req.on("error", (error) => (clearTimeout(timer), fail(error)));
+      req.end(body);
+    });
+    for (let tries = 0; ; tries++) {
+      const { ExitCode } = await json("GET", `/exec/${Id}/json`);
+      if (typeof ExitCode === "number" || tries === 40) return { code: (ExitCode ?? -1) as number, output };
+      await new Promise((r) => setTimeout(r, 50));
     }
   }
   // For the web plugin's web_fetch with browser: true, a page read in the bot's own Chromium, in its or its subagent's
@@ -918,6 +960,42 @@ export default async function setup(fx: PluginApi) {
       const text = await fetchFile(name, file).then((bytes) => bytes.toString("utf8"), (error: Error) => error);
       void exec(name, ["rm", "-f", file]).catch(() => {});
       return text instanceof Error ? { error: text.message } : { title, url: /^https?:\/\//.test(at) ? at : url, text };
+    },
+    // For the vault, since 0.8.0 (docs/_completed/phases/vault.md). `page`: the address of the page open in the call's browser tab,
+    // as the browser has it. `type`: agent-browser's batch, as JSON steps such as ["fill", "@e3", value], sent as its
+    // input, so the values are on no command line; with --bail it stops at the first step that fails. `run`: a command
+    // as the shell tool runs it, with variables for it alone, sent the same way.
+    async page(call: { bot: string; session: string; label: string | null }, signal: AbortSignal) {
+      if (!fx.bots.on(call.bot)) return { error: "The computer is off for this bot." };
+      // With no variables, but its output's file goes too: an address can hold what a page was sent.
+      const { code, output } = await run(call, "agent-browser get url", 30, signal, {});
+      const url = output.trim().split("\n").at(-1)?.trim() ?? "";
+      if (code !== 0) return { error: output.trim().slice(-300) || `agent-browser stopped with exit ${code}.` };
+      try {
+        return { url, origin: new URL(url).origin };
+      } catch {
+        return { error: `The browser has no page open (${url.slice(0, 100) || "nothing"}).` };
+      }
+    },
+    async type(call: { bot: string; session: string; label: string | null }, steps: string[][], signal: AbortSignal) {
+      if (!fx.bots.on(call.bot)) return { code: -1, output: "The computer is off for this bot." };
+      const { name, key } = await ready(call.bot, call.session);
+      signal.throwIfAborted();
+      const actor = actorOf(call.bot, call.session, call.label);
+      mark(key, actor, "browser");
+      const input = Buffer.from(JSON.stringify(steps));
+      busy.set(key, (busy.get(key) ?? 0) + 1);
+      try {
+        return await feed(name, ["bash", "-c", `head -c "$1" | agent-browser batch --json --omit-command --bail`, "fxbot-type", String(input.length)], input, { timeout: 120_000, env: tabOf(actor) });
+      } finally {
+        busy.set(key, busy.get(key)! - 1);
+        used(key);
+      }
+    },
+    async run(call: { bot: string; session: string; label: string | null }, command: string, { vars, seconds = 120, signal }: { vars?: Record<string, string>; seconds?: number; signal: AbortSignal }) {
+      if (!fx.bots.on(call.bot)) return { code: -1, output: "The computer is off for this bot." };
+      const { code, output } = await run(call, command, Math.min(Math.max(Math.trunc(seconds) || 120, 1), 600), signal, vars ?? {});
+      return { code, output };
     },
   });
 
