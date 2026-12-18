@@ -226,7 +226,7 @@ export async function createFxbot(options: FxbotOptions) {
     breaks: registry.breaks,
     chatOf: async (sessionId) => {
       const found = await chatOf(sessionId);
-      return found && { chat: found.here, private: found.profile?.private === true };
+      return found && { chat: found.here, private: found.profile?.private === true, turn: found.turn };
     },
     onChange: () => void retool(),
     host: {
@@ -408,7 +408,18 @@ export async function createFxbot(options: FxbotOptions) {
     const { bot, chat } = (await botOf(sessionId)) ?? {};
     if (!bot || !chat) return undefined;
     const profile = await store.profiles.get(bot);
-    return { bot, profile, here: ownersTurns.has(sessionId) || (chat === "own" && profile?.sessionId !== sessionId) ? "past" : chat };
+    return { bot, profile, here: ownersTurns.has(sessionId) || (chat === "own" && profile?.sessionId !== sessionId) ? "past" : chat, turn: turnOf(sessionId, chat) };
+  }
+  // Who a session's running turn is from, as a tool's `offered` takes it: the plugins whose messages started it or joined
+  // it, none when only the owner's did. Only its plugin sends to a plugin's own session, so a turn there that fxbot
+  // doesn't follow, as when the plugin doesn't steer in it, is the plugin's. Undefined when fxbot doesn't know, as for a
+  // turn in a bot's own chat picked up again after a restart.
+  function turnOf(sessionId: string, chat: string): { from: string[] } | undefined {
+    if (ownersTurns.has(sessionId)) return { from: [] };
+    const running = working.get(sessionId)?.[0];
+    if (!running) return chat === "own" ? undefined : { from: [chat] };
+    if (running.unknown) return undefined;
+    return { from: [...new Set([running.sent.from, ...(running.joined ?? [])].filter((from): from is string => Boolean(from)))] };
   }
   // What a session's model is sent of the agents' tools: none of a plugin, MCP server, or skill that's off for its bot,
   // none a plugin doesn't offer in its chat, memory tools that say what the bot reaches of the team's memories and other
@@ -416,10 +427,10 @@ export async function createFxbot(options: FxbotOptions) {
   async function toolsFor(sessionId: string): Promise<ToolView | undefined> {
     const found = await chatOf(sessionId);
     if (!found) return undefined;
-    const { bot, profile, here } = found;
+    const { bot, profile, here, turn } = found;
     const reach = await memories.reachOf(bot);
     return {
-      hidden: new Set([...packages.offFor(bot), ...packages.notIn(here, { id: bot, private: profile?.private === true }), ...mcp.offFor(bot), ...skills.offFor(bot)]),
+      hidden: new Set([...packages.offFor(bot), ...packages.notIn(here, { id: bot, private: profile?.private === true }, turn), ...mcp.offFor(bot), ...skills.offFor(bot)]),
       changed: new Map([...memories.view(reach), ...history.view(reach.reads.map((r) => r.name))]),
     };
   }
@@ -691,7 +702,9 @@ export async function createFxbot(options: FxbotOptions) {
 
   // The turns of each bot's own chat, by session, the running one first: whose each is, and whether a message may join
   // it. A plugin's turn takes messages only when it asked to: routines' told turn, with its tools off, mustn't.
-  type Working = { messageId: string; sent: Sent; steerable: boolean; started?: boolean };
+  // `joined` holds the plugins whose messages joined it, and `unknown` marks a turn not sent from here, as one picked up
+  // again after a restart.
+  type Working = { messageId: string; sent: Sent; steerable: boolean; started?: boolean; joined?: string[]; unknown?: boolean };
   const working = new Map<string, Working[]>();
   const readers = new Map<string, FxTurn | FxResumeTurn>();
   const turnKey = (sessionId: string, messageId: string) => `${sessionId}:${messageId}`;
@@ -778,7 +791,7 @@ export async function createFxbot(options: FxbotOptions) {
         if (event.type === "user_message" && event.id) steers.delete(event.id);
         if (!mine && turn.messageId && !claim()) return;
         // A turn resumed at start wasn't sent from here.
-        if (reader && turn.messageId && !working.get(sessionId)?.some((t) => t.messageId === turn.messageId)) working.set(sessionId, [{ ...workingOn(id, turn.messageId, sent), started: true }, ...(working.get(sessionId) ?? [])]);
+        if (reader && turn.messageId && !working.get(sessionId)?.some((t) => t.messageId === turn.messageId)) working.set(sessionId, [{ ...workingOn(id, turn.messageId, sent), started: true, unknown: true }, ...(working.get(sessionId) ?? [])]);
         if (event.type === "reasoning_delta") thinking += event.delta;
         else await thought();
         if (event.type === "text_delta") reply += event.delta;
@@ -1383,6 +1396,7 @@ export async function createFxbot(options: FxbotOptions) {
           steers.delete(messageId);
           throw error;
         });
+        if (from) (running.joined ??= []).push(from);
         finish(profile, chat, sessionId, chat.resume(), sent, "next");
         await history.record(id, sessionId, messageId, "user", text + names);
         return { messageId, sessionId, joined: running.messageId };

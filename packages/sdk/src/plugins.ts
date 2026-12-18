@@ -119,10 +119,11 @@ const part = (value: unknown, field: string) => {
   return (value as string).replace(/^\.\//, "");
 };
 
-// Whether a tool is offered in a chat, for its bot, by its own answer: true unless it says no, or throws.
-function offers(tool: PluginTool, chat: string, bot: { id: string; private: boolean }) {
+// Whether a tool is offered in a chat, for its bot, in its running turn, by its own answer: true unless it says no, or
+// throws.
+function offers(tool: PluginTool, chat: string, bot: { id: string; private: boolean }, turn?: { from: string[] }) {
   try {
-    return tool.offered!(chat, bot) !== false;
+    return tool.offered!(chat, bot, turn && { from: [...turn.from] }) !== false;
   } catch {
     return false;
   }
@@ -271,9 +272,9 @@ export async function createPlugins(options: {
   /** The running version, and what fxbot's releases broke for plugins. */
   version: string;
   breaks: () => PluginBreak[];
-  // The chat a session is, as a tool's `offered` takes it, and whether its bot is private. Undefined for a session no
-  // bot has.
-  chatOf: (sessionId: string) => Promise<{ chat: string; private: boolean } | undefined>;
+  // The chat a session is, as a tool's `offered` takes it, whether its bot is private, and who its running turn is from.
+  // Undefined for a session no bot has.
+  chatOf: (sessionId: string) => Promise<{ chat: string; private: boolean; turn?: { from: string[] } } | undefined>;
   /** fxbot's event stream (events.ts), which reaches the plugins with an `event` hook. */
   events?: Events;
 }) {
@@ -905,7 +906,7 @@ export async function createPlugins(options: {
         const { bot, messageId = "", label = null } = (context.context ?? {}) as { bot?: string; messageId?: string; label?: string | null };
         if (!bot || !applies(plugin, bot)) throw new Error(`${plugin.record.name} is off for this bot.`);
         const where = tool.offered ? await options.chatOf(context.sessionId) : undefined;
-        if (where && !offers(tool, where.chat, { id: bot, private: where.private })) throw new Error(`${plugin.record.name}_${tool.name} isn't offered in this chat.`);
+        if (where && !offers(tool, where.chat, { id: bot, private: where.private }, where.turn)) throw new Error(`${plugin.record.name}_${tool.name} isn't offered in this chat.`);
         return tool.execute(input, { bot, session: context.sessionId, label, messageId, signal: context.signal });
       },
     }, tool.safe === true));
@@ -1081,10 +1082,10 @@ export async function createPlugins(options: {
     tools: () => [...plugins.values()].flatMap(toolsOf),
     // The tools of the plugins that are off for a bot, which its model isn't sent.
     offFor: (bot: string) => [...plugins.values()].filter((p) => p.loaded && !applies(p, bot)).flatMap((p) => p.loaded!.tools.map((t) => `${p.record.name}_${t.name}`)),
-    // The tools that aren't offered in a chat for its bot: "own", a bot's own, or the name of the plugin that started it.
-    // One whose answer fails is offered.
-    notIn: (chat: string, bot: { id: string; private: boolean }) =>
-      [...plugins.values()].filter((p) => p.loaded).flatMap((p) => p.loaded!.tools.filter((t) => t.offered && !offers(t, chat, bot)).map((t) => `${p.record.name}_${t.name}`)),
+    // The tools that aren't offered in a chat for its bot, in its running turn: "own", a bot's own, or the name of the
+    // plugin that started it.
+    notIn: (chat: string, bot: { id: string; private: boolean }, turn?: { from: string[] }) =>
+      [...plugins.values()].filter((p) => p.loaded).flatMap((p) => p.loaded!.tools.filter((t) => t.offered && !offers(t, chat, bot, turn)).map((t) => `${p.record.name}_${t.name}`)),
     list: () => [...plugins.values()].map(view),
     log: (id: string) => get(id).log,
     async change(id: string, input: { enabled?: unknown; bots?: unknown }) {
