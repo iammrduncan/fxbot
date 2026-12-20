@@ -17,6 +17,15 @@ The two that read are safe, so [Permissions](https://fxbot.sh/docs/how-to/choose
 
 **herdr itself, for you.** **herdr** in the sidebar opens herdr's own screen in a real terminal, xterm.js, running herdr's client on the machine fxbot runs on, so herdr draws everything and takes every key: its scrollback, the wheel, the mouse, copy, and its own keys. **Agents** lists every machine's agents, and an agent there, or its tag, or a prompt's card, opens that one agent full size with `herdr agent attach`. While it's attached, its pane takes your page's size in herdr. **Mobile**, a switch at the top, on by default on a phone and kept for each device, adds what a phone's keyboard lacks, Esc, Tab, the arrows, Enter, ^C, and Ctrl, quick answers, 1, 2, 3, y, and n, and a line to type with the phone's own keyboard, which **Send** types with Enter. On a touch screen, a drag scrolls as the wheel does. An agent on another machine, which herdr doesn't attach to from here, shows its screen read from herdr every second, with keys. A terminal closes when you leave the app or its tab, and opens again when you're back, with herdr as it is then. One whose connection drops connects again by itself; when herdr's client ends, **Connect again** starts a new one.
 
+**Keys, paste, and copy.**
+- **Shift+Enter** adds a line in an agent's box. fxbot sends it as kitty's keyboard protocol has it, as Ghostty does, and herdr passes it to an agent that asked for those keys, as Claude Code, Codex, and agy do. xterm.js 6.0 alone sends Enter.
+- **Text** pastes as you paste in a terminal, with ⌘V or Ctrl+Shift+V.
+- **An image you paste,** or copied when you press **Ctrl+V**, an agent's key for an image, goes to the plugin. It saves the image on the machine herdr runs on, in herdr's user's own folder in the temp folder, `fxbot-herdr-<uid>`, and pastes its path, which Claude Code, Codex, and agy take as an image. herdr's own image paste over `--remote` does the same.
+  - It takes PNG, JPEG, GIF, and WebP images, up to 10 MB. The next paste removes images older than a day.
+  - Ctrl+V pastes copied text too. With nothing copied, it's Ctrl+V. On a Mac, the page reads the clipboard for it, so the browser asks once, or Safari shows **Paste**.
+  - An agent on another machine gets no images, since herdr can't put a file there.
+- **What herdr copies,** a drag on its screen, and what an agent's own copy sends, reach your clipboard. A read of your clipboard gets no answer. herdr's `agent attach` doesn't pass on an agent's copy, so on one agent's screen, where the mouse is the agent's, hold Option on a Mac, or Shift elsewhere, drag, and copy with ⌘C or Ctrl+Shift+C, which never reaches the agent as ^C. When the browser won't let fxbot copy, a line says so, with **Copy**.
+
 herdr's client runs in a pseudo-terminal that `fxbot/terminal.py` makes, so the machine needs `python3`. herdr's screen can open a pane, a shell as herdr's user, so the door opens it whenever it's open, as it does prompts: `--read-only` keeps it shut.
 
 Add it from **Plugins**. It needs fxbot 0.11.0 or newer, which has its door. It runs inside fxbot: read its code there before you add it. See [Work with your herdr agents](https://fxbot.sh/docs/how-to/work-with-herdr-agents/).
@@ -24,7 +33,7 @@ Add it from **Plugins**. It needs fxbot 0.11.0 or newer, which has its door. It 
 ## Reaching herdr
 
 The plugin runs only herdr's CLI, from herdr's terminal app (`curl -fsSL https://herdr.dev/install.sh | sh`), not the Herdr desktop app, a separate program:
-- **Through the door,** when its socket exists. In the container release, `sudo fxbot herdr on` opens it, from `deploy/herdr-door` in fxbot's own repository: it checks every word of each command, and runs the allowed ones as herdr's user. It reads a pane, or types into one, only when herdr says an agent is in it. Its `terminal` runs herdr's client for the page, with its own copy of `terminal.py`.
+- **Through the door,** when its socket exists. In the container release, `sudo fxbot herdr on` opens it, from `deploy/herdr-door` in fxbot's own repository: it checks every word of each command, and runs the allowed ones as herdr's user. It reads a pane, or types into one, only when herdr says an agent is in it. Its `terminal` runs herdr's client for the page, with its own copy of `terminal.py`, and its `paste` saves an image pasted into herdr's screen, as herdr's user. A door from before fxbot 0.17.0 refuses `paste`, and the page says to update.
 - **Directly,** otherwise: the app, and a checkout run by herdr's own user. Its command is the `herdr` setting, else `herdr` on fxbot's PATH, in `~/.local/bin`, or in Homebrew's folder, since the app runs fxbot with a PATH of its own.
 
 ## Each bot's machines
