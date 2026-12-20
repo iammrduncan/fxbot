@@ -43,7 +43,7 @@ Before anything is typed:
 - The page the browser has open, as the browser reports it, is https, or on the computer itself (`localhost`).
 - A login's page is on one of its sites, matched by scheme, host, and port. A key's is on one of its hosts.
 - A login, a key, or a code is typed only into the page's own fields. A field inside a frame, which may be another site's, gets nothing. A card's may be in a frame, as a checkout's payment provider's often is, and its card says so.
-- A card fill has the owner's yes: see [Cards](#cards).
+- A card fill has the owner's yes: see **Cards**, below.
 
 The computer's `type` sends agent-browser one batch as its input, never on a command line: before each field and before the press, a wait that the page is still on that origin, then the field. A page that leaves stops the rest. The bot hears what was typed and where the page went, never a value.
 
