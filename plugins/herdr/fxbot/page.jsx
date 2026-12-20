@@ -146,7 +146,7 @@ function Screen({ text }) {
 function keyOf(event) {
   if (event.metaKey || event.isComposing) return null;
   const shift = event.shiftKey ? "shift+" : "";
-  const named = { Enter: "enter", Escape: "esc", Backspace: "backspace", Tab: event.shiftKey ? "shift+tab" : "tab", ArrowUp: `${shift}up`, ArrowDown: `${shift}down`, ArrowLeft: `${shift}left`, ArrowRight: `${shift}right` }[event.key];
+  const named = { Enter: `${shift}enter`, Escape: "esc", Backspace: "backspace", Tab: event.shiftKey ? "shift+tab" : "tab", ArrowUp: `${shift}up`, ArrowDown: `${shift}down`, ArrowLeft: `${shift}left`, ArrowRight: `${shift}right` }[event.key];
   if (named && !event.ctrlKey && !event.altKey) return { key: named };
   if (/^F([1-9]|1[0-2])$/.test(event.key)) return { key: event.key.toLowerCase() };
   if (event.key.length !== 1) return null;
@@ -219,6 +219,37 @@ function useShown() {
   return shown;
 }
 const reconnecting = "Connecting again…";
+const mac = /^(Mac|iP)/.test(navigator.platform ?? "");
+// Text to your clipboard: the Clipboard API where the page has it, else the older copy command, which a page served
+// over plain http still has.
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {}
+  const was = document.activeElement;
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.style.cssText = "position: fixed; opacity: 0";
+  document.body.append(area);
+  area.select();
+  const done = document.execCommand("copy");
+  area.remove();
+  was?.focus?.();
+  return done;
+}
+// Pasted images, sent to the plugin, which saves each on the machine herdr runs on, where its agents read it: their
+// paths, or why not.
+async function saveImages(images) {
+  const paths = [];
+  for (const image of images.slice(0, 8)) {
+    const res = await api("paste", { method: "POST", headers: { "content-type": image.type || "application/octet-stream" }, body: image });
+    const answer = await res.json().catch(() => ({}));
+    if (!res.ok || typeof answer.path !== "string") throw new Error(answer.error ?? `The image didn't paste: HTTP ${res.status}.`);
+    paths.push(answer.path);
+  }
+  return paths;
+}
 // The terminal is open while the page is on screen. Hidden, it closes, so a phone in a pocket holds no herdr client,
 // and shown again it opens a new one, which draws herdr as it is now: a connection left open while the app slept could
 // look open and carry nothing, as web pairing's could after it connected again. One that drops, or fxbot reloading the
@@ -229,6 +260,13 @@ function Live({ pane, mobile }) {
   const box = useRef(null);
   const line = useRef(null);
   const [problem, setProblem] = useState("");
+  // A line about a paste or a copy, with Copy when the browser didn't let herdr's copy through.
+  const [note, setNote] = useState(null);
+  useEffect(() => {
+    if (!note) return;
+    const timer = setTimeout(() => setNote(null), note.copy === undefined ? 6000 : 30000);
+    return () => clearTimeout(timer);
+  }, [note]);
   const [round, setRound] = useState(0);
   const [ctrl, setCtrl] = useState(false);
   const [text, setText] = useState("");
@@ -252,7 +290,9 @@ function Live({ pane, mobile }) {
   }, [pane, round, shown]);
   // The terminal and its socket, once xterm.js is here. It answers its own cleanup.
   function start(XTerm, FitAddon) {
-    const term = new XTerm({ fontSize: touch ? 12 : 13, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", cursorBlink: true, theme: { background: "#0f1115" } });
+    // On a Mac, Option and a drag select in the terminal itself, as Shift and a drag do elsewhere, for the browser's
+    // Copy: a plain drag goes to herdr, or to the agent attached.
+    const term = new XTerm({ fontSize: touch ? 12 : 13, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", cursorBlink: true, macOptionClickForcesSelection: true, theme: { background: "#0f1115" } });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(box.current);
@@ -281,6 +321,65 @@ function Live({ pane, mobile }) {
       send(data);
     });
     const raw = term.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))));
+    // Pasted images go as files on herdr's machine, their paths typed as a paste, which Claude Code, Codex, and agy take
+    // as images. Pasted text is xterm.js's own paste.
+    const pasteImages = (images) =>
+      saveImages(images).then(
+        (paths) => mine && term.paste(paths.join(" ")),
+        (error) => mine && setNote({ text: error.message }),
+      );
+    // Ctrl+V, an agent's key for pasting an image, reads the clipboard of the machine the agent runs on, never yours, so
+    // here it pastes yours: on a Mac, where the browser doesn't paste on Ctrl+V, read from the clipboard, and elsewhere,
+    // by the browser's own paste. With nothing to paste, it's Ctrl+V, as before.
+    let ctrlV = 0;
+    const fromClipboard = async () => {
+      try {
+        const images = [];
+        let text = "";
+        for (const item of await navigator.clipboard.read()) {
+          const type = item.types.find((t) => t.startsWith("image/"));
+          if (type) images.push(await item.getType(type));
+          else if (item.types.includes("text/plain")) text += await (await item.getType("text/plain")).text();
+        }
+        if (images.length) return void pasteImages(images);
+        if (text) return void (mine && term.paste(text));
+      } catch {}
+      send("\x16");
+    };
+    term.attachCustomKeyEventHandler((event) => {
+      const plain = !event.altKey && !event.metaKey && !event.isComposing;
+      // Shift+Enter as kitty's keyboard protocol has it, and Ghostty sends it: herdr passes it to an agent that asked for
+      // those keys, as Claude Code, Codex, and agy do, for a new line. xterm.js 6.0 sends Enter, which herdr can only pass
+      // as Enter. 6.1, still a beta, has the protocol itself.
+      if (event.key === "Enter" && event.shiftKey && !event.ctrlKey && plain) {
+        if (event.type === "keydown") (event.preventDefault(), send("\x1b[13;2u"));
+        return false;
+      }
+      if (event.key.toLowerCase() === "v" && event.ctrlKey && !event.shiftKey && plain) {
+        if (event.type === "keydown") mac ? (event.preventDefault(), void fromClipboard()) : (ctrlV = Date.now());
+        return false;
+      }
+      // Ctrl+Shift+C copies the terminal's selection, as a terminal on Linux does, and sends nothing: xterm.js would send
+      // ^C, which stops an agent's work.
+      if (event.key.toLowerCase() === "c" && event.ctrlKey && event.shiftKey && plain) {
+        const text = event.type === "keydown" ? term.getSelection() : "";
+        if (event.type === "keydown") event.preventDefault();
+        if (text) void copyText(text).then((done) => mine && !done && setNote({ text: `herdr copied ${text.length === 1 ? "1 character" : `${text.length} characters`}.`, copy: text }));
+        return false;
+      }
+      return true;
+    });
+    // What herdr copies, a selection, and what an agent copies come as OSC 52, for the terminal to put in your clipboard.
+    // A read, "?", gets no answer, so nothing in herdr reads your clipboard.
+    const copies = term.parser.registerOscHandler(52, (data) => {
+      const payload = data.includes(";") ? data.slice(data.indexOf(";") + 1) : "";
+      let text = "";
+      try {
+        if (payload !== "?") text = new TextDecoder().decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)));
+      } catch {}
+      if (text) void copyText(text).then((done) => mine && !done && setNote({ text: `herdr copied ${text.length === 1 ? "1 character" : `${text.length} characters`}.`, copy: text }));
+      return true;
+    });
     const watch = new ResizeObserver(resize);
     watch.observe(box.current);
     // A drag on a touch screen scrolls as the wheel does: herdr's client asks for the mouse, and a wheel's report goes.
@@ -308,14 +407,29 @@ function Live({ pane, mobile }) {
       event.preventDefault();
     };
     const end = () => void (y = null);
+    // A paste, before xterm.js has it: images as files, nothing as nothing (xterm.js would send an empty paste), or
+    // Ctrl+V's own key, and text left to xterm.js.
+    const pasted = (event) => {
+      const fromCtrlV = Date.now() - ctrlV < 1000;
+      ctrlV = 0;
+      const images = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+      if (!images.length && event.clipboardData?.getData("text/plain")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (images.length) void pasteImages(images);
+      else if (fromCtrlV) send("\x16");
+    };
     el.addEventListener("touchstart", begin, { passive: true });
     el.addEventListener("touchmove", move, { passive: false });
     el.addEventListener("touchend", end);
+    el.addEventListener("paste", pasted, true);
     line.current = { send, term };
     return () => {
       el.removeEventListener("touchstart", begin);
       el.removeEventListener("touchmove", move);
       el.removeEventListener("touchend", end);
+      el.removeEventListener("paste", pasted, true);
+      copies.dispose();
       mine = false;
       clearTimeout(again);
       watch.disconnect();
@@ -353,6 +467,18 @@ function Live({ pane, mobile }) {
             {problem !== reconnecting && (
               <Button size="sm" variant="secondary" onClick={() => ((tries.current = 0), setRound((n) => n + 1))}>
                 Connect again
+              </Button>
+            )}
+          </div>
+        )}
+        {note && !problem && (
+          <div style={{ position: "absolute", inset: "auto 0 12px 0", display: "flex", justifyContent: "center", alignItems: "center", gap: 8 }} className="text-sm">
+            <span style={{ color: "#d4d4d4" }} role="status">
+              {note.text}
+            </span>
+            {note.copy !== undefined && (
+              <Button size="sm" variant="secondary" onClick={() => copyText(note.copy).then((done) => setNote(done ? null : { text: "Your browser didn't let fxbot copy it." }))}>
+                Copy
               </Button>
             )}
           </div>

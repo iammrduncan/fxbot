@@ -1,8 +1,9 @@
 import { execFile, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { accessSync, constants, existsSync, readFileSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
-import { homedir, userInfo } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import type { PluginApi } from "@fxbot/sdk";
@@ -38,9 +39,16 @@ const paneId = /^w[0-9A-Za-z]{1,9}:p[0-9A-Za-z]{1,9}$/;
 const agentName = /^[a-z][a-z0-9_-]{0,31}$/;
 const control = /[\u0000-\u001f\u007f]/;
 // herdr's names for keys, as `pane send-keys` takes them: one character, or a key's name.
-const keyName = /^(?:enter|return|esc|escape|tab|shift\+tab|backspace|space|up|down|left|right|shift\+(?:up|down|left|right)|f(?:[1-9]|1[0-2])|(?:ctrl|alt)\+[!-~]|[!-~])$/;
-const keyNames = "a character such as 1, y, or ? (type others as text), or enter, esc, tab, shift+tab, backspace, space, up, down, left, right, f1 to f12, ctrl+<key>, or alt+<key>";
-const most = { text: 16 * 1024, typed: 4 * 1024, keys: 32, read: 24 * 1024, asked: 300, output: 4 << 20 };
+const keyName = /^(?:enter|return|esc|escape|tab|shift\+tab|backspace|space|up|down|left|right|shift\+(?:enter|up|down|left|right)|f(?:[1-9]|1[0-2])|(?:ctrl|alt)\+[!-~]|[!-~])$/;
+const keyNames = "a character such as 1, y, or ? (type others as text), or enter, shift+enter (a new line in an agent's box), esc, tab, shift+tab, backspace, space, up, down, left, right, f1 to f12, ctrl+<key>, or alt+<key>";
+const most = { text: 16 * 1024, typed: 4 * 1024, keys: 32, read: 24 * 1024, asked: 300, output: 4 << 20, image: 10 << 20 };
+// The images herdr's screen pastes, by their first bytes. Claude Code, Codex, and agy take a pasted path to one as an image.
+const imageKinds: [string, (b: Buffer) => boolean][] = [
+  ["png", (b) => b.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))],
+  ["jpg", (b) => b.subarray(0, 3).equals(Buffer.from("ffd8ff", "hex"))],
+  ["gif", (b) => /^GIF8[79]a/.test(b.subarray(0, 6).toString("latin1"))],
+  ["webp", (b) => b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP"],
+];
 const minute = 60_000;
 const waitMs = 600_000;
 const statusWords: Record<string, string> = { working: "working", blocked: "waiting for the owner", done: "done", idle: "ready", unknown: "unknown" };
@@ -103,8 +111,9 @@ export default async function setup(fx: PluginApi) {
   let unloaded = false;
   const loadedAt = new Date();
 
-  // One herdr command, as herdr's CLI takes it. `words` is built here from checked input, never passed through.
-  function herdr(words: string[], ms = 30_000): Promise<Said> {
+  // One herdr command, as herdr's CLI takes it. `words` is built here from checked input, never passed through. Through
+  // the door, `body` follows the words' empty one, as a terminal's bytes do.
+  function herdr(words: string[], ms = 30_000, body?: Buffer): Promise<Said> {
     const stop = new AbortController();
     running.add(stop);
     const timer = setTimeout(() => stop.abort(), ms);
@@ -116,7 +125,8 @@ export default async function setup(fx: PluginApi) {
         let size = 0;
         let overflow = false;
         const socket = connect(path);
-        socket.on("connect", () => socket.end(words.map((word) => `${word}\0`).join("")));
+        const head = Buffer.from(words.map((word) => `${word}\0`).join(""));
+        socket.on("connect", () => socket.end(body ? Buffer.concat([head, Buffer.from("\0"), body]) : head));
         socket.on("data", (chunk: Buffer) => {
           size += chunk.length;
           if (size > most.output) (overflow = true), socket.destroy();
@@ -852,6 +862,42 @@ export default async function setup(fx: PluginApi) {
     return new Response(gzip ? zipped : xterm, {
       headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=31536000, immutable", vary: "accept-encoding", ...(gzip ? { "content-encoding": "gzip" } : {}) },
     });
+  });
+  // An image pasted into herdr's screen, saved on the machine herdr runs on, where its agents read it, for the page to
+  // type its path. herdr's user's own folder in the temp folder: the door saves it as that user, and otherwise fxbot is
+  // that user. A paste removes the folder's images from over a day before.
+  async function saveImage(kind: string, image: Buffer) {
+    const uid = userInfo().uid;
+    const folder = join(tmpdir(), `fxbot-herdr-${uid}`);
+    await mkdir(folder, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+    const at = await lstat(folder);
+    if (!at.isDirectory() || at.uid !== uid || at.mode & 0o077) throw new Error(`${folder} isn't a folder only ${me} can open.`);
+    const now = Date.now();
+    for (const name of await readdir(folder)) {
+      const file = join(folder, name);
+      await lstat(file).then((s) => (now - s.mtimeMs > 24 * 60 * minute ? unlink(file) : undefined)).catch(() => {});
+    }
+    const path = join(folder, `${randomBytes(6).toString("hex")}.${kind}`);
+    await writeFile(path, image, { mode: 0o600, flag: "wx" });
+    return path;
+  }
+  fx.route("POST", "/paste", async (request) => {
+    const image = Buffer.from(await request.arrayBuffer());
+    if (image.length > most.image) return json({ error: "An image to paste is at most 10 MB." }, 413);
+    const kind = imageKinds.find(([, is]) => is(image))?.[0];
+    if (!kind) return json({ error: "herdr's screen pastes PNG, JPEG, GIF, and WebP images." }, 415);
+    if (!existsSync(door()))
+      return saveImage(kind, image).then(
+        (path) => json({ path }),
+        (error: Error) => json({ error: `The image didn't save: ${error.message}` }, 500),
+      );
+    const said = await herdr(["paste", kind], 30_000, image);
+    if (said.ok && typeof said.result?.path === "string") return json({ path: said.result.path });
+    if (!said.ok && said.code === "refused" && said.message.includes("isn't one of the commands"))
+      return json({ error: "This fxbot's door to herdr is older than pasting images. On the machine, run: sudo fxbot update" }, 502);
+    return json({ error: said.ok ? "herdr's door didn't say where it saved the image." : failed(said) }, 502);
   });
   fx.socket("/terminal", (page, request) => {
     const query = new URL(request.url).searchParams;

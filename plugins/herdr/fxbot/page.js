@@ -181,7 +181,7 @@ function keyOf(event) {
 	if (event.metaKey || event.isComposing) return null;
 	const shift = event.shiftKey ? "shift+" : "";
 	const named = {
-		Enter: "enter",
+		Enter: `${shift}enter`,
 		Escape: "esc",
 		Backspace: "backspace",
 		Tab: event.shiftKey ? "shift+tab" : "tab",
@@ -265,11 +265,48 @@ function useShown() {
 	return shown;
 }
 const reconnecting = "Connecting again…";
+const mac = /^(Mac|iP)/.test(navigator.platform ?? "");
+async function copyText(text) {
+	try {
+		await navigator.clipboard.writeText(text);
+		return true;
+	} catch {}
+	const was = document.activeElement;
+	const area = document.createElement("textarea");
+	area.value = text;
+	area.style.cssText = "position: fixed; opacity: 0";
+	document.body.append(area);
+	area.select();
+	const done = document.execCommand("copy");
+	area.remove();
+	was?.focus?.();
+	return done;
+}
+async function saveImages(images) {
+	const paths = [];
+	for (const image of images.slice(0, 8)) {
+		const res = await (0, _fxbot_app.api)("paste", {
+			method: "POST",
+			headers: { "content-type": image.type || "application/octet-stream" },
+			body: image
+		});
+		const answer = await res.json().catch(() => ({}));
+		if (!res.ok || typeof answer.path !== "string") throw new Error(answer.error ?? `The image didn't paste: HTTP ${res.status}.`);
+		paths.push(answer.path);
+	}
+	return paths;
+}
 function Live({ pane, mobile }) {
 	const { Button } = _fxbot_app.ui;
 	const box = (0, react.useRef)(null);
 	const line = (0, react.useRef)(null);
 	const [problem, setProblem] = (0, react.useState)("");
+	const [note, setNote] = (0, react.useState)(null);
+	(0, react.useEffect)(() => {
+		if (!note) return;
+		const timer = setTimeout(() => setNote(null), note.copy === void 0 ? 6e3 : 3e4);
+		return () => clearTimeout(timer);
+	}, [note]);
 	const [round, setRound] = (0, react.useState)(0);
 	const [ctrl, setCtrl] = (0, react.useState)(false);
 	const [text, setText] = (0, react.useState)("");
@@ -297,6 +334,7 @@ function Live({ pane, mobile }) {
 			fontSize: touch ? 12 : 13,
 			fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
 			cursorBlink: true,
+			macOptionClickForcesSelection: true,
 			theme: { background: "#0f1115" }
 		});
 		const fit = new FitAddon();
@@ -334,6 +372,55 @@ function Live({ pane, mobile }) {
 			send(data);
 		});
 		const raw = term.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))));
+		const pasteImages = (images) => saveImages(images).then((paths) => mine && term.paste(paths.join(" ")), (error) => mine && setNote({ text: error.message }));
+		let ctrlV = 0;
+		const fromClipboard = async () => {
+			try {
+				const images = [];
+				let text = "";
+				for (const item of await navigator.clipboard.read()) {
+					const type = item.types.find((t) => t.startsWith("image/"));
+					if (type) images.push(await item.getType(type));
+					else if (item.types.includes("text/plain")) text += await (await item.getType("text/plain")).text();
+				}
+				if (images.length) return void pasteImages(images);
+				if (text) return void (mine && term.paste(text));
+			} catch {}
+			send("");
+		};
+		term.attachCustomKeyEventHandler((event) => {
+			const plain = !event.altKey && !event.metaKey && !event.isComposing;
+			if (event.key === "Enter" && event.shiftKey && !event.ctrlKey && plain) {
+				if (event.type === "keydown") event.preventDefault(), send("\x1B[13;2u");
+				return false;
+			}
+			if (event.key.toLowerCase() === "v" && event.ctrlKey && !event.shiftKey && plain) {
+				if (event.type === "keydown") mac ? (event.preventDefault(), fromClipboard()) : ctrlV = Date.now();
+				return false;
+			}
+			if (event.key.toLowerCase() === "c" && event.ctrlKey && event.shiftKey && plain) {
+				const text = event.type === "keydown" ? term.getSelection() : "";
+				if (event.type === "keydown") event.preventDefault();
+				if (text) copyText(text).then((done) => mine && !done && setNote({
+					text: `herdr copied ${text.length === 1 ? "1 character" : `${text.length} characters`}.`,
+					copy: text
+				}));
+				return false;
+			}
+			return true;
+		});
+		const copies = term.parser.registerOscHandler(52, (data) => {
+			const payload = data.includes(";") ? data.slice(data.indexOf(";") + 1) : "";
+			let text = "";
+			try {
+				if (payload !== "?") text = new TextDecoder().decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)));
+			} catch {}
+			if (text) copyText(text).then((done) => mine && !done && setNote({
+				text: `herdr copied ${text.length === 1 ? "1 character" : `${text.length} characters`}.`,
+				copy: text
+			}));
+			return true;
+		});
 		const watch = new ResizeObserver(resize);
 		watch.observe(box.current);
 		const el = box.current;
@@ -360,9 +447,20 @@ function Live({ pane, mobile }) {
 			event.preventDefault();
 		};
 		const end = () => void (y = null);
+		const pasted = (event) => {
+			const fromCtrlV = Date.now() - ctrlV < 1e3;
+			ctrlV = 0;
+			const images = [...event.clipboardData?.files ?? []].filter((file) => file.type.startsWith("image/"));
+			if (!images.length && event.clipboardData?.getData("text/plain")) return;
+			event.preventDefault();
+			event.stopPropagation();
+			if (images.length) pasteImages(images);
+			else if (fromCtrlV) send("");
+		};
 		el.addEventListener("touchstart", begin, { passive: true });
 		el.addEventListener("touchmove", move, { passive: false });
 		el.addEventListener("touchend", end);
+		el.addEventListener("paste", pasted, true);
 		line.current = {
 			send,
 			term
@@ -371,6 +469,8 @@ function Live({ pane, mobile }) {
 			el.removeEventListener("touchstart", begin);
 			el.removeEventListener("touchmove", move);
 			el.removeEventListener("touchend", end);
+			el.removeEventListener("paste", pasted, true);
+			copies.dispose();
 			mine = false;
 			clearTimeout(again);
 			watch.disconnect();
@@ -412,34 +512,58 @@ function Live({ pane, mobile }) {
 				borderRadius: 8,
 				overflow: "hidden"
 			},
-			children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-				ref: box,
-				style: {
-					position: "absolute",
-					inset: 6
-				},
-				"aria-label": pane ? "The agent's terminal, in herdr" : "herdr"
-			}), problem && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				style: {
-					position: "absolute",
-					inset: "auto 0 12px 0",
-					display: "flex",
-					justifyContent: "center",
-					alignItems: "center",
-					gap: 8
-				},
-				className: "text-sm",
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-					style: { color: "#d4d4d4" },
-					role: "status",
-					children: problem
-				}), problem !== reconnecting && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
-					size: "sm",
-					variant: "secondary",
-					onClick: () => (tries.current = 0, setRound((n) => n + 1)),
-					children: "Connect again"
-				})]
-			})]
+			children: [
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					ref: box,
+					style: {
+						position: "absolute",
+						inset: 6
+					},
+					"aria-label": pane ? "The agent's terminal, in herdr" : "herdr"
+				}),
+				problem && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					style: {
+						position: "absolute",
+						inset: "auto 0 12px 0",
+						display: "flex",
+						justifyContent: "center",
+						alignItems: "center",
+						gap: 8
+					},
+					className: "text-sm",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						style: { color: "#d4d4d4" },
+						role: "status",
+						children: problem
+					}), problem !== reconnecting && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
+						size: "sm",
+						variant: "secondary",
+						onClick: () => (tries.current = 0, setRound((n) => n + 1)),
+						children: "Connect again"
+					})]
+				}),
+				note && !problem && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					style: {
+						position: "absolute",
+						inset: "auto 0 12px 0",
+						display: "flex",
+						justifyContent: "center",
+						alignItems: "center",
+						gap: 8
+					},
+					className: "text-sm",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						style: { color: "#d4d4d4" },
+						role: "status",
+						children: note.text
+					}), note.copy !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
+						size: "sm",
+						variant: "secondary",
+						onClick: () => copyText(note.copy).then((done) => setNote(done ? null : { text: "Your browser didn't let fxbot copy it." })),
+						children: "Copy"
+					})]
+				})
+			]
 		}), mobile && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 			className: "flex flex-wrap gap-1",
 			role: "group",

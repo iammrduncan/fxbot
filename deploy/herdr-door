@@ -16,7 +16,7 @@ refuse() {
   printf '{"error":{"code":"refused","message":"%s"}}\n' "fxbot's door to herdr refuses that: $1"
   exit 0
 }
-writes() { [ "$read_only" = 0 ] || refuse "it's read-only, so it takes no prompts, keys, text, terminals, workspaces, tabs, or starts"; }
+writes() { [ "$read_only" = 0 ] || refuse "it's read-only, so it takes no prompts, keys, text, terminals, images, workspaces, tabs, or starts"; }
 # A pane with an agent in it, on the same machine, as herdr sees it now: never one with only a shell.
 agent_in() { [[ $("$herdr" "${machine[@]}" agent get "$1" 2>&1) == *'"result":{"agent":{'* ]] || refuse "no agent is in pane $1"; }
 
@@ -38,7 +38,7 @@ workspace='^w[0-9A-Za-z]{1,9}$'
 pane='^w[0-9A-Za-z]{1,9}:p[0-9A-Za-z]{1,9}$'
 tab='^w[0-9A-Za-z]{1,9}:t[0-9A-Za-z]{1,9}$'
 number='^[1-9][0-9]{0,8}$'
-key='^([!-~]|enter|return|esc|escape|tab|shift\+tab|backspace|space|up|down|left|right|shift\+(up|down|left|right)|f([1-9]|1[0-2])|(ctrl|alt)\+[!-~])$'
+key='^([!-~]|enter|return|esc|escape|tab|shift\+tab|backspace|space|up|down|left|right|shift\+(enter|up|down|left|right)|f([1-9]|1[0-2])|(ctrl|alt)\+[!-~])$'
 kinds=' pi claude codex gemini cursor devin agy cline omp mastracode opencode copilot kimi kiro droid amp grok hermes kilo qodercli qwen letta maki muse '
 plain() { [[ -n $1 && ${#1} -le $2 && $1 != -* && ! $1 =~ [[:cntrl:]] ]]; }
 path() { [[ ${#1} -le 1024 && ! $1 =~ [[:cntrl:]] && ( $1 == /* || $1 == "~" || $1 == "~/"* ) ]]; }
@@ -99,6 +99,47 @@ finally:
             os.waitpid(pid, 0) if sig == signal.SIGKILL else None
         except (ProcessLookupError, ChildProcessError):
             break
+PY
+
+# An image pasted into herdr's screen in fxbot's page, for `paste`: its bytes follow the empty word. It's saved in herdr's
+# user's own folder in the temp folder, where the agents read it, and the answer is its path, which the page types into
+# the terminal. The plugin's fxbot/server.ts saves the same way when it runs as herdr's user.
+read -r -d '' paste_py <<'PY'
+import json, os, secrets, stat, sys, tempfile, time
+
+def answer(body):
+    print(json.dumps(body))
+    sys.exit(0)
+
+def refuse(why):
+    answer({"error": {"code": "refused", "message": "fxbot's door to herdr refuses that: " + why}})
+
+kind = sys.argv[1]
+image = sys.stdin.buffer.read((10 << 20) + 1)
+if len(image) > 10 << 20:
+    refuse("an image is at most 10 MB")
+signs = {"png": image[:8] == b"\x89PNG\r\n\x1a\n", "jpg": image[:3] == b"\xff\xd8\xff", "gif": image[:6] in (b"GIF87a", b"GIF89a"), "webp": image[:4] == b"RIFF" and image[8:12] == b"WEBP"}
+if not signs[kind]:
+    refuse("that isn't a " + kind.upper() + " image")
+folder = os.path.join(tempfile.gettempdir(), "fxbot-herdr-%d" % os.getuid())
+try:
+    os.mkdir(folder, 0o700)
+except FileExistsError:
+    pass
+at = os.lstat(folder)
+if not stat.S_ISDIR(at.st_mode) or at.st_uid != os.getuid() or at.st_mode & 0o077:
+    refuse(folder + " isn't a folder only herdr's user can open")
+now = time.time()
+for name in os.listdir(folder):
+    try:
+        if now - os.lstat(os.path.join(folder, name)).st_mtime > 86400:
+            os.unlink(os.path.join(folder, name))
+    except OSError:
+        pass
+path = os.path.join(folder, secrets.token_hex(6) + "." + kind)
+with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+    out.write(image)
+answer({"result": {"path": path}})
 PY
 
 machine=()
@@ -178,6 +219,13 @@ case "${w[0]} ${w[1]}" in
     attach=()
     [ "$n" = 3 ] || attach=(agent attach "${w[3]}")
     exec python3 -I -c "$terminal_py" "${w[1]}" "${w[2]}" "$herdr" "${attach[@]}"
+    ;;
+  "paste "*)
+    # An image for herdr's agents, saved as herdr's user: the bytes after the empty word.
+    writes
+    [ ${#machine[@]} = 0 ] && [ "$n" = 2 ] && [[ ${w[1]} =~ ^(png|jpg|gif|webp)$ ]] || refuse "paste png|jpg|gif|webp, then the image, on this machine only"
+    command -v python3 >/dev/null || refuse "pasting an image needs python3 on this machine"
+    exec python3 -I -c "$paste_py" "${w[1]}"
     ;;
   "pane read")
     [ "$n" = 9 ] && [[ ${w[2]} =~ $pane ]] && [ "${w[3]}" = --source ] && [[ ${w[4]} == visible || ${w[4]} == recent ]] && [ "${w[5]}" = --format ] &&
