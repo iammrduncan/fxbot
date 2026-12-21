@@ -110,6 +110,30 @@ async function main() {
   await w.say("Pixel", "Draw how an order gets from our shop to the customer.");
   await shoot("diagram", fx, at("Pixel"), { scale: 2 });
   await fx.stop();
+
+  // The vault, on an install of its own, so the shots above show no Vault in Settings: a form Sprout asked for in its
+  // chat, from its own call to vault_ask, then Settings › Vault, with the form waiting and four made-up items.
+  {
+    const fx = await fxbot(db, "vault", key, [join(root, "plugins", "vault")], model.embed);
+    await fx.api("/api/settings", "PATCH", { onboarded: true, timeZone: "America/New_York" });
+    const provider = await fx.api("/api/providers", "POST", { kind: "ollama", name: "Ollama on this machine", baseUrl: model.url, model: "llama3.2" });
+    const { name, about, pinned, ...look } = bots.find((b) => b.name === "Sprout");
+    const sprout = await fx.api("/api/profiles", "POST", { name, provider: provider.id, model: "llama3.2", instructions: `You are ${name}. You help with ${about}.`, ...look });
+    const item = (body) => fx.api("/api/plugins/vault/items", "POST", { bots: "all", ...body });
+    await item({ kind: "login", name: "GitHub", values: { username: "sam@example.com", password: "made-up-password" }, sites: ["https://github.com"] });
+    await item({ kind: "card", name: "Visa", hint: "For the garden and the house", values: { name: "S Rivera", number: "4242424242424242", expiry: "08/29", cvc: "123" } });
+    await item({ kind: "contact", name: "Home", values: { name: "S Rivera", email: "sam@example.com", address: "Rua das Flores 12, Porto" } });
+    await item({ kind: "key", name: "Weather", values: { variable: "WEATHER_API_KEY", value: "made-up-weather-key" }, sites: ["api.weather.example"] });
+    await fx.api(`/api/profiles/${sprout.id}/messages`, "POST", { text: "Order the seed catalogue from the garden club, please.", messageId: "m" + randomBytes(6).toString("hex") });
+    await sleep(600);
+    for (let quiet = 0, i = 0; quiet < 6 && i < 300; i++) {
+      quiet = (await fx.api("/api/profiles")).some((b) => b.busy && !b.waiting) ? 0 : quiet + 1;
+      await sleep(250);
+    }
+    await shoot("vault-form", fx, `/profiles/${sprout.id}`, { main: true, scale: 2 });
+    await shoot("vault", fx, "/settings/plugins/vault", { main: true, height: 1040 });
+    await fx.stop();
+  }
 }
 
 // A disposable Postgres with pgvector, the image the release's compose file names, on a tmpfs.

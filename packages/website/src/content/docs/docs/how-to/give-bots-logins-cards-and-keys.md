@@ -24,6 +24,9 @@ A login types only on its sites, so list each address you sign in at, one a line
 
 To change one, choose **Edit**. A secret field shows **Set. Type to replace it.**, and a card's number its last four digits: leave it empty to keep it. To change which items one bot may use, open the bot's settings: under **Vault**, each item has a switch for that bot alone.
 
+<img class="shot dark:sl-hidden" src="/shots/vault-desktop-light.png" width="832" height="984" alt="Settings › Vault: a form Sprout asked for waits at the top, then four items, a GitHub login, Home's contact details, a Visa card ending 4242, and a Weather key, each with Edit and Remove, and Add an item" />
+<img class="shot light:sl-hidden" src="/shots/vault-desktop-dark.png" width="832" height="984" alt="Settings › Vault: a form Sprout asked for waits at the top, then four items, a GitHub login, Home's contact details, a Visa card ending 4242, and a Weather key, each with Edit and Remove, and Add an item" />
+
 ## Ask a bot to sign in
 
 Tell the bot what to do, such as "sign in to GitHub and open my pull requests". It opens the page in its computer's browser, finds the boxes, and asks fxbot to type its **GitHub** login into them. fxbot checks the page is on one of the login's sites, as the browser reports it, types the username and the password, and presses the button the bot named. The bot hears what was typed and where the page went, never the password.
@@ -33,6 +36,9 @@ The vault's tools are in your own turns: your messages in fxbot and your direct 
 ## Fill a bot's form
 
 When a bot needs a login, a card, contact details, a key, or a one-time code it doesn't have, it asks with a form. The form shows in the bot's chat in fxbot, under its last message, with a plain heading, such as **Ada asks for a login for github.com**, why it asks, and where what you type will go. It also waits under **Waiting** in **Settings** › **Vault**, for when you come from a chat app.
+
+<img class="shot dark:sl-hidden" src="/shots/vault-form-desktop-light.png" width="1024" height="800" alt="Sprout's chat: asked to order a seed catalogue, Sprout says it needs the garden club's login, and its form waits below, with the site, a username, a password, Save to the vault, Fill in, and Decline" />
+<img class="shot light:sl-hidden" src="/shots/vault-form-desktop-dark.png" width="1024" height="800" alt="Sprout's chat: asked to order a seed catalogue, Sprout says it needs the garden club's login, and its form waits below, with the site, a username, a password, Save to the vault, Fill in, and Decline" />
 
 - Type the values, or pick one you saved under **Use one you saved**, which gives this bot that item.
 - **Save to the vault** keeps them, for this bot. It starts checked for a login or a key, and unchecked for a card. Left unchecked, they're kept for this chat only, for a day, or until fxbot restarts.
