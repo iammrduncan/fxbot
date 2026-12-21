@@ -101,10 +101,11 @@ export type PluginTool = {
    * it's offered in every chat. Since 0.15.0: an older fxbot offers it everywhere. `bot` is the bot the chat is for, with
    * whether it's private, so a tool that passes things between bots can leave a private one out.
    * `turn`, since 0.17.0, is who the chat's running turn is from: `from` lists the plugins whose messages started it or
-   * joined it, such as "discord" for someone in a channel, or "routines", and is empty when only the owner's did, in
-   * the app or through a chat app. It's left out when fxbot doesn't know, as for a turn picked up again after a restart,
-   * or in a plugin's session the plugin doesn't steer in, so a tool only for the owner's turns says no then. An older
-   * fxbot never gives it. */
+   * joined it, such as "gateways" for someone in a chat app's channel, and is empty when only the owner's did, in the
+   * app or through a chat app's direct messages. In a plugin's own session where fxbot doesn't follow each turn, as in
+   * routines' runs, it's that plugin. It's left out when fxbot doesn't know, as for a turn picked up again after a
+   * restart, and in a bot's own chat between turns, so a tool only for the owner's turns says no then. An older fxbot
+   * never gives it. */
   offered?: (chat: string, bot: { id: string; private: boolean }, turn?: { from: string[] }) => boolean;
   execute: (input: any, call: { bot: string; session: string; label: string | null; messageId: string; signal: AbortSignal }) => unknown;
 };
