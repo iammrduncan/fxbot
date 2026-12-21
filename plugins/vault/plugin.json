@@ -1,7 +1,7 @@
 {
   "name": "vault",
   "version": "0.1.0",
-  "description": "Logins, cards, contact details, and keys your bots use without seeing them, and forms through which a bot asks you for one.",
+  "description": "Logins, cards, contact details, and keys your bots use by name without seeing them, and forms through which a bot asks you for one.",
   "license": "Apache-2.0",
   "extensions": {
     "sh.fxbot": {
