@@ -2,7 +2,7 @@
 
 Each release of fxbot, newest first. A release that adds migrations, bumps libfx, or needs a step by hand opens with **Before upgrading**. Lines for the next release collect under Unreleased. GitHub Releases and Settings show a short version of each section.
 
-## Unreleased
+## 0.17.0 (2026-12-22)
 
 **Before upgrading.** No changes to fxbot's own database. The vault, new here, makes tables of its own when you add it. Then update from **Plugins**: Computer to 0.8.0.
 
