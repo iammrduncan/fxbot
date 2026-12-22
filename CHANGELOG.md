@@ -2,6 +2,10 @@
 
 Each release of fxbot, newest first. A release that adds migrations, bumps libfx, or needs a step by hand opens with **Before upgrading**. Lines for the next release collect under Unreleased. GitHub Releases and Settings show a short version of each section.
 
+## Unreleased
+
+- **For the SDK: published `@iammrduncan/fxbot-sdk` package and embedded host options.** `npm run build-sdk` builds a compiled ESM package (`@iammrduncan/fxbot-sdk`, with `.d.ts` declarations, SQL migrations, registries, and the compiled `permissions` plugin) published to npm on every release. `createFxbot` now accepts `backupBeforeMigrate` (skip `pg_dump` when the host manages backups), `watchPluginDirs` (turn off local plugin hot-reload watchers), `allowPlugin` (filter which plugins may load or be added), and `maxConnections` (`{ store, world, plugin }` Postgres pool caps). `close({ timeoutMs })` bounds how long shutdown waits for running turns, and `createFxbot`'s `fetch` option now reaches model requests for `custom`, `chatgpt`, `grok`, and `gateway` providers as well. See [`createFxbot`](https://fxbot.sh/sdk/reference/create-fxbot/).
+
 ## 0.17.0 (2026-12-22)
 
 **Before upgrading.** No changes to fxbot's own database. The vault, new here, makes tables of its own when you add it. Then update from **Plugins**: Computer to 0.8.0.

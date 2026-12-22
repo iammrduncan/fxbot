@@ -40,7 +40,7 @@ To add the SDK to a project, see [Use the SDK in a project](/sdk/how-to/set-up/)
 | `backupsDir` | `string` | `backups` | Where a backup goes before migrations change a database in use. |
 | `version` | `string` | `0.0.0` | The running version, for `release()`. |
 | `releasesUrl` | `string` | None | Where the newest stable release is read, in the shape of GitHub's `releases/latest`. It is read at start and once a day. Without it, nothing is asked. |
-| `fetch` | `typeof fetch` | `globalThis.fetch` | The `fetch` for fxbot's own requests: sign-ins, model lists, key checks, MCP servers, the registries, skills, embeddings, and the release check. Turns use libfx's own `fetch`, except on a Vercel account, OpenCode, and a provider whose entry adds headers, such as OpenRouter, Anthropic, and Azure. |
+| `fetch` | `typeof fetch` | `globalThis.fetch` | The `fetch` for fxbot's requests: sign-ins, model lists, key checks, MCP servers, the registries, skills, embeddings, the release check, and model turns (including `custom`, `chatgpt`, `grok`, and `gateway` providers). |
 | `localUrl` | `string` | `http://127.0.0.1:8787` | The server's own origin on this machine. An MCP sign-in with a loopback redirect comes back to `<localUrl>/callback`. |
 | `clientMetadataUrl` | `string` | None | The project's published OAuth client ID metadata document, for MCP servers that sign in with one. Without it, fxbot registers itself with each server that allows it. |
 | `registryUrl` | `string` | `https://api.mcp.github.com` | The MCP registry that registry entries come from. It is mirrored into Postgres for search. |
@@ -49,6 +49,10 @@ To add the SDK to a project, see [Use the SDK in a project](/sdk/how-to/set-up/)
 | `syncRegistry` | `boolean` | `true` | `false` skips the registry sync at start. In 0.3.0, the hourly sync still runs. |
 | `embedUrl` | `string` | None | The machine's local embedder, an OpenAI-style API such as `http://embed:8080/v1`, for memory search. Trailing slashes are dropped. Without it, there is no local embedder. |
 | `pluginDirs` | `string[]` | None | Plugin folders, for writing a plugin. Each is added on first sight, loaded at start, and loaded again a moment after its files change. See [Plugin API](/sdk/reference/plugin-api/#where-plugins-come-from). |
+| `backupBeforeMigrate` | `boolean` | `true` | Take a `pg_dump` and `tar` backup before migrating an existing database. Set `false` when the host app manages its own database backups. Since 0.18.0. |
+| `watchPluginDirs` | `boolean` | `true` | Watch `pluginDirs` for live file changes. Set `false` in embedded production hosts. Since 0.18.0. |
+| `allowPlugin` | `(name, source) => boolean` | None | Optional allowlist checked before loading or adding any plugin package. Return `false` to block a plugin. Since 0.18.0. |
+| `maxConnections` | `{ store?, world?, plugin? }` | `{ world: 6, plugin: 2 }` | Postgres pool caps for embedded hosts sharing a Postgres server. Since 0.18.0. |
 | `machine` | `PluginMachine` | None | The machine's `fxbot` command, for a job only root can do. Plugins get it as `fx.machine`, which is `null` without it. See [Plugin API](/sdk/reference/plugin-api/#server-code). |
 
 ### How fxbot's server sets them
@@ -112,6 +116,6 @@ An `Error` without a `status` is unexpected. fxbot's server answers it with 500.
 
 ## Stopping
 
-`close()` closes each provider's agent, which waits for the turns this process started, with the plugins, MCP servers, and skills they use still there. It waits for their replies to be saved, then stops the plugins, the timers, and the MCP connections, and ends the Postgres connection. It waits as long as the turns take: fxbot's own server waits 30 seconds at most, then exits, and a turn it left goes on where it stopped at the next start, since libfx stores each step.
+`close(options?)` closes each provider's agent, which waits for the turns this process started, with the plugins, MCP servers, and skills they use still there. Pass `{ timeoutMs }` (since 0.18.0) to bound how long `close()` waits for running turns before moving on to stopping plugins, timers, MCP connections, and Postgres. Without `timeoutMs`, it waits as long as the turns take: fxbot's own server waits 30 seconds at most, then exits, and a turn it left goes on where it stopped at the next start, since libfx stores each step.
 
 Before 0.4.0, `close()` didn't wait for the save of a reply that just finished, so a script that called it right after a turn could crash with `CONNECTION_ENDED`.
