@@ -76,7 +76,10 @@ const publishPkg = {
   description: "fxbot agent runtime SDK for embedding bots, durable sessions, memories, and permissions in Node.js apps.",
   license: "Apache-2.0",
   type: "module",
-  repository: rootPkg.repository,
+  repository: {
+    type: "git",
+    url: "git+https://github.com/iammrduncan/fxbot.git",
+  },
   engines: rootPkg.engines,
   files: ["dist", "README.md", "LICENSE"],
   publishConfig: {
