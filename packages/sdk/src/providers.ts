@@ -176,8 +176,6 @@ function keyAlone(fetch: Fetch): Fetch {
     return withoutSecrets(await fetch(input, { ...init, headers }), [key]);
   };
 }
-// libfx's own fetch, for the requests it made with it before: the global one, read at each request.
-const libfxFetch: Fetch = (input, init) => globalThis.fetch(input, init);
 
 // An entry's own headers on every request to it, such as OpenRouter's attribution or Azure's `api-key`, where
 // `{apiKey}` is the provider's key, masked if an error body quotes it. None: libfx's own fetch.
@@ -342,6 +340,7 @@ export async function createProviders({ store, secretKey, durability, vercelClie
     return events ? { ...reached, hooks: events.hooks() } : reached;
   }
   async function optionsOf(record: ProviderRecord): Promise<Record<string, unknown>> {
+    const modelFetch: Fetch = (input, init) => fetch(input, init);
     const send = (via: Fetch) => (events ? events.served(forBots(via, toolsFor), record.name) : forBots(via, toolsFor));
     if (record.kind === "chatgpt" || record.kind === "grok")
       return {
@@ -349,11 +348,11 @@ export async function createProviders({ store, secretKey, durability, vercelClie
         credentials: async () => (await secrets.get<FxProviderCredentials>(record.id)) ?? fail(400, "Sign in to this provider again."),
         onCredentials: (next: FxProviderCredentials) => secrets.put(record.id, next),
         refreshLock: (_: unknown, refresh: () => Promise<void>) => locked(record.id, refresh),
-        fetch: send(libfxFetch),
+        fetch: send(modelFetch),
       };
     if (record.kind === "vercel") return { apiKey: "vercel-login", fetch: send(vercelFetch(record)) };
     const held = await secrets.get<Held>(record.id);
-    if (record.kind === "gateway") return { apiKey: held?.apiKey ?? fail(400, "This provider has no key."), fetch: send(libfxFetch) };
+    if (record.kind === "gateway") return { apiKey: held?.apiKey ?? fail(400, "This provider has no key."), fetch: send(modelFetch) };
     const stand = standIn(record.baseUrl!);
     const provider = { name: `p-${record.id}`, baseUrl: stand?.baseUrl ?? record.baseUrl!, models: {} };
     const out = (via: Fetch) => (stand ? outTo(pinned(via), stand) : via);
@@ -367,7 +366,7 @@ export async function createProviders({ store, secretKey, durability, vercelClie
     return {
       provider,
       credentials: async ({ sessionId }: { sessionId?: string }) => ({ apiKey: tagged(held ? await key() : undefined, sessionId) }),
-      fetch: send(keyAlone(entryFetch(out(fetch), models.entryOf(record), () => bearerOf(record)) ?? out(libfxFetch))),
+      fetch: send(keyAlone(entryFetch(out(fetch), models.entryOf(record), () => bearerOf(record)) ?? out(modelFetch))),
     };
   }
 

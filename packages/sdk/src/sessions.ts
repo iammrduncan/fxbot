@@ -15,7 +15,10 @@ const home = dirname(dirname(fileURLToPath(import.meta.resolve("@workflow/world-
 
 // libfx's sessions, in fxbot's Postgres through Workflow's Postgres World. Its tables are the package's, in schemas of
 // its own (workflow, workflow_drizzle, and graphile_worker), and its bootstrap migrates them, not migrations/.
-export async function openSessions(sql: postgres.Sql, options: MigrateOptions & { backedUp: boolean; turnsAtOnce: number }) {
+export async function openSessions(
+  sql: postgres.Sql,
+  options: MigrateOptions & { backedUp: boolean; turnsAtOnce: number; maxPoolSize?: number },
+) {
   await bootstrap(sql, options);
   // At its defaults the queue polls 100 times a second while idle. LISTEN wakes it for each new message, so a turn
   // doesn't wait on the poll. Its start() isn't called: it would queue every session again for an agent named
@@ -27,7 +30,7 @@ export async function openSessions(sql: postgres.Sql, options: MigrateOptions & 
     namespace: "fxbot",
     queueConcurrency: options.turnsAtOnce,
     pollInterval: 5000,
-    maxPoolSize: 6,
+    maxPoolSize: options.maxPoolSize ?? 6,
     applicationManagedShutdown: true,
   });
   await moveSessions(sql, sessions, options.dataDir).catch(async (error) => {
@@ -59,7 +62,7 @@ async function bootstrap(sql: postgres.Sql, options: MigrateOptions & { backedUp
   const [{ was }] = await sql<{ was: string | null }[]>`select obj_description(to_regnamespace('workflow'), 'pg_namespace') as was`;
   if (was === by) return;
   const [{ used }] = await sql<{ used: boolean }[]>`select exists (select 1 from profiles) as used`;
-  if (used && !options.backedUp) await backup(options, `world-postgres-${version}`);
+  if (used && !options.backedUp && options.backupBeforeMigrate !== false) await backup(options, `world-postgres-${version}`);
   // HOME too: its config loader reads the home folder, and a container's numeric user has no other, on Docker.
   await run(process.execPath, [join(home, "bin", "setup.js")], { cwd: home, env: { PATH: process.env.PATH, HOME: process.env.HOME, WORKFLOW_POSTGRES_URL: options.databaseUrl } }).catch(
     (error: { stderr?: string; message: string }) => {

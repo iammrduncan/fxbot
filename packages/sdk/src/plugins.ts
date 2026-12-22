@@ -277,6 +277,12 @@ export async function createPlugins(options: {
   chatOf: (sessionId: string) => Promise<{ chat: string; private: boolean; turn?: { from: string[] } } | undefined>;
   /** fxbot's event stream (events.ts), which reaches the plugins with an `event` hook. */
   events?: Events;
+  /** Watch local `dirs` for hot-reloads. Default true; embedded production hosts set false. */
+  watchPluginDirs?: boolean;
+  /** Optional allowlist filter invoked before loading or adding any plugin package. */
+  allowPlugin?: (name: string, source: PackageSource) => boolean;
+  /** Max Postgres connections opened per loaded plugin schema. Default 2. */
+  maxConnections?: number;
 }) {
   const { store, databaseUrl, secretKey, dataDir, archives, dirs, taken, onChange, host, listedOwner, listedDocs, listedTier, version, breaks } = options;
   // Settings, secret or not, are sealed together, as an MCP server's header values are.
@@ -748,11 +754,13 @@ export async function createPlugins(options: {
     };
     try {
       if ("local" in record.source && !folders.has(folderOf(record))) throw new Error("Its folder isn't in FXBOT_PLUGIN_DIRS any more.");
+      if (options.allowPlugin && !options.allowPlugin(record.name, record.source))
+        throw new Error(`Plugin "${record.name}" is not allowed by the host policy.`);
       if ([...reserved, ...taken()].includes(record.name)) throw new Error(`Its name, ${record.name}, is a prefix another plugin's tools use.`);
       const missing = requiredOf(record).filter((name) => !named(name));
       if (missing.length) throw new Error(`It needs ${missing.join(" and ")}. Add ${missing.length > 1 ? "them" : "it"} first.`);
-      // Its own Postgres: two connections at most, in its schema.
-      loaded.sql = api.sql = postgres(databaseUrl, { max: 2, onnotice: () => {}, connection: { search_path: schemaOf(record.name) } });
+      // Its own Postgres: two connections at most (or host-configured cap), in its schema.
+      loaded.sql = api.sql = postgres(databaseUrl, { max: options.maxConnections ?? 2, onnotice: () => {}, connection: { search_path: schemaOf(record.name) } });
       await migrate(plugin, loaded.sql, folderOf(record));
       settle(plugin);
       plugin.skills = await skillsIn(plugin, folderOf(record));
@@ -996,7 +1004,9 @@ export async function createPlugins(options: {
     // plugin being written may point at servers on this machine.
     async start() {
       for (const { plugin, servers } of fresh) await addServers(plugin, servers, true);
-      for (const plugin of plugins.values()) if ("local" in plugin.record.source && folders.has(folderOf(plugin.record))) watchFolder(plugin);
+      if (options.watchPluginDirs !== false) {
+        for (const plugin of plugins.values()) if ("local" in plugin.record.source && folders.has(folderOf(plugin.record))) watchFolder(plugin);
+      }
       const order: Package[] = [];
       const visit = (plugin: Package, path: Set<Package>) => {
         if (order.includes(plugin) || path.has(plugin)) return;
@@ -1148,6 +1158,8 @@ export async function createPlugins(options: {
     async add(ref: RepoRef, hash: unknown) {
       const { page, files, manifest } = await look(ref);
       if (page.error || !manifest) return fail(400, page.error ?? "This plugin can't be added.");
+      if (options.allowPlugin && !options.allowPlugin(manifest.name, page.source))
+        return fail(400, `Plugin "${manifest.name}" is not allowed by the host policy.`);
       if (page.hash !== hash) fail(409, "The plugin changed since its page was shown. Look at it again.");
       if ([...plugins.values()].some((p) => p.record.name === manifest.name)) fail(409, `A plugin named ${manifest.name} is added already.`);
       if ([...reserved, ...taken()].includes(manifest.name)) fail(400, `Its name, ${manifest.name}, is a prefix another plugin's tools use.`);

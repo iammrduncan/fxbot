@@ -9,7 +9,13 @@ const run = promisify(execFile);
 const dir = join(import.meta.dirname, "migrations");
 const kept = 5;
 
-export type MigrateOptions = { databaseUrl: string; dataDir: string; backupsDir: string };
+export type MigrateOptions = {
+  databaseUrl: string;
+  dataDir: string;
+  backupsDir: string;
+  /** Take a `pg_dump` + `tar` backup before migrating an existing DB. Default true; hosts that manage backups set false. */
+  backupBeforeMigrate?: boolean;
+};
 // A start backs up once, before its first change: an update that doesn't start goes back to the newest backup, which
 // must be one the release before can open.
 
@@ -32,7 +38,7 @@ export async function migrate(sql: postgres.Sql, options: MigrateOptions) {
     if (!pending.length) return;
     // A database that already holds fxbot's records is backed up before anything changes it.
     const [{ used }] = await tx<{ used: boolean }[]>`select to_regclass('profiles') is not null as used`;
-    if (used) {
+    if (used && options.backupBeforeMigrate !== false) {
       await backup(options, pending[0]);
       backedUp = true;
     }

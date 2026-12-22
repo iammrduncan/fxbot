@@ -63,6 +63,14 @@ export type FxbotOptions = {
   embedUrl?: string;
   /** Plugin folders to load at start, unpinned, for writing a plugin in a checkout. */
   pluginDirs?: string[];
+  /** Take a `pg_dump` + `tar` backup before migrating an existing DB. Default true; hosts that manage backups set false. */
+  backupBeforeMigrate?: boolean;
+  /** Watch `pluginDirs` for live hot-reloads. Default true; embedded hosts set false. */
+  watchPluginDirs?: boolean;
+  /** Optional allowlist filter invoked before loading or adding any plugin package. */
+  allowPlugin?: (name: string, source: { repo?: string; path?: string; local?: string }) => boolean;
+  /** Optional Postgres pool caps for embedded hosts sharing a Postgres instance. */
+  maxConnections?: { store?: number; world?: number; plugin?: number };
   /** The machine's fxbot command, which does a job only root can do when a plugin asks. None in a checkout. */
   machine?: PluginMachine;
 };
@@ -120,8 +128,22 @@ function fields(input: Partial<Fields>, create: boolean): Partial<Fields> {
 export async function createFxbot(options: FxbotOptions) {
   const { databaseUrl, secretKey, vercelClientId, dataDir = "data", backupsDir = "backups", version = "0.0.0", fetch = globalThis.fetch } = options;
   const key = typeof secretKey === "string" ? readKey(secretKey) : secretKey;
-  const store = await createStore({ databaseUrl, dataDir, backupsDir });
-  const sessions = await openSessions(store.sql, { databaseUrl, dataDir, backupsDir, backedUp: store.backedUp, turnsAtOnce: (await store.settings.get()).turnsAtOnce }).catch(async (error) => {
+  const store = await createStore({
+    databaseUrl,
+    dataDir,
+    backupsDir,
+    backupBeforeMigrate: options.backupBeforeMigrate,
+    maxConnections: options.maxConnections?.store,
+  });
+  const sessions = await openSessions(store.sql, {
+    databaseUrl,
+    dataDir,
+    backupsDir,
+    backupBeforeMigrate: options.backupBeforeMigrate,
+    backedUp: store.backedUp,
+    turnsAtOnce: (await store.settings.get()).turnsAtOnce,
+    maxPoolSize: options.maxConnections?.world,
+  }).catch(async (error) => {
     await store.close();
     throw error;
   });
@@ -218,6 +240,9 @@ export async function createFxbot(options: FxbotOptions) {
     dataDir,
     archives,
     dirs: options.pluginDirs ?? [],
+    watchPluginDirs: options.watchPluginDirs,
+    allowPlugin: options.allowPlugin,
+    maxConnections: options.maxConnections?.plugin,
     taken: () => mcp.prefixes(),
     listedOwner: registry.listedOwner,
     listedDocs: registry.listedDocs,
@@ -1801,11 +1826,22 @@ export async function createFxbot(options: FxbotOptions) {
 
     // Waits for the turns this process started and the saves of their replies, with the plugins, MCP servers, and
     // skills they use still there, then stops those and lets Postgres go.
-    async close() {
+    async close(closeOptions?: { timeoutMs?: number }) {
       clearInterval(sweep);
       clearInterval(idleTimer);
       clearInterval(titleTimer);
-      await providers.close();
+      const drain = providers.close();
+      if (closeOptions?.timeoutMs && closeOptions.timeoutMs > 0) {
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([
+          drain,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, closeOptions.timeoutMs);
+          }),
+        ]).finally(() => clearTimeout(timer));
+      } else {
+        await drain;
+      }
       await Promise.all(saving);
       await packages.close();
       embeddings.close();

@@ -38,10 +38,20 @@ export type StoredProfile = Omit<Profile, "busy" | "waiting">;
 
 // Every record fxbot owns, in tables its migrations make (migrate.ts). libfx's sessions are beside them (sessions.ts).
 // Each change is one statement or one transaction, so concurrent requests cannot interleave a read-modify-write.
-export async function createStore({ databaseUrl, dataDir, backupsDir }: MigrateOptions) {
+export async function createStore({
+  databaseUrl,
+  dataDir,
+  backupsDir,
+  backupBeforeMigrate,
+  maxConnections,
+}: MigrateOptions & { maxConnections?: number }) {
   // Column names convert between snake_case and camelCase. Values do not, so stored JSON comes back as it went in.
-  const sql = postgres(databaseUrl, { onnotice: () => {}, transform: { column: { from: postgres.toCamel, to: postgres.fromCamel } } });
-  const backedUp = await migrate(sql, { databaseUrl, dataDir, backupsDir }).catch(async (error) => {
+  const sql = postgres(databaseUrl, {
+    ...(maxConnections ? { max: maxConnections } : {}),
+    onnotice: () => {},
+    transform: { column: { from: postgres.toCamel, to: postgres.fromCamel } },
+  });
+  const backedUp = await migrate(sql, { databaseUrl, dataDir, backupsDir, backupBeforeMigrate }).catch(async (error) => {
     await sql.end();
     throw error;
   });
