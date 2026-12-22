@@ -155,9 +155,36 @@ jobs:
           path: out/app/fxbot-*.tar.gz
           if-no-files-found: error
 
+  # Publish @iammrduncan/fxbot-sdk to npm via Trusted Publishing (OIDC, --provenance) for every tagged release.
+  sdk:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Build and publish @iammrduncan/fxbot-sdk
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          npm ci --no-audit --no-fund
+          FXBOT_SDK_VERSION="${TAG#v}" npm run build-sdk
+          flags=(--provenance --access public)
+          [ "$PRERELEASE" = true ] && flags+=(--tag next)
+          npm publish packages/sdk/dist-pkg "${flags[@]}"
+
   # Settings offers a release only once its image is there, and the one line only once its archives are.
   publish:
-    needs: [check, image, archives]
+    needs: [check, image, archives, sdk]
     if: needs.check.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
