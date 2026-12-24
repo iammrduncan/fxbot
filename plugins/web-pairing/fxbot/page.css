@@ -4,7 +4,15 @@
 .wp-qr { width: 200px; max-width: 100%; justify-self: center; background: #fff; border-radius: 8px; padding: 4px; }
 .wp-qr svg { display: block; width: 100%; height: auto; }
 .wp-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--border, #ccc); }
-.wp-dot.wp-on { background: #16a34a; }
+.wp-dot.wp-on, .wp-dot.wp-connected { background: #16a34a; }
+.wp-dot.wp-connecting, .wp-dot.wp-idle { background: #b45309; }
+.wp-dot.wp-failed { background: #dc2626; }
+/* Inside web.fxbot.sh: this fxbot at the top of the sidebar, and its menu. */
+.wp-here { min-width: 0; max-width: 100%; justify-content: flex-start; gap: 8px; padding: 0 8px; }
+.wp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.wp-menu { width: 14rem; padding: 4px; display: grid; gap: 2px; }
+.wp-menu button { justify-content: flex-start; }
+.wp-said { margin: 0; padding: 6px 8px; font-size: 0.75rem; color: var(--muted-foreground, #888); }
 .wp-mark { flex: none; width: 1.25rem; text-align: center; font-weight: 600; }
 .wp-good { color: #16a34a; }
 .wp-warn { color: #b45309; }

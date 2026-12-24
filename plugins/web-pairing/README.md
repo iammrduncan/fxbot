@@ -6,6 +6,7 @@ A plugin for [fxbot](https://fxbot.sh): your fxbot from your phone or any comput
 - **fxbot's own page.** The device runs the same page and plugins it would on the machine, from fxbot itself.
 - **Paired once.** A device pairs with a code or a QR code, both screens show the same six digits, and you approve it. It stays paired until you remove it, and reconnects by itself.
 - **Pair another from one you have.** A paired device can pair another, from anywhere, and a passkey can pair a wiped one again.
+- **No bar above it.** Inside web.fxbot.sh, your fxbot's name, its connection, **All fxbots**, and **Devices** are at the top of its sidebar, in place of the app's bar, which comes back only while the connection is down. On fxbot 0.19.0 or newer.
 - **It says what will connect.** **Settings** › **Web pairing** checks this machine's network, and a device that can't connect says why, with a link to the docs page that fixes it.
 - **STUN only, by default.** Cloudflare's STUN finds each end's public address. Add your own STUN and TURN servers, in your order.
 

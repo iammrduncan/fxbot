@@ -57,6 +57,8 @@ type Places = {
   // `beside`: a screen, such as a room, that shows other plugins' screens beside it, as a bot's chat does (beside.tsx).
   routes: { path: string; parts: string[]; Component: ComponentType<{ params: Record<string, string> }>; beside: boolean }[];
   sidebar: ComponentType[];
+  // In the sidebar's header, left of New bot, such as web pairing's fxbot and its Devices inside web.fxbot.sh.
+  sidebarHeader: ComponentType[];
   nav: Nav[];
   composer: ComponentType<ComposerProps>[];
   toolViews: Map<string, { View: ComponentType<{ call: ToolCall }>; open: boolean }>;
@@ -78,7 +80,7 @@ type Places = {
 // `key` is the URLs it loaded from, which change with its files.
 type Loaded = { name: string; iconKey: string; key: string; css?: HTMLLinkElement; places: Places; pageError?: string };
 
-const emptyPlaces = (): Places => ({ routes: [], sidebar: [], nav: [], composer: [], toolViews: new Map(), settings: [], botSettings: [], botPanel: [], libraryItem: [], chat: [], header: [], box: [], fold: [], said: [], mentions: [], codeBlocks: [], slots: new Map() });
+const emptyPlaces = (): Places => ({ routes: [], sidebar: [], sidebarHeader: [], nav: [], composer: [], toolViews: new Map(), settings: [], botSettings: [], botPanel: [], libraryItem: [], chat: [], header: [], box: [], fold: [], said: [], mentions: [], codeBlocks: [], slots: new Map() });
 
 // The loaded plugins, by name. A change makes a new array, which the places read through usePlugins.
 let loaded: Loaded[] = [];
@@ -190,6 +192,7 @@ async function run(name: string, version: string, url: string, pm: Kit | null): 
     route: (path: string, Component: Places["routes"][number]["Component"], options?: { beside?: boolean }) =>
       places.routes.push({ path, parts: path.split("/").filter(Boolean), Component, beside: options?.beside === true }),
     sidebar: (Component: ComponentType) => places.sidebar.push(Component),
+    sidebarHeader: (Component: ComponentType) => places.sidebarHeader.push(Component),
     nav: (nav: Nav) => places.nav.push(nav),
     composer: (Component: ComponentType<ComposerProps>) => places.composer.push(Component),
     toolView: (tool: string, Component: ComponentType<{ call: ToolCall }>, options?: { open?: boolean }) => places.toolViews.set(`${name}_${tool}`, { View: Component, open: Boolean(options?.open) }),

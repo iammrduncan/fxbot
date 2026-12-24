@@ -312,6 +312,9 @@ function BotSidebar({ profiles, offline, active, onNew, onChange }: { profiles: 
   return (
     <Sidebar className="bg-sidebar pl-[env(safe-area-inset-left)]">
       <SidebarHeader className="flex-row items-center justify-end pt-[calc(0.5rem+env(safe-area-inset-top))]">
+        <div className="flex min-w-0 flex-1 items-center">
+          <Place pick={(places) => places.sidebarHeader} props={{}} />
+        </div>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button variant="outline" size="icon" aria-label="New bot" className="size-10 rounded-full bg-background shadow-sm" onClick={() => (onNew(), setOpenMobile(false))}>

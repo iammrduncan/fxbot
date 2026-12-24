@@ -78,6 +78,9 @@ body.framed #frames iframe.shown { display: block; position: fixed; left: 0; rig
 .bar { display: flex; align-items: center; gap: 8px; height: calc(40px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 10px 0; border-bottom: 1px solid var(--line); background: var(--bg); font-size: 0.9rem; position: relative; }
 .bar .name { flex: 1; }
 .bar .back { font-size: 1.4rem; line-height: 1; padding: 0 6px 2px 0; }
+/* While fxbot's page shows the bar's name and Devices in its sidebar, the bar hides, and the frame starts under the safe area. */
+body.barless .bar { display: none; }
+body.barless #frames iframe.shown { top: env(safe-area-inset-top); height: calc(100% - env(safe-area-inset-top)); }
 .notice { position: absolute; top: calc(100% + 8px); left: 8px; right: 8px; max-width: 34rem; margin: 0 auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; box-shadow: 0 8px 30px rgb(0 0 0 / 0.15); }
 .notice ul, .notice ol { margin: 0; padding-left: 1.2rem; }
 .screen .notice { position: static; box-shadow: none; }

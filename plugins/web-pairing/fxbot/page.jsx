@@ -306,6 +306,46 @@ function WebPairing() {
   );
 }
 
+// Inside web.fxbot.sh, its bar moves to the top of the sidebar: this fxbot's name and connection, with the app's list of
+// fxbots and its Devices screen. web.fxbot.sh's own script in this page gives `__fxbotShell` (packages/web-app's
+// frame.ts). The app's bar hides while this shows, and comes back while the connection is down or no path works.
+const shell = window.__fxbotShell;
+const said = (s) => (s.status === "connected" ? "Connected, peer to peer." : s.status === "failed" ? s.why || "Can't connect." : "Connecting…");
+
+function InShell() {
+  const { Button, Popover, PopoverTrigger, PopoverContent, useSidebar } = ui;
+  const { setOpenMobile } = useSidebar();
+  const [state, setState] = useState(shell.state);
+  const [open, setOpen] = useState(false);
+  useEffect(() => shell.listen(setState), []);
+  const known = Boolean(state);
+  useEffect(() => {
+    if (!known) return;
+    shell.bar(false);
+    return () => shell.bar(true);
+  }, [known]);
+  if (!state) return null;
+  const go = (to) => (setOpen(false), setOpenMobile(false), shell.go(to));
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" className="wp-here" title={said(state)} aria-label={`${state.name}: ${said(state)}`}>
+          <span className={`wp-dot wp-${state.status}`} />
+          <span className="wp-name">{state.name}</span>
+          <span aria-hidden="true">▾</span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="wp-menu">
+        <p className="wp-said">{said(state)}</p>
+        <Button variant="ghost" onClick={() => go("home")}>All fxbots</Button>
+        <Button variant="ghost" onClick={() => go("devices")}>Devices</Button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export default function setup(app) {
   app.settings(WebPairing);
+  // Only inside web.fxbot.sh, and on a fxbot with the place (0.19.0): elsewhere web.fxbot.sh keeps its bar.
+  if (shell) app.sidebarHeader?.(InShell);
 }

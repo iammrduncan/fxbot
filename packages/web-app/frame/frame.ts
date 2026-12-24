@@ -2,7 +2,7 @@
 // direct line to the shell for this origin, so a chat's endless stream doesn't wait on the service worker; replaces
 // WebSocket for this host; keeps the service worker in place; and hands the worker a new port when it asks.
 import { askShell } from "./ask.ts";
-import { Line, versioned } from "./port.ts";
+import { Line, SHELL, versioned } from "./port.ts";
 
 const w = window as any;
 if (!w.__fxbotFrame) {
@@ -93,6 +93,28 @@ if (!w.__fxbotFrame) {
     return new Native(url, protocols);
   };
   Object.assign(w.WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3, prototype: Bridged.prototype });
+
+  // What fxbot's page may ask of the app around it, as web-pairing's place in the sidebar does: this fxbot's name and
+  // connection, going to the app's list or Devices, and hiding the app's bar while the page shows these itself. Only
+  // the frame's own page, not one inside it. Each page starts with the bar shown, and the app answers with the state.
+  if (window.top !== window && window.parent === window.top) {
+    type State = { name: string; status: string; why: string };
+    const listeners = new Set<(state: State) => void>();
+    const tell = (m: object) => window.top!.postMessage(m, SHELL);
+    const shell = {
+      state: null as State | null,
+      listen: (fn: (state: State) => void) => (listeners.add(fn), () => void listeners.delete(fn)),
+      go: (to: "home" | "devices") => tell({ fxbot: "go", to }),
+      bar: (shown: boolean) => tell({ fxbot: "bar", shown }),
+    };
+    w.__fxbotShell = shell;
+    addEventListener("message", (e) => {
+      if (e.origin !== SHELL || e.data?.fxbot !== "shell") return;
+      shell.state = { name: String(e.data.name), status: String(e.data.status), why: String(e.data.why ?? "") };
+      for (const fn of listeners) fn(shell.state);
+    });
+    shell.bar(true);
+  }
 
   // The frame's worker stays the only one: fxbot's page registers its own at the same address, which would replace it.
   if (navigator.serviceWorker) {

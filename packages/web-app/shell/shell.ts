@@ -139,6 +139,10 @@ export class Link {
   pc: RTCPeerConnection | null = null;
   control: RTCDataChannel | null = null;
   iframe: HTMLIFrameElement | null = null;
+  // Set while fxbot's page shows this fxbot's name, connection, and Devices itself (frame.ts), so the bar hides.
+  inPage = false;
+  // When the connection went down, or 0 while it's up: the bar comes back once it has been down a while.
+  downSince = 0;
   private waiters: (() => void)[] = [];
   private calls = new Map<number, (m: any) => void>();
   private callId = 0;
@@ -163,10 +167,17 @@ export class Link {
   }
 
   private set(status: Status, why = "") {
+    if (status === "connected") this.downSince = 0;
+    else if (!this.downSince) ((this.downSince = Date.now()), setTimeout(render, DOWN + 100));
     this.status = status;
     this.why = why;
     if (status === "connected") for (const w of this.waiters.splice(0)) w();
     render();
+    this.tell();
+  }
+  // fxbot's page hears this fxbot's name and connection, for its place in the sidebar.
+  tell() {
+    this.iframe?.contentWindow?.postMessage({ fxbot: "shell", name: this.p.name, status: this.status, why: this.why }, frameOrigin(this.p));
   }
   async ready(ms = 20_000) {
     if (this.status === "connected") return;
@@ -494,14 +505,28 @@ function servePort(port: MessagePort, link: Link) {
   };
   port.start();
 }
-// A frame, or its service worker through it, asks for a port. Each frame origin belongs to one pairing.
+// A frame, or its service worker through it, asks for a port. Each frame origin belongs to one pairing. fxbot's page
+// itself, not a page inside it, also says whether it shows what the bar does (frame.ts), and asks to go to the list or
+// Devices while it's the one open.
 addEventListener("message", (e) => {
-  if (e.data?.fxbot !== "port" || !e.source) return;
+  const kind = e.data?.fxbot;
+  if ((kind !== "port" && kind !== "bar" && kind !== "go") || !e.source) return;
   const link = [...links.values()].find((l) => frameOrigin(l.p) === e.origin);
   if (!link) return;
-  const channel = new MessageChannel();
-  servePort(channel.port1, link);
-  (e.source as Window).postMessage({ fxbot: "port" }, { targetOrigin: e.origin, transfer: [channel.port2] });
+  if (kind === "port") {
+    const channel = new MessageChannel();
+    servePort(channel.port1, link);
+    return void (e.source as Window).postMessage({ fxbot: "port" }, { targetOrigin: e.origin, transfer: [channel.port2] });
+  }
+  if (e.source !== link.iframe?.contentWindow) return;
+  if (kind === "bar") {
+    link.inPage = e.data.shown === false;
+    link.tell();
+    render();
+  } else if (view.name === "open" && view.rid === link.p.rid) {
+    if (e.data.to === "devices") go({ name: "devices", rid: link.p.rid });
+    else if (e.data.to === "home") history.back();
+  }
 });
 
 // --- Pairing: by the link's secret, or by a typed code through CPace first. Then Noise IKpsk2, the six digits, and the
@@ -629,7 +654,9 @@ const frames = document.getElementById("frames")!;
 function render() {
   // Frames stay alive behind the screens, so going back and opening again is instant.
   for (const link of links.values()) link.iframe?.classList.toggle("shown", view.name === "open" && view.rid === link.p.rid);
+  const shown = view.name === "open" ? links.get(view.rid) : undefined;
   document.body.classList.toggle("framed", view.name === "open");
+  document.body.classList.toggle("barless", !!shown && !barNeeded(shown));
   app.replaceChildren(screen(), ...notices.map((text, i) => h("div", { class: "announce", role: "status" }, h("span", {}, text), h("button", { class: "ghost small", onclick: () => ((notices = notices.filter((_, j) => j !== i)), render()) }, "OK"))));
 }
 function screen(): HTMLElement {
@@ -734,6 +761,10 @@ function open(link: Link) {
   if (link.status !== "connected") void link.connect();
   go({ name: "open", rid: link.p.rid });
 }
+// The bar shows until fxbot's page shows the same in its sidebar, and again while no path works or the connection has
+// been down for DOWN: coming back to the app reconnects in a second or two, and the page shows that itself.
+const DOWN = 5000;
+const barNeeded = (link: Link) => !link.inPage || !!link.notice || (link.downSince > 0 && Date.now() - link.downSince >= DOWN);
 function openBar(link: Link) {
   return h("nav", { class: "bar" },
     h("button", { class: "back", onclick: () => history.back(), "aria-label": "All fxbots" }, "‹"),

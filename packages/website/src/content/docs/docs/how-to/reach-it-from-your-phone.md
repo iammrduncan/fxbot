@@ -27,7 +27,7 @@ A code works once, for 10 minutes. A wrong code ends it, so ask for a new one. T
 
 ## After pairing
 
-- **It reconnects by itself,** when you come back to the app, when the network changes, and when your fxbot restarts. A dot by its name says whether it's connected.
+- **It reconnects by itself,** when you come back to the app, when the network changes, and when your fxbot restarts. Its name is at the top of your fxbot's sidebar, with a dot that says whether it's connected: tap it for **All fxbots** and **Devices**. While it can't connect, a bar above the page says why. Before fxbot 0.19.0 and Web pairing 0.2.0, that bar is always there.
 - **Keep a way back.** Pair a second device, such as your laptop, so a phone that loses its storage can [pair again from it](/docs/how-to/pair-another-device/) from anywhere. Or add a passkey there.
 - **Check it'll connect from elsewhere.** **Settings** › **Web pairing** › **Reachability** says what your fxbot found about its network, before you leave home. If it says a network won't connect directly, see [When a device can't connect](/docs/how-to/when-a-device-cant-connect/).
 

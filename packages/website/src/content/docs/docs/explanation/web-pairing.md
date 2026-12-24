@@ -56,6 +56,7 @@ Your fxbot's page expects to be served by fxbot itself: it asks `/api/…` for e
 - **Requests** it makes go to the app, which sends each over a data channel of its own to fxbot, which answers it from its own server. A chat's reply streams back as it comes.
 - **What it loads by address,** such as its scripts, images, a plugin's styles, and the pages plugin's frames, the service worker fetches the same way. Scripts and styles named by their hash are kept, so the app draws at once when you open it again.
 - **WebSockets,** such as the computer's desktop, each get a data channel.
+- **The app's bar,** with your fxbot's name, its connection, and **Devices**, moves into the page: the script tells the page the name and the connection, and the Web pairing plugin shows them at the top of the sidebar, so the app hides its bar. The page can only ask the app to show its list or its own **Devices** screen. The bar comes back while the connection is down, and stays with an fxbot older than 0.19.0.
 
 Each fxbot's frame is on a name of its own, so its page, and the plugins' code in it, can't reach the device's keys or another fxbot's frame. A request that comes through a device is marked, and the plugin's own device routes refuse it, so code in the page can't pair a device.
 

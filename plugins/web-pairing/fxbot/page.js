@@ -3166,7 +3166,68 @@ function WebPairing() {
 		]
 	});
 }
+const shell = window.__fxbotShell;
+const said = (s) => s.status === "connected" ? "Connected, peer to peer." : s.status === "failed" ? s.why || "Can't connect." : "Connecting…";
+function InShell() {
+	const { Button, Popover, PopoverTrigger, PopoverContent, useSidebar } = _fxbot_app.ui;
+	const { setOpenMobile } = useSidebar();
+	const [state, setState] = (0, react.useState)(shell.state);
+	const [open, setOpen] = (0, react.useState)(false);
+	(0, react.useEffect)(() => shell.listen(setState), []);
+	const known = Boolean(state);
+	(0, react.useEffect)(() => {
+		if (!known) return;
+		shell.bar(false);
+		return () => shell.bar(true);
+	}, [known]);
+	if (!state) return null;
+	const go = (to) => (setOpen(false), setOpenMobile(false), shell.go(to));
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Popover, {
+		open,
+		onOpenChange: setOpen,
+		children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(PopoverTrigger, {
+			asChild: true,
+			children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Button, {
+				variant: "ghost",
+				className: "wp-here",
+				title: said(state),
+				"aria-label": `${state.name}: ${said(state)}`,
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { className: `wp-dot wp-${state.status}` }),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "wp-name",
+						children: state.name
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						"aria-hidden": "true",
+						children: "▾"
+					})
+				]
+			})
+		}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(PopoverContent, {
+			align: "start",
+			className: "wp-menu",
+			children: [
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: "wp-said",
+					children: said(state)
+				}),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
+					variant: "ghost",
+					onClick: () => go("home"),
+					children: "All fxbots"
+				}),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Button, {
+					variant: "ghost",
+					onClick: () => go("devices"),
+					children: "Devices"
+				})
+			]
+		})]
+	});
+}
 function setup(app) {
 	app.settings(WebPairing);
+	if (shell) app.sidebarHeader?.(InShell);
 }
 module.exports = setup;

@@ -2,6 +2,13 @@
 
 Each release of fxbot, newest first. A release that adds migrations, bumps libfx, or needs a step by hand opens with **Before upgrading**. Lines for the next release collect under Unreleased. GitHub Releases and Settings show a short version of each section.
 
+## Unreleased
+
+**Before upgrading.** No changes to fxbot's own database. Then update from **Plugins**: Web pairing to 0.2.0.
+
+- **More room in the app at web.fxbot.sh** (web pairing 0.2.0). Your fxbot's name, its connection, and the app's **All fxbots** and **Devices** move to the top of your fxbot's sidebar, and the app's bar above the page goes, so the page gets those 40 pixels back on a phone and a computer alike. The bar comes back, saying why, while the connection has been down for 5 seconds or no direct path works. It needs the new build of web.fxbot.sh. With an older fxbot or Web pairing, the bar stays as it was. See [Reach fxbot from your phone](https://fxbot.sh/docs/how-to/reach-it-from-your-phone/#after-pairing).
+- **For plugins: a place in the sidebar's header** (0.19.0). `app.sidebarHeader(Component)` draws left of **New bot**, as web pairing's fxbot does inside web.fxbot.sh. An older fxbot has no `app.sidebarHeader`, so call it as `app.sidebarHeader?.(…)`.
+
 ## 0.18.0 (2026-12-22)
 
 - **For the SDK: published `@iammrduncan/fxbot-sdk` package and embedded host options.** `npm run build-sdk` builds a compiled ESM package (`@iammrduncan/fxbot-sdk`, with `.d.ts` declarations, SQL migrations, registries, and the compiled `permissions` plugin) published to npm on every release. `createFxbot` now accepts `backupBeforeMigrate` (skip `pg_dump` when the host manages backups), `watchPluginDirs` (turn off local plugin hot-reload watchers), `allowPlugin` (filter which plugins may load or be added), and `maxConnections` (`{ store, world, plugin }` Postgres pool caps). `close({ timeoutMs })` bounds how long shutdown waits for running turns, and `createFxbot`'s `fetch` option now reaches model requests for `custom`, `chatgpt`, `grok`, and `gateway` providers as well. See [`createFxbot`](https://fxbot.sh/sdk/reference/create-fxbot/).

@@ -7,7 +7,7 @@ A paired device pairs another one from anywhere, so a phone that lost its storag
 
 ## From a paired device
 
-1. On the paired device, open web.fxbot.sh, and tap **Devices** beside your fxbot.
+1. On the paired device, open web.fxbot.sh, and tap **Devices** beside your fxbot. In your fxbot, tap its name at the top of the sidebar, then **Devices**.
 2. Choose **Pair another device**. It shows a code and a QR code, for 10 minutes and one try.
 3. On the new device, open web.fxbot.sh, choose **Pair a device**, and type the code. On an iPhone, [add it to the Home Screen](/docs/how-to/reach-it-from-your-phone/#install-the-app-on-the-device) first, and pair in that app.
 4. Both screens show six digits. Check they match, then tap **Approve** on the device that showed the code.
