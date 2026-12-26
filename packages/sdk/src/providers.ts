@@ -105,23 +105,51 @@ function watched(body: ReadableStream<Uint8Array>, broke: (error: unknown) => vo
   });
 }
 
-// OpenCode's stream can change its chunks' `id` partway through a reply, its own first chunk's and then the model host's,
-// and libfx ends such a turn with ConflictingIdentity. So each chunk gets the first one's id, line by line.
-function oneId(body: ReadableStream<Uint8Array>) {
-  let first: string | undefined;
+// OpenCode's stream can change, partway through a reply, the chunks' `id`, their `model`, or a tool call's `id`: its own
+// first chunk's, then the model host's. libfx ends such a turn with ConflictingIdentity, so each chunk keeps the first id
+// and model, and each tool call its first id. A call that starts on an index another call has, with a new id and a name,
+// is a new call, and gets the next free index. The log says what changed, once a reply. Line by line.
+function steady(body: ReadableStream<Uint8Array>, name: string) {
+  let id: string | undefined;
+  let model: string | undefined;
+  // The host's index for each tool call, ours for it, and the call's first id.
+  const calls = new Map<number, { index: number; id?: string }>();
+  let next = 0;
+  const told = new Set<string>();
+  const tell = (what: string, said: string) => void (told.has(what) || (told.add(what), console.warn(`${name}: ${said}`)));
+  const kept = (what: string, first: unknown, then: unknown) => tell(what, `a reply's ${what} changed partway, from ${first} to ${then}. fxbot kept the first.`);
   let rest = "";
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
+  type Call = { index?: unknown; id?: unknown; function?: { name?: unknown } };
+  type Chunk = { id?: unknown; model?: unknown; choices?: { delta?: { tool_calls?: Call[] } }[] };
   const fix = (line: string) => {
     if (!line.startsWith("data: {")) return line;
+    let chunk: Chunk;
     try {
-      const chunk = JSON.parse(line.slice(6)) as { id?: unknown };
-      if (typeof chunk.id !== "string") return line;
-      first ??= chunk.id;
-      return chunk.id === first ? line : `data: ${JSON.stringify({ ...chunk, id: first })}`;
+      chunk = JSON.parse(line.slice(6));
     } catch {
       return line;
     }
+    let changed = false;
+    if (typeof chunk.id === "string" && chunk.id !== (id ??= chunk.id)) (kept("id", id, chunk.id), (chunk.id = id), (changed = true));
+    if (typeof chunk.model === "string" && chunk.model !== (model ??= chunk.model)) (kept("model", model, chunk.model), (chunk.model = model), (changed = true));
+    for (const choice of Array.isArray(chunk.choices) ? chunk.choices : []) {
+      for (const call of Array.isArray(choice?.delta?.tool_calls) ? choice.delta.tool_calls : []) {
+        if (typeof call?.index !== "number") continue;
+        let ours = calls.get(call.index);
+        const fresh = typeof call.id === "string" && call.id !== "" ? call.id : undefined;
+        if (ours && fresh && ours.id && fresh !== ours.id && call.function?.name) {
+          tell(`index ${call.index}`, `a reply's tool call ${fresh} came at index ${call.index}, which ${ours.id} has. fxbot gave it the next index.`);
+          ours = undefined;
+        }
+        if (!ours) calls.set(call.index, (ours = { index: next++, id: fresh }));
+        else if (fresh && !ours.id) ours.id = fresh;
+        else if (fresh && fresh !== ours.id) (kept("tool call's id", ours.id, fresh), (call.id = ours.id), (changed = true));
+        if (call.index !== ours.index) ((call.index = ours.index), (changed = true));
+      }
+    }
+    return changed ? `data: ${JSON.stringify(chunk)}` : line;
   };
   return body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
@@ -160,7 +188,7 @@ function opencodeFetch(fetch: Fetch, name: string): Fetch {
     const stream = /text\/event-stream/.test(response.headers.get("content-type") ?? "");
     const answered = new Headers(response.headers);
     answered.delete("content-length");
-    return new Response(watched(stream ? oneId(response.body) : response.body, broke("reply")), { status: response.status, statusText: response.statusText, headers: answered });
+    return new Response(watched(stream ? steady(response.body, name) : response.body, broke("reply")), { status: response.status, statusText: response.statusText, headers: answered });
   };
 }
 
