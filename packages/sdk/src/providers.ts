@@ -108,7 +108,9 @@ function watched(body: ReadableStream<Uint8Array>, broke: (error: unknown) => vo
 // OpenCode's stream can change, partway through a reply, the chunks' `id`, their `model`, or a tool call's `id`: its own
 // first chunk's, then the model host's. libfx ends such a turn with ConflictingIdentity, so each chunk keeps the first id
 // and model, and each tool call its first id. A call that starts on an index another call has, with a new id and a name,
-// is a new call, and gets the next free index. The log says what changed, once a reply. Line by line.
+// is a new call, and gets the next free index. A chunk can also hold two pieces of one call, each with its index, which
+// libfx takes for a second call there, so they join, as if one chunk came after the other. The log says what changed,
+// once a reply. Line by line.
 function steady(body: ReadableStream<Uint8Array>, name: string) {
   let id: string | undefined;
   let model: string | undefined;
@@ -121,7 +123,9 @@ function steady(body: ReadableStream<Uint8Array>, name: string) {
   let rest = "";
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
-  type Call = { index?: unknown; id?: unknown; function?: { name?: unknown } };
+  type Call = { index?: unknown; id?: unknown; type?: unknown; function?: { name?: unknown; arguments?: unknown } };
+  // Two pieces of a name or of arguments, end to end, as libfx joins them from one chunk to the next.
+  const join = (first: unknown, then: unknown) => (typeof first === "string" && typeof then === "string" ? first + then : (first ?? then));
   type Chunk = { id?: unknown; model?: unknown; choices?: { delta?: { tool_calls?: Call[] } }[] };
   const fix = (line: string) => {
     if (!line.startsWith("data: {")) return line;
@@ -135,7 +139,8 @@ function steady(body: ReadableStream<Uint8Array>, name: string) {
     if (typeof chunk.id === "string" && chunk.id !== (id ??= chunk.id)) (kept("id", id, chunk.id), (chunk.id = id), (changed = true));
     if (typeof chunk.model === "string" && chunk.model !== (model ??= chunk.model)) (kept("model", model, chunk.model), (chunk.model = model), (changed = true));
     for (const choice of Array.isArray(chunk.choices) ? chunk.choices : []) {
-      for (const call of Array.isArray(choice?.delta?.tool_calls) ? choice.delta.tool_calls : []) {
+      const list = Array.isArray(choice?.delta?.tool_calls) ? choice.delta.tool_calls : [];
+      for (const call of list) {
         if (typeof call?.index !== "number") continue;
         let ours = calls.get(call.index);
         const fresh = typeof call.id === "string" && call.id !== "" ? call.id : undefined;
@@ -148,6 +153,20 @@ function steady(body: ReadableStream<Uint8Array>, name: string) {
         else if (fresh && fresh !== ours.id) (kept("tool call's id", ours.id, fresh), (call.id = ours.id), (changed = true));
         if (call.index !== ours.index) ((call.index = ours.index), (changed = true));
       }
+      const joined: Call[] = [];
+      for (const call of list) {
+        const first = typeof call?.index === "number" ? joined.find((other) => other.index === call.index) : undefined;
+        if (!first) {
+          joined.push(call);
+          continue;
+        }
+        const known = [...calls.values()].find((other) => other.index === call.index)?.id;
+        tell("pieces", `a reply sent two pieces of tool call ${known ?? `at index ${call.index}`} in one chunk. fxbot joined them.`);
+        first.id ||= call.id;
+        first.type ??= call.type;
+        first.function = { ...first.function, name: join(first.function?.name, call.function?.name), arguments: join(first.function?.arguments, call.function?.arguments) };
+      }
+      if (joined.length < list.length) ((choice.delta!.tool_calls = joined), (changed = true));
     }
     return changed ? `data: ${JSON.stringify(chunk)}` : line;
   };
