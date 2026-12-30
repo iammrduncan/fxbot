@@ -2,7 +2,7 @@
 
 Each release of fxbot, newest first. A release that adds migrations, bumps libfx, or needs a step by hand opens with **Before upgrading**. Lines for the next release collect under Unreleased. GitHub Releases and Settings show a short version of each section.
 
-## Unreleased
+## 0.19.0 (2026-12-30)
 
 **Before upgrading.** No changes to fxbot's own database. Gateways 0.2.0 brings a migration of its own: `0006_rooms_handoff` adds `handoff` to `rooms`, empty for every room. Then update from **Plugins**: Discord to 0.1.1, Gateways to 0.2.0, and Web pairing to 0.2.0.
 
