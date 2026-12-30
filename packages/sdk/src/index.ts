@@ -1176,11 +1176,15 @@ export async function createFxbot(options: FxbotOptions) {
   }
   // A summary of a bot's chat, its own or a plugin's session on its provider now. With `settings`, by the model the owner
   // picked for compaction, unless its window is known and smaller than the chat, at 4 bytes a token; else by the bot's
-  // own. The chat's own provider reads its checkpoint, under any of its models. Another reads the stored messages.
+  // own. The chat's own provider reads its checkpoint, under any of its models. Another reads the stored messages, and
+  // so does the chat's own when libfx has no checkpoint to give, as for a long chat whose images pass its 4 MiB.
   async function summaryOf(profile: StoredProfile, sessionId: string, ask: string, size: number, settings?: Pick<Settings, "compactProvider" | "compactModel">, signal?: AbortSignal) {
     const own = await modelFor(profile);
     const chat = await providers.get(profile.provider);
-    const checkpoint = await (await providers.agentFor(chat.id, own)).session(sessionId).checkpoint();
+    const checkpoint = await (await providers.agentFor(chat.id, own))
+      .session(sessionId)
+      .checkpoint()
+      .catch((error: Error) => void console.log(`${profile.name}'s chat had no checkpoint to summarize (${error.message}), so its messages are summarized.`));
     let by = { provider: chat, model: own };
     if (settings?.compactProvider && settings.compactModel) {
       const window = await providers.contextWindow(settings.compactProvider, settings.compactModel).catch(() => undefined);
@@ -1190,7 +1194,7 @@ export async function createFxbot(options: FxbotOptions) {
     }
     const handoff = profile.handoff && sessionId === profile.sessionId ? [profile.handoff] : [];
     const text =
-      by.provider.id === chat.id
+      by.provider.id === chat.id && checkpoint
         ? await summarize(await providers.options(chat), by.model, instructionsFor(profile, sessionId), ask, checkpoint, undefined, 120_000, signal)
         : await summarize(await providers.options(by.provider), by.model, [profile.instructions].filter(Boolean), ask, undefined,
             [...handoff, await history.transcript(profile.id, sessionId, (((await providers.contextWindow(by.provider.id, by.model).catch(() => undefined)) ?? 32_000) * 4) / 2)].join("\n\n"),
