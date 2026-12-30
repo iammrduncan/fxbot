@@ -178,6 +178,13 @@ export type PluginApi = {
     newSession(bot: string, options?: { label?: string; effort?: string; shared?: boolean }): Promise<string>;
     /** Marks one of the plugin's sessions as shared, or not, as `newSession` does. Since 0.15.0. */
     share(session: string, on: boolean): Promise<void>;
+    /** A summary of one of the plugin's sessions, for a session of its own that goes on from it, as /compact gives a
+     * bot's own chat one: a heading that says what it covers, the summary, the last messages word for word, and a line
+     * that it's for reference. `keep` is what it keeps above all, up to 4,000 characters, as words after /compact say.
+     * With `idle`, it's written as idle compaction writes one, by the model the owner picked for that, if any. With
+     * `minTokens`, it's null for a session whose text is shorter, at 4 bytes a token, as idle compaction measures. It
+     * can take 2 minutes. Since 0.19.0. */
+    summary(bot: string, session: string, options?: { keep?: string; idle?: boolean; minTokens?: number }): Promise<string | null>;
     /** A message, as the owner's are sent, marked as the plugin's. Without `session`, it goes to the bot's own chat.
      * `shown` is what the chat shows of it, when that isn't `text`, which the model gets, and `label` who it says it's
      * from, in place of the plugin. With `steer`, a message to the own chat joins a turn that's running, and answers

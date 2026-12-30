@@ -35,7 +35,7 @@ const commands = [
   { name: "stop", description: "Stop what the bot is doing", contexts: [0, 1] },
   { name: "fresh", description: "Start the bot's conversation here over", contexts: [0, 1] },
   { name: "help", description: "What works here", contexts: [0, 1] },
-  { name: "compact", description: "Sum up the chat and go on", contexts: [1] },
+  { name: "compact", description: "Sum up the bot's conversation here and go on", contexts: [0, 1] },
   { name: "bots", description: "Your bots, and where each one is", contexts: [1] },
 ].map((c) => ({ ...c, type: 1, integration_types: [0], default_member_permissions: "32" }));
 const quiet = { allowed_mentions: { parse: [] }, flags: 4 };

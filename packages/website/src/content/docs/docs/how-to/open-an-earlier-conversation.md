@@ -26,6 +26,7 @@ Each title is one short request to the bot's model, with up to 6,000 characters 
 - **In one of its earlier chats,** the bot is told you opened it again, and has the summary that chat began from, if it began from one. It has the tools it has everywhere, but not the ones for its chat with you alone, such as making routines, changing its soul, or starting subagents.
 - **In a plugin's conversation,** such as a Discord channel's, what you write and the bot's replies stay in fxbot: nothing goes to Discord, a call, or a room, and the bot is told so. It isn't sent the tools that act there. But the bot remembers it there: when it next answers in that channel, what you wrote is part of the conversation it reads, and it could bring it up.
 - **When the bot is busy there,** such as answering someone in the Discord channel, your message waits for it to finish, then runs. Something that comes in there while the bot answers you waits for your turn the same way.
+- **`/compact`** in a Discord channel's conversation sums it up, and the channel's conversation goes on from the summary, in a new session, as `/compact` in the channel does: this one stays as it is, with a **Compacted** line at its end, and the channel is told. Since gateways 0.2.0 and fxbot 0.19.0.
 - **Stop,** where the send button is while the box is empty, stops the bot's turn in the conversation.
 
 ## When you can't write in one

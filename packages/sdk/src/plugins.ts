@@ -232,6 +232,7 @@ export type PluginHost = {
   chats: {
     newSession(plugin: string, bot: string, options?: { label?: string; effort?: string; shared?: boolean }): Promise<string>;
     share(plugin: string, session: string, on: boolean): Promise<void>;
+    summary(plugin: string, bot: string, session: string, options?: Parameters<PluginApi["chats"]["summary"]>[2]): Promise<string | null>;
     send(plugin: string, bot: string, message: Parameters<PluginApi["chats"]["send"]>[1]): Promise<{ messageId: string; sessionId: string; joined?: string }>;
     stream(plugin: string, bot: string, session?: string, cursor?: number): Promise<ReadableStream<Uint8Array>>;
     end(plugin: string, bot: string, session?: string): Promise<number>;
@@ -731,6 +732,7 @@ export async function createPlugins(options: {
       chats: {
         newSession: (bot, options) => host.chats.newSession(record.name, bot, options),
         share: (session, on) => host.chats.share(record.name, session, on),
+        summary: (bot, session, options) => host.chats.summary(record.name, bot, session, options),
         send: (bot, message) => host.chats.send(record.name, bot, message),
         stream: (bot, session, cursor) => host.chats.stream(record.name, bot, session, cursor),
         end: (bot, session) => host.chats.end(record.name, bot, session),

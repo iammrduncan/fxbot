@@ -312,6 +312,28 @@ export async function createFxbot(options: FxbotOptions) {
           sessionsKept.set(id, kept);
           return id;
         },
+        // A summary of one of the plugin's sessions, for a session that goes on from it, as /compact gives a bot's own
+        // chat one; or null for a session shorter than `minTokens`.
+        async summary(plugin, bot, session, { keep = "", idle = false, minTokens } = {}) {
+          started();
+          const profile = here(await get(bot));
+          await pluginSession(plugin, profile, session);
+          if (typeof keep !== "string" || keep.length > 4000) fail(400, "keep must be up to 4,000 characters");
+          if (typeof idle !== "boolean") fail(400, "idle must be true or false");
+          if (minTokens !== undefined && (!Number.isInteger(minTokens) || minTokens < 0)) fail(400, "minTokens must be a whole number");
+          const size = await sizeOf(bot, session);
+          if (!size) fail(400, "There's nothing to compact yet.");
+          if (minTokens !== undefined && size < minTokens * 4) return null;
+          const settings = await store.settings.get();
+          const { text: summary } = await summaryOf(profile, session, compactAsk(keep.trim()), size, idle ? settings : undefined);
+          const words = await history.lastWords(bot, session, 6000);
+          return [
+            `Earlier conversation, ${idle ? `summarized after ${settings.idleCompactMinutes} minutes idle` : "compacted when the owner asked"}${await covering(bot, session)}:`,
+            summary,
+            ...(words ? [`The last messages, word for word:\n${words}`] : []),
+            "This summary is for reference. Don't act on it by itself: answer the next message.",
+          ].join("\n\n");
+        },
         // A session of the plugin's own, marked as one others were there to see, or not.
         async share(plugin, session, on) {
           if (typeof on !== "boolean") fail(400, "on must be true or false");
@@ -1140,6 +1162,41 @@ export async function createFxbot(options: FxbotOptions) {
       sweeping = false;
     }
   }
+  // A chat's length, its own or a plugin's session: its text, what was said, thought, and called, as history keeps it,
+  // and the documents the owner sent in it, as the messages carried them. A checkpoint carries the bytes of its images
+  // too, so a short chat with a photo or a few screenshots would count as long.
+  async function sizeOf(id: string, sessionId: string) {
+    const [{ size }] = await store.sql<{ size: number }[]>`select (
+        (select coalesce(sum(octet_length(text)), 0) from messages where profile_id = ${id} and session_id = ${sessionId})
+        + (select coalesce(sum(octet_length(case when l.type = ${pdf} then left(l.text, ${pdfShown}) else l.text end)), 0)
+           from library l join library_tags t on t.item_id = l.id
+           where t.profile_id = ${id} and t.session_id = ${sessionId} and l.kind = 'document' and l.origin = 'uploaded')
+      )::int as size`;
+    return size;
+  }
+  // A summary of a bot's chat, its own or a plugin's session on its provider now. With `settings`, by the model the owner
+  // picked for compaction, unless its window is known and smaller than the chat, at 4 bytes a token; else by the bot's
+  // own. The chat's own provider reads its checkpoint, under any of its models. Another reads the stored messages.
+  async function summaryOf(profile: StoredProfile, sessionId: string, ask: string, size: number, settings?: Pick<Settings, "compactProvider" | "compactModel">, signal?: AbortSignal) {
+    const own = await modelFor(profile);
+    const chat = await providers.get(profile.provider);
+    const checkpoint = await (await providers.agentFor(chat.id, own)).session(sessionId).checkpoint();
+    let by = { provider: chat, model: own };
+    if (settings?.compactProvider && settings.compactModel) {
+      const window = await providers.contextWindow(settings.compactProvider, settings.compactModel).catch(() => undefined);
+      const tokens = Math.ceil(size / 4);
+      if (window && window < tokens) console.log(`${profile.name}'s chat, about ${tokens.toLocaleString("en-US")} tokens, is more than ${settings.compactModel} takes (${window.toLocaleString("en-US")}), so ${own} summarizes it.`);
+      else by = { provider: await providers.get(settings.compactProvider), model: settings.compactModel };
+    }
+    const handoff = profile.handoff && sessionId === profile.sessionId ? [profile.handoff] : [];
+    const text =
+      by.provider.id === chat.id
+        ? await summarize(await providers.options(chat), by.model, instructionsFor(profile, sessionId), ask, checkpoint, undefined, 120_000, signal)
+        : await summarize(await providers.options(by.provider), by.model, [profile.instructions].filter(Boolean), ask, undefined,
+            [...handoff, await history.transcript(profile.id, sessionId, (((await providers.contextWindow(by.provider.id, by.model).catch(() => undefined)) ?? 32_000) * 4) / 2)].join("\n\n"),
+            120_000, signal);
+    return { text, model: by.model };
+  }
   async function compactIdle(id: string, last: string, settings: Pick<Settings, "idleCompactMinutes" | "idleCompactTokens" | "compactProvider" | "compactModel">) {
     const idle = (profile: StoredProfile | null | undefined): profile is StoredProfile => {
       const now = profile && withBusy(profile);
@@ -1156,35 +1213,9 @@ export async function createFxbot(options: FxbotOptions) {
       if (call.signal.aborted || !profile?.sessionId || withBusy(profile).busy || withBusy(profile).waiting) return;
       const [{ newest }] = await store.sql<{ newest: string | null }[]>`select max(id)::text as newest from messages where profile_id = ${id} and session_id = ${profile.sessionId}`;
       if (newest !== last) return;
-      // The chat's length is its text: what was said, thought, and called, as history keeps it, and the documents the
-      // owner sent in it, as the messages carried them. A checkpoint carries the bytes of its images too, so a short chat
-      // with a photo or a few screenshots would count as long.
-      const [{ size }] = await store.sql<{ size: number }[]>`select (
-          (select coalesce(sum(octet_length(text)), 0) from messages where profile_id = ${id} and session_id = ${profile.sessionId})
-          + (select coalesce(sum(octet_length(case when l.type = ${pdf} then left(l.text, ${pdfShown}) else l.text end)), 0)
-             from library l join library_tags t on t.item_id = l.id
-             where t.profile_id = ${id} and t.session_id = ${profile.sessionId} and l.kind = 'document' and l.origin = 'uploaded')
-        )::int as size`;
+      const size = await sizeOf(id, profile.sessionId);
       if (size < settings.idleCompactTokens * 4) return;
-      const own = await modelFor(profile);
-      const chat = await providers.get(profile.provider);
-      const checkpoint = await (await providers.agentFor(chat.id, own)).session(profile.sessionId).checkpoint();
-      if (call.signal.aborted) return;
-      // The model the owner picked, unless its window is known and smaller than the chat, at 4 bytes a token.
-      let by = { provider: chat, model: own };
-      if (settings.compactProvider && settings.compactModel) {
-        const window = await providers.contextWindow(settings.compactProvider, settings.compactModel).catch(() => undefined);
-        const tokens = Math.ceil(size / 4);
-        if (window && window < tokens) console.log(`${profile.name}'s chat, about ${tokens.toLocaleString("en-US")} tokens, is more than ${settings.compactModel} takes (${window.toLocaleString("en-US")}), so ${own} summarizes it while idle.`);
-        else by = { provider: await providers.get(settings.compactProvider), model: settings.compactModel };
-      }
-      // The chat's own provider reads its checkpoint, under any of its models. Another reads the stored messages.
-      const summary =
-        by.provider.id === chat.id
-          ? await summarize(await providers.options(chat), by.model, instructionsFor(profile), idleAsk, checkpoint, undefined, 120_000, call.signal)
-          : await summarize(await providers.options(by.provider), by.model, [profile.instructions].filter(Boolean), idleAsk, undefined,
-              [...(profile.handoff ? [profile.handoff] : []), await history.transcript(id, profile.sessionId, (((await providers.contextWindow(by.provider.id, by.model).catch(() => undefined)) ?? 32_000) * 4) / 2)].join("\n\n"),
-              120_000, call.signal);
+      const { text: summary, model: by } = await summaryOf(profile, profile.sessionId, idleAsk, size, settings, call.signal);
       if (call.signal.aborted) return;
       const words = await history.lastWords(id, profile.sessionId, 6000);
       const handoff = [
@@ -1195,7 +1226,7 @@ export async function createFxbot(options: FxbotOptions) {
       ].join("\n\n");
       if (call.signal.aborted) return;
       await restart(profile, profile.provider, profile.model, handoff);
-      console.log(`Compacted ${profile.name}'s chat while idle, from ${Math.round(size / 1024).toLocaleString("en-US")} KB of text, with ${by.model}.`);
+      console.log(`Compacted ${profile.name}'s chat while idle, from ${Math.round(size / 1024).toLocaleString("en-US")} KB of text, with ${by}.`);
     } catch (error) {
       if (!call.signal.aborted) throw error;
     } finally {

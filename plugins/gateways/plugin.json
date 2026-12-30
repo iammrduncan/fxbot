@@ -1,6 +1,6 @@
 {
   "name": "gateways",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Talk with your bots from chat apps: your own account paired with a code, each bot's own chat there, replies, files, requests with buttons, and Stop. Add a chat app's plugin with it.",
   "license": "Apache-2.0",
   "extensions": {

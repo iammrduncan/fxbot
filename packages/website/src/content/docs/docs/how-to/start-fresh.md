@@ -38,6 +38,7 @@ The summary keeps your requests and instructions in your words, what was decided
 
 - **A chat with no messages yet:** your words go to it as they are.
 - **A plugin's chat,** such as a routine's run: `/fresh` and `/compact` are ordinary text there. A chat room starts over as a whole, with chat rooms 0.5.0: see [Start a room over](/docs/how-to/talk-in-a-room/#start-a-room-over).
+- **A bot's conversation in a Discord channel:** `/compact` there, or in that conversation opened from **Past sessions**, sums it up, and the channel's conversation goes on from the summary, with gateways 0.2.0 and fxbot 0.19.0. See [Others in your server](/docs/how-to/talk-with-your-bots-on-discord/#others-in-your-server).
 
 ## When you still have the fresh plugin
 

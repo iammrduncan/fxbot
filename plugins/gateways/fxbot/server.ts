@@ -19,8 +19,11 @@ const line = (e: Said) => `${e.head}: ${e.text}${e.tail}`.slice(0, 2000);
 type Place = { gateway: string; bot: string; place: string; name: string; look: string | null };
 type Face = { look: string; png: Buffer; jpg: Buffer };
 // A bot's conversation in a place others are in, such as a server's channel, apart from its own chat.
-type Room = { id: number; gateway: string; place: string; bot: string; session: string; where: string; cursor: number };
+// `handoff` is the summary a compacted conversation goes on from, which the bot gets ahead of its next message there.
+type Room = { id: number; gateway: string; place: string; bot: string; session: string; where: string; cursor: number; at: Date; handoff: string | null };
 type Heard = { from: string; name: string; place: string; id: string; text: string; files: Got[]; at: number; shared?: { where: string; handle: string; mentioned: boolean; private?: boolean; called?: string }; replyTo?: { name: string; text: string } };
+// The owner's /compact, alone or with what the summary keeps above all after it.
+const compactWord = /^\s*\/compact(?=\s|$)/i;
 // The message a reply is to, as a line after its words, cut at 2,000 characters, or nothing.
 function replying(m: Heard) {
   if (!m.replyTo) return [];
@@ -347,7 +350,7 @@ export default async function setup(fx: PluginApi) {
     // A bot the app says it calls, such as by its role in Discord, anywhere in the message.
     bot ??= m.shared.called ? bots.find((b) => b.id === m.shared.called && reaches(g, b.id)) : undefined;
     // The owner's commands need no call.
-    let command = mine && /^\/(listen|mentions|fresh|help|stop)$/i.test(text.trim());
+    let command = mine && (/^\/(listen|mentions|fresh|help|stop)$/i.test(text.trim()) || compactWord.test(text));
     const listener = listenerOf(g, key, bots);
     // A place a private bot was picked for is its alone: a message there is its, whichever bot it names, and it answers
     // every one, or only those that call on it, as the owner set. Its name anywhere else calls on nothing, but the owner's
@@ -403,6 +406,17 @@ export default async function setup(fx: PluginApi) {
       for (const row of await fx.sql<Room[]>`delete from rooms where gateway = ${gateway} and place = ${m.place} and bot = ${bot.id} returning *`) endRoom(row);
       before.delete(key);
       return say(g, m.place, `Started fresh: ${bot.name}'s next message here starts a new conversation.`);
+    }
+    if (mine && compactWord.test(typed)) {
+      const [room] = await fx.sql<Room[]>`select * from rooms where gateway = ${gateway} and place = ${m.place} and bot = ${bot.id}`;
+      if (!room) return say(g, m.place, `${bot.name} has no conversation here to compact yet.`);
+      if (busyRoom(room.id)) return say(g, m.place, `${bot.name} is working here. Compact once it's done, or /stop it first.`);
+      await say(g, m.place, `Compacting ${bot.name}'s conversation here…`);
+      // Messages here meanwhile wait behind this one, so they go to the conversation that goes on.
+      return compactRoom(room, { keep: text.replace(compactWord, "").trim().slice(0, 4000) }).then(
+        (done) => say(g, m.place, done ? `Compacted: ${bot.name}'s conversation here goes on from a summary.` : `${bot.name}'s conversation here started over meanwhile, so it wasn't compacted.`),
+        (error) => say(g, m.place, `Couldn't compact ${bot.name}'s conversation here: ${(error as Error).message}`),
+      );
     }
     if (mine && typed === "/help") return say(g, m.place, sharedHelp(gateway, g, bot, m.shared.where, wall ? !callsOnly.has(key) : listenerOf(g, key, bots)?.id === bot.id, Boolean(wall)));
 
@@ -462,9 +476,10 @@ export default async function setup(fx: PluginApi) {
     }
     const { files, notes } = await intake([...gots, ...earlier.images]);
     notes.unshift(...left);
+    await compactions.get(`${gateway}:${m.place}:${bot.id}`)?.catch(() => {});
     for (let tries = 0; ; tries++) {
       const { room, fresh } = await roomFor(gateway, g, m.place, bot, m.shared.where, tries > 0, wall ? true : m.shared.private === false);
-      const intro = fresh ? await introFor(gateway, g, m.shared.where) : "";
+      const intro = fresh || room.handoff ? `${await introFor(gateway, g, m.shared.where)}${room.handoff ? `${room.handoff}\n\n` : ""}` : "";
       const context = earlier.lines.length ? `Said in ${m.shared.where} ${earlier.since ? "since the last message you got from there" : "before this"}:\n${earlier.lines.join("\n")}\n\n` : "";
       const words = [`${intro}${context}${who}: ${text}`, ...reply, ...notes].join("\n");
       const f = followRoom(room);
@@ -475,7 +490,7 @@ export default async function setup(fx: PluginApi) {
         // One that comes while the bot answers here joins that turn, as the owner's do in fxbot: a reply being written
         // stops, and the turn goes on with it, after a tool that's running. One with an image is the next turn.
         await sendSoon(bot.id, { session: room.session, label: `${m.name} on ${g.label}`.slice(0, 80), text: words, shown, files, messageId, steer: true });
-        await fx.sql`update rooms set at = now(), last = ${m.id} where id = ${room.id}`;
+        await fx.sql`update rooms set at = now(), last = ${m.id}, handoff = case when session = ${room.session} then null else handoff end where id = ${room.id}`;
         return f.nudge();
       } catch (error) {
         const why = (error as Error).message;
@@ -624,7 +639,7 @@ export default async function setup(fx: PluginApi) {
     [
       `In ${where}, ${walled ? `only ${bot.name} answers, since it's private. It answers` : `${bot.name} answers`} ${every ? "every message" : "a message that @mentions it, replies to it, or starts with its name"}, ${others.has(gateway) ? "from you or anyone else here" : `but only yours, since Others is off for ${g.label} in fxbot's Settings › Gateways`}.`,
       "It has a conversation of its own here, apart from its chat with you, and everyone here sees what it writes.",
-      "Only you can use these: /listen to answer every message here, which a bot's settings in fxbot can set too, /mentions for only those that call on it, /fresh to start its conversation here over, and stop to stop it.",
+      "Only you can use these: /listen to answer every message here, which a bot's settings in fxbot can set too, /mentions for only those that call on it, /fresh to start its conversation here over, /compact to sum it up and go on, with what to keep after it if you like, and stop to stop it.",
     ].join("\n");
   // While fxbot is still starting, a send is tried again for up to 30 seconds.
   async function sendSoon(bot: string, message: Parameters<PluginApi["chats"]["send"]>[1]) {
@@ -789,6 +804,89 @@ export default async function setup(fx: PluginApi) {
     endViews((v) => v.room === room.id, "Stopped.");
     stopRoom(room.id);
     void fx.chats.cancel(room.bot, room.session).catch(() => {});
+  }
+  // Whether a turn of a room's bot is being shown in its place now.
+  const busyRoom = (id: number) => [...turns.values()].some((views) => views.some((v) => v.room === id));
+  // A room's conversation, compacted: summed up, then gone on with in a new session, whose first message starts with the
+  // place's intro and the summary. By the owner's /compact, with what to keep above all, or while idle, when it's at
+  // least `minTokens` long. A message to the room meanwhile waits for it. Answers whether it was compacted. fxbot before
+  // 0.19.0 can't sum up a plugin's session.
+  const compactions = new Map<string, Promise<boolean>>();
+  function compactRoom(room: Room, how: { keep?: string; idle?: boolean; minTokens?: number }) {
+    const key = `${room.gateway}:${room.place}:${room.bot}`;
+    const job = (compactions.get(key) ?? Promise.resolve(false))
+      .catch(() => false)
+      .then(async () => {
+        if (typeof fx.chats.summary !== "function") throw new Error("it needs fxbot 0.19.0 or newer.");
+        const [now] = await fx.sql<Room[]>`select * from rooms where id = ${room.id}`;
+        if (!now) return false;
+        const handoff = await fx.chats.summary(now.bot, now.session, how);
+        if (handoff === null) return false;
+        const label = `${running().get(now.gateway)?.label ?? now.gateway} ${now.where}`.slice(0, 80);
+        const session = await fx.chats.newSession(now.bot, { label, shared: sharedRooms.get(now.id) ?? false });
+        // A /fresh meanwhile ended the room, and its next message starts a conversation of its own.
+        const [moved] = await fx.sql<Room[]>`update rooms set session = ${session}, handoff = ${handoff}, cursor = 0 where id = ${now.id} and session = ${now.session} returning *`;
+        if (!moved) return false;
+        stopRoom(now.id);
+        return true;
+      });
+    compactions.set(key, job);
+    void job.finally(() => compactions.get(key) === job && compactions.delete(key)).catch(() => {});
+    return job;
+  }
+  // The owner's /compact in a room's conversation, from the bot's past sessions in fxbot, compacts it as in its place. A
+  // hook has seconds, so it runs after, and says how it went in the place and in that conversation.
+  fx.on("message", async (event) => {
+    if (event.from || !compactWord.test(event.text)) return;
+    const [room] = await fx.sql<Room[]>`select * from rooms where session = ${event.session} and bot = ${event.bot}`;
+    if (!room) return;
+    const g = running().get(room.gateway);
+    const name = (await fx.bots.get(room.bot)).name;
+    const tell = async (label: string, text: string) => {
+      await fx.chats.pill(room.bot, { session: room.session, label, text }).catch((error) => fx.log(`Couldn't say how compacting went: ${(error as Error).message}`));
+      if (g) await say(g, room.place, text);
+    };
+    if (busyRoom(room.id)) {
+      await tell("Not compacted", `${name} is working in ${room.where}. Compact once it's done.`);
+      return { handled: true };
+    }
+    void compactRoom(room, { keep: event.text.replace(compactWord, "").trim().slice(0, 4000) }).then(
+      (done) =>
+        done
+          ? tell("Compacted", `Compacted: ${name}'s conversation in ${room.where} goes on from a summary, in a session of its own.`)
+          : tell("Not compacted", `${name}'s conversation in ${room.where} started over meanwhile, so it wasn't compacted.`),
+      (error) => tell("Not compacted", `Couldn't compact ${name}'s conversation in ${room.where}: ${(error as Error).message}`),
+    );
+    return { handled: true };
+  });
+  // Idle compaction, by the owner's setting in fxbot's Settings › General, as for a bot's own chat: each room with no
+  // message for its minutes, and at least its size of text, at 4 bytes a token, is compacted, one at a time, the longest
+  // idle first. Once for each idle spell: `tried` keeps the session, the last message's time, and the size each room was
+  // held to, so a failure isn't tried again until a message comes. Not while its bot works there.
+  const tried = new Map<number, string>();
+  let sweeping = false;
+  async function idleSweep() {
+    if (sweeping || typeof fx.chats.summary !== "function" || typeof fx.compaction !== "function") return;
+    sweeping = true;
+    try {
+      const { idleMinutes, minTokens } = await fx.compaction();
+      if (!idleMinutes) return;
+      const live = running();
+      const idle = await fx.sql<Room[]>`select * from rooms where handoff is null and at < now() - make_interval(mins => ${idleMinutes}) order by at`;
+      for (const room of idle) {
+        const mark = `${room.session}@${new Date(room.at).getTime()}@${minTokens}`;
+        const g = live.get(room.gateway);
+        if (tried.get(room.id) === mark || !g || !reaches(g, room.bot) || busyRoom(room.id)) continue;
+        tried.set(room.id, mark);
+        const name = (await fx.bots.get(room.bot).catch(() => null))?.name ?? room.bot;
+        await compactRoom(room, { idle: true, minTokens: minTokens || 30_000 }).then(
+          (done) => done && fx.log(`Compacted ${name}'s conversation in ${room.where} while idle.`),
+          (error) => fx.log(`Couldn't compact ${name}'s conversation in ${room.where} while idle: ${(error as Error).message}`),
+        );
+      }
+    } finally {
+      sweeping = false;
+    }
   }
   // Ends the views of the turns being shown that `which` picks, each with `note`.
   function endViews(which: (v: View) => boolean, note: string) {
@@ -1171,10 +1269,14 @@ export default async function setup(fx: PluginApi) {
     if (typeof message?.text !== "string" || !message.text.trim()) throw new Error("text is required");
     const messageId = message.messageId ?? `gateways-${randomUUID()}`;
     await fx.sql`insert into origins (message_id, gateway, place) values (${messageId}, ${room.gateway}, ${room.place}) on conflict (message_id) do nothing`;
-    const f = followRoom(room);
+    await compactions.get(`${room.gateway}:${room.place}:${room.bot}`)?.catch(() => {});
+    const [now] = await fx.sql<Room[]>`select * from rooms where id = ${room.id}`;
+    const g = running().get(room.gateway);
+    const lead = now?.handoff && g ? `${await introFor(room.gateway, g, room.where)}${now.handoff}\n\n` : "";
+    const f = followRoom(now ?? room);
     await f.ready;
-    await sendSoon(room.bot, { session, text: message.text, label: message.label?.slice(0, 80), messageId });
-    await fx.sql`update rooms set at = now() where id = ${room.id}`;
+    await sendSoon(room.bot, { session: now?.session ?? session, text: `${lead}${message.text}`, label: message.label?.slice(0, 80), messageId });
+    await fx.sql`update rooms set at = now(), handoff = case when ${Boolean(lead)} and session = ${now?.session ?? session} then null else handoff end where id = ${room.id}`;
     f.nudge();
   }
 
@@ -1187,6 +1289,7 @@ export default async function setup(fx: PluginApi) {
     listen();
     tell();
     idle();
+    if (ticks % 60 === 30) void idleSweep().catch((error) => fx.log(`Idle compaction: ${(error as Error).message}`));
     if (ticks++ % 60 === 0) void sync();
   }, 1000);
   listen();
