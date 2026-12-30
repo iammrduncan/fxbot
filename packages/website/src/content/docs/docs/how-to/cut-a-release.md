@@ -23,6 +23,7 @@ For maintainers. Work for the next release happens on `release/<version>`, made 
 
    ```md
    fxbot v0.2.0 is out!
+   fxbot: AI assistants that do real work, built your way.
 
    https://fxbot.sh/docs/reference/changelog/
 
@@ -52,6 +53,7 @@ The [release workflow](.github/workflows/release.yml) then typechecks and builds
 
 - **A prerelease,** such as `0.3.0-rc.1`, is the same steps with that version. It is published as a prerelease, and its image gets only its own tag, `0.3.0-rc.1`.
 - **A fix to a release** goes on `release/0.2.1`, made from `main`, and is merged into the open release branch after.
+- **The app at web.fxbot.sh** is a Cloudflare Worker, which a push to `main` doesn't update. When the release changed `packages/web-app`, deploy it from there, with `npm ci && npm run deploy` and a wrangler signed in to its account.
 - **An update to the site alone** goes to `main` with no new version. The workflow finds that version tagged and does nothing, and the site deploys, so installs see no change. Only do this while the branch holds nothing but the site and docs.
 
 How versions, tags, and migrations fit together is in [Releases and updates](/docs/explanation/releases/).
